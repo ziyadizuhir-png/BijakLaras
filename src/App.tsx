@@ -4,7 +4,7 @@ import { LarasScreen } from './features/LarasScreen.tsx';
 import { IEMScreen } from './features/IEMScreen.tsx';
 import { MySoundScreen } from './features/MySoundScreen.tsx';
 import { ConfirmPreviewSheet } from './features/ConfirmPreviewSheet.tsx';
-import { PeakDipPlaceholderSheet } from './features/PeakDipPlaceholderSheet.tsx';
+import { PeakDipSheet } from './features/PeakDipSheet.tsx';
 import { SettingsSheet } from './features/SettingsSheet.tsx';
 
 function BijakLarasContent() {
@@ -17,7 +17,7 @@ function BijakLarasContent() {
       {state.activeTab === 'mysound' && <MySoundScreen />}
 
       <ConfirmPreviewSheet />
-      <PeakDipPlaceholderSheet />
+      <PeakDipSheet />
       <SettingsSheet />
     </AppShell>
   );

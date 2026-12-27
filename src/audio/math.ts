@@ -34,10 +34,6 @@ export const DEFAULT_TRACK_MIN_TRIM_DB = -12;
 export const DEFAULT_TRACK_MAX_TRIM_DB = 6;
 export const DEFAULT_TRACK_PEAK_CEILING_DB = -1.0;
 
-export const DEFAULT_SWEEP_BASE_DBFS = -28;
-export const SWEEP_OFFSET_MIN_DB = -12;
-export const SWEEP_OFFSET_MAX_DB = 12;
-
 export type AuditionMode = 'raw' | 'jm1Base' | 'tuned';
 export type ActiveBranchKey = 'raw' | 'jm1Base' | 'fullEngine' | 'layerBBypass' | 'preview10Band';
 
@@ -257,14 +253,6 @@ export function computeABMatchGainDb(
   const altMid = computeMidbandLoudnessDb(freqs, altResponseDb, 200, 4000);
   const delta = refMid - altMid;
   return Object.is(delta, -0) ? 0 : delta;
-}
-
-/**
- * Clamps the optional sweep trim offset safely around the -28 dBFS RMS sweep base.
- */
-export function clampSweepOffsetDb(offsetDb: number): number {
-  if (!Number.isFinite(offsetDb)) return 0;
-  return clamp(offsetDb, SWEEP_OFFSET_MIN_DB, SWEEP_OFFSET_MAX_DB);
 }
 
 /**

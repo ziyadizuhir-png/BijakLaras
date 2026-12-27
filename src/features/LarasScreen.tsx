@@ -13,21 +13,24 @@ import { ThumbSlider } from '../components/ThumbSlider.tsx';
  *   - ZERO Hz / Q / PEQ tables or technical Layer 0/A/B switches
  *
  * Layout:
- *   - Top ~35% passive zone: local track picker, play/pause, slim seek bar,
- *     visually subordinate SlimVolumeBar, and calm Smart Loop pills.
+ *   - Top ~35% passive zone: local track picker, play/pause, slim seek bar
+ *     (with subtle Smart Loop range highlight), visually subordinate SlimVolumeBar,
+ *     and live FFT Smart Loop pills (Penuh / Bass / Vokal / Treble).
  *   - Bottom ~65% active thumb zone: 4 fixed tactile sliders (Bass, Tona, Vokal, Air),
- *     subtle "Semak Peak & Dip" link, and full-width primary "Sahkan Bunyi" CTA.
+ *     subtle "Semak Peak & Dip" link (with tiny amber stale dot if Layer A shifted >= 1 dB),
+ *     and full-width primary "Sahkan Bunyi" CTA.
  */
 export function LarasScreen() {
   const {
     state,
+    layerBStale,
     setLayerAField,
     setMasterVolumeNorm,
     setActiveSheet,
+    selectLoopPreset,
     loadAudioFile,
     togglePlayPause,
     seekTrack,
-    showToast,
   } = useAppStore();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -69,10 +72,18 @@ export function LarasScreen() {
     }
   };
 
-  const progressPct =
-    state.track && state.track.durationSec > 0
-      ? Math.min(100, (state.currentTimeSec / state.track.durationSec) * 100)
-      : 0;
+  const duration = state.track?.durationSec ?? 0;
+  const progressPct = duration > 0 ? Math.min(100, (state.currentTimeSec / duration) * 100) : 0;
+
+  // Subtle loop-window highlight on the progress bar when Bass / Vokal / Treble Smart Loop is active
+  const activeWin =
+    state.activeLoopPreset !== 'full' && state.loopWindows && duration > 0
+      ? state.loopWindows[state.activeLoopPreset]
+      : null;
+  const loopLeftPct = activeWin ? Math.max(0, Math.min(100, (activeWin.startSec / duration) * 100)) : 0;
+  const loopWidthPct = activeWin
+    ? Math.max(0, Math.min(100 - loopLeftPct, ((activeWin.endSec - activeWin.startSec) / duration) * 100))
+    : 0;
 
   const loopPills: Array<{ id: LoopPreset; label: string }> = [
     { id: 'full', label: ms.laras.loopPresets.full },
@@ -80,12 +91,6 @@ export function LarasScreen() {
     { id: 'vocal', label: ms.laras.loopPresets.vocal },
     { id: 'treble', label: ms.laras.loopPresets.treble },
   ];
-
-  const handleLoopClick = (preset: LoopPreset) => {
-    if (preset !== 'full') {
-      showToast(ms.laras.smartLoopPhase3Toast);
-    }
-  };
 
   return (
     <div className="flex-1 min-h-0 flex flex-col px-5 pb-3">
@@ -151,7 +156,7 @@ export function LarasScreen() {
           </button>
         </div>
 
-        {/* Ultra-slim Track Seek Bar (2.5px) */}
+        {/* Ultra-slim Track Seek Bar (2.5px) with Subtle Smart Loop Highlight */}
         <div
           ref={seekRailRef}
           role="slider"
@@ -168,8 +173,15 @@ export function LarasScreen() {
           className={`h-4 flex items-center ${state.track ? 'cursor-pointer' : 'opacity-40'}`}
         >
           <div className="relative w-full h-[2.5px] rounded-full bg-white/[0.12] overflow-hidden">
+            {activeWin && loopWidthPct > 0 && (
+              <div
+                aria-hidden="true"
+                className="absolute top-0 bottom-0 rounded-full bg-[var(--color-accent)]/55"
+                style={{ left: `${loopLeftPct}%`, width: `${loopWidthPct}%` }}
+              />
+            )}
             <div
-              className="h-full rounded-full bg-[var(--color-text-primary)]"
+              className="relative h-full rounded-full bg-[var(--color-text-primary)]"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -178,22 +190,22 @@ export function LarasScreen() {
         {/* Visually Subordinate Slim Master Volume Bar (Zero dB Readouts) */}
         <SlimVolumeBar value={state.masterVolumeNorm} onChange={setMasterVolumeNorm} />
 
-        {/* Quiet Smart Loop Pill Row */}
+        {/* Live Local FFT Smart Loop Pill Row */}
         <div className="flex items-center gap-1.5 pt-0.5">
           {loopPills.map((pill) => {
-            const isFull = pill.id === 'full';
             const isActive = state.activeLoopPreset === pill.id;
+            const ready = state.track !== null && (!state.loopAnalyzing || pill.id === 'full');
             return (
               <button
                 key={pill.id}
                 type="button"
-                onClick={() => handleLoopClick(pill.id)}
+                onClick={() => selectLoopPreset(pill.id)}
                 className={`flex-1 rounded-full py-1 text-[11px] font-medium transition ${
                   isActive
-                    ? 'bg-[var(--color-surface-2)] text-[var(--color-text-primary)] border border-white/[0.14]'
-                    : isFull
-                      ? 'text-[var(--color-text-muted)]'
-                      : 'text-[var(--color-text-muted)]/60 border border-transparent hover:text-[var(--color-text-muted)]'
+                    ? 'bg-[var(--color-accent)]/15 text-[var(--color-accent)] border border-[var(--color-accent)]/35'
+                    : ready
+                      ? 'bg-[var(--color-surface-1)] text-[var(--color-text-muted)] border border-transparent hover:text-[var(--color-text-primary)]'
+                      : 'text-[var(--color-text-muted)]/55 border border-transparent'
                 }`}
               >
                 {pill.label}
@@ -250,9 +262,18 @@ export function LarasScreen() {
             <button
               type="button"
               onClick={() => setActiveSheet('peakDip')}
-              className="py-1.5 px-3 text-[13px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition"
+              className="inline-flex items-center gap-1.5 py-1.5 px-3 text-[13px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition"
             >
-              {ms.laras.checkPeakDip}
+              <span>{ms.laras.checkPeakDip}</span>
+              {layerBStale && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-[var(--color-caution)]">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-[var(--color-caution)]"
+                    aria-hidden="true"
+                  />
+                  {ms.laras.peakDipStaleHint}
+                </span>
+              )}
             </button>
           </div>
 

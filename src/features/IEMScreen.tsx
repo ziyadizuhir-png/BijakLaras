@@ -153,7 +153,13 @@ export function IEMScreen() {
         )}
       </section>
 
-      <p className="text-[11px] text-center text-[var(--color-text-muted)]/80 pt-2">
+      {state.confirmedSessions.length > 0 && (
+        <p className="text-[12px] text-center font-medium text-[var(--color-verified)] pt-1">
+          {ms.iemScreen.confirmedCountNote(state.confirmedSessions.length)}
+        </p>
+      )}
+
+      <p className="text-[11px] text-center text-[var(--color-text-muted)]/80 pt-1">
         {ms.iemScreen.phase4Note}
       </p>
     </div>

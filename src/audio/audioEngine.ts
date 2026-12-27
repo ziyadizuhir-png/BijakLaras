@@ -26,9 +26,7 @@ import { createLogGrid, DEFAULT_LAYER_A, DEFAULT_MAX_HZ, DEFAULT_MIN_HZ, DEFAULT
 import {
   analyzeTrackLoudness,
   buildRoutingSnapshot,
-  clampSweepOffsetDb,
   dbToLinear,
-  DEFAULT_SWEEP_BASE_DBFS,
   DEFAULT_TRACK_TARGET_RMS_DB,
   masterDbToLinear,
   sliderToMasterDb,
@@ -36,6 +34,7 @@ import {
   type AuditionMode,
   type RoutingSnapshot,
 } from './math.ts';
+import { clampSweepOffsetDb } from './sweepMath.ts';
 import {
   buildWorkletSlotCoeffs,
   RBJ_WORKLET_MAX_SLOTS,
@@ -309,7 +308,9 @@ export class BijakLarasAudioEngine {
     this.sweepInputGain.gain.value = 1;
 
     this.sweepTrimGain = ctx.createGain();
-    this.sweepTrimGain.gain.value = dbToLinear(DEFAULT_SWEEP_BASE_DBFS + this.sweepOffsetDb);
+    // Sweep buffers synthesized by sweepMath.ts are already calibrated to -28 dBFS RMS;
+    // sweepTrimGain applies only the safe bounded Paras Sweep offset (0..+12 dB).
+    this.sweepTrimGain.gain.value = dbToLinear(this.sweepOffsetDb);
 
     this.sweepGateGain = ctx.createGain();
     this.sweepGateGain.gain.value = 1;
@@ -386,6 +387,13 @@ export class BijakLarasAudioEngine {
   }
 
   /**
+   * Returns the currently decoded AudioBuffer (in device memory) for local FFT Smart Loop analysis.
+   */
+  public getAudioBuffer(): AudioBuffer | null {
+    return this.audioBuffer;
+  }
+
+  /**
    * Decodes a local audio file completely in device memory (FLAC/WAV/MP3/M4A/OGG
    * according to browser decoder support) and calculates safe track RMS loudness trim.
    */
@@ -437,7 +445,7 @@ export class BijakLarasAudioEngine {
     };
   }
 
-  public async play(): Promise<void> {
+  public async play(fadeInSec: number = 0.018): Promise<void> {
     const ctx = await this.ensureContext();
     if (!this.audioBuffer || !this.trackTrimGain) {
       return;
@@ -467,12 +475,30 @@ export class BijakLarasAudioEngine {
       source.loopEnd = duration;
     }
 
-    source.connect(this.trackTrimGain);
-    source.start(0, startAt);
+    // Short ~18ms fade-in prevents clicks when jumping into a Smart Loop window or seeking
+    const env = ctx.createGain();
+    const now = ctx.currentTime;
+    if (fadeInSec > 0) {
+      env.gain.setValueAtTime(0, now);
+      env.gain.linearRampToValueAtTime(1, now + fadeInSec);
+    } else {
+      env.gain.setValueAtTime(1, now);
+    }
+
+    source.connect(env);
+    env.connect(this.trackTrimGain);
+    source.onended = () => {
+      try {
+        env.disconnect();
+      } catch {
+        // Ignore already disconnected node
+      }
+    };
+    source.start(now, startAt);
 
     this.sourceNode = source;
     this.playOffsetSec = startAt;
-    this.playStartedAtCtxTime = ctx.currentTime;
+    this.playStartedAtCtxTime = now;
     this.isPlaying = true;
   }
 
@@ -488,19 +514,39 @@ export class BijakLarasAudioEngine {
     const clamped = Math.max(0, Math.min(sec, this.audioBuffer.duration));
     this.playOffsetSec = clamped;
     if (this.isPlaying) {
-      void this.play();
+      void this.play(0.015);
     }
   }
 
   /**
-   * Configures a seamless loop window (used in Phase 3 Smart Loop; null = full track loop).
+   * Configures a seamless loop window (Smart Loop; null = full track loop).
+   * If playhead is already inside the new window, updates bounds in-place;
+   * otherwise jumps cleanly to `startSec` with a short 18 ms fade-in to avoid clicks.
    */
   public setLoopWindow(startSec: number, endSec: number | null): void {
+    const duration = this.audioBuffer?.duration ?? 0;
     this.loopStartSec = Math.max(0, startSec);
-    this.loopEndSec = endSec !== null && endSec > this.loopStartSec ? endSec : null;
-    if (this.isPlaying && this.audioBuffer) {
+    this.loopEndSec =
+      endSec !== null && endSec > this.loopStartSec
+        ? Math.min(endSec, duration > 0 ? duration : endSec)
+        : null;
+
+    if (!this.audioBuffer) return;
+
+    const currentPos = this.getCurrentTimeSec();
+    const effectiveEnd = this.loopEndSec ?? duration;
+    const insideWindow = currentPos >= this.loopStartSec && currentPos < effectiveEnd;
+
+    if (this.isPlaying) {
+      if (insideWindow && this.sourceNode) {
+        this.sourceNode.loopStart = this.loopStartSec;
+        this.sourceNode.loopEnd = effectiveEnd;
+      } else {
+        this.playOffsetSec = this.loopStartSec;
+        void this.play(0.018);
+      }
+    } else if (!insideWindow) {
       this.playOffsetSec = this.loopStartSec;
-      void this.play();
     }
   }
 
@@ -575,12 +621,12 @@ export class BijakLarasAudioEngine {
   }
 
   /**
-   * Adjusts bounded safe sweep level offset around -28 dBFS RMS.
+   * Adjusts bounded safe sweep level offset (0 to +12 dB) above the -28 dBFS RMS sweep base.
    */
   public setSweepTrimOffsetDb(offsetDb: number): void {
     this.sweepOffsetDb = clampSweepOffsetDb(offsetDb);
     if (!this.ctx || !this.sweepTrimGain) return;
-    const linear = dbToLinear(DEFAULT_SWEEP_BASE_DBFS + this.sweepOffsetDb);
+    const linear = dbToLinear(this.sweepOffsetDb);
     this.sweepTrimGain.gain.setTargetAtTime(linear, this.ctx.currentTime, PARAM_TAU_SEC);
   }
 

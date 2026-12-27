@@ -1,0 +1,414 @@
+/**
+ * Local FFT Smart Loop analyzer (pure TypeScript — zero DOM or Web Audio dependencies).
+ * Uses a real radix-2 Cooley-Tukey FFT with Hann windowing on mono-downmixed PCM samples
+ * to locate the best ~12-second seamless loop window for Bass, Vokal, and Treble.
+ */
+
+export type SmartLoopBand = 'bass' | 'vocal' | 'treble';
+
+export interface LoopWindow {
+  startSec: number;
+  endSec: number;
+}
+
+export interface SmartLoopSegment extends LoopWindow {
+  mode: SmartLoopBand;
+  score: number;
+  peakBandRatio: number;
+}
+
+export type SmartLoopWindows = Record<'full' | SmartLoopBand, LoopWindow>;
+
+export interface SmartLoopAnalysisResult {
+  windows: SmartLoopWindows;
+  segments: Record<SmartLoopBand, SmartLoopSegment>;
+}
+
+export interface SmartLoopOptions {
+  targetDurationSec?: number;
+  fftSize?: number;
+  hopSec?: number;
+  silenceGateDb?: number;
+  snapSearchSec?: number;
+}
+
+export const DEFAULT_SMART_LOOP_DURATION_SEC = 12;
+export const DEFAULT_SMART_LOOP_FFT_SIZE = 2048;
+export const DEFAULT_SMART_LOOP_HOP_SEC = 0.5;
+export const DEFAULT_SMART_LOOP_SILENCE_GATE_DB = -45;
+export const DEFAULT_SNAP_SEARCH_SEC = 0.05;
+
+export const SMART_LOOP_BANDS: Record<SmartLoopBand, { minHz: number; maxHz: number }> = {
+  bass: { minHz: 40, maxHz: 180 },
+  vocal: { minHz: 400, maxHz: 3500 },
+  treble: { minHz: 5000, maxHz: 14000 },
+};
+
+/**
+ * In-place iterative radix-2 Cooley-Tukey FFT.
+ * `re.length` and `im.length` must be equal and a power of 2.
+ */
+export function fftRadix2(re: Float64Array, im: Float64Array): void {
+  const n = re.length;
+  if (n <= 1 || (n & (n - 1)) !== 0 || im.length !== n) {
+    throw new Error('Saiz FFT mestilah kuasa 2 yang sah.');
+  }
+
+  // Bit-reversal permutation
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    while ((j & bit) !== 0) {
+      j ^= bit;
+      bit >>= 1;
+    }
+    j ^= bit;
+
+    if (i < j) {
+      const tr = re[i]!;
+      re[i] = re[j]!;
+      re[j] = tr;
+      const ti = im[i]!;
+      im[i] = im[j]!;
+      im[j] = ti;
+    }
+  }
+
+  // Butterfly stages
+  for (let len = 2; len <= n; len <<= 1) {
+    const half = len >> 1;
+    const angleStep = (-2 * Math.PI) / len;
+    const wStepRe = Math.cos(angleStep);
+    const wStepIm = Math.sin(angleStep);
+
+    for (let start = 0; start < n; start += len) {
+      let wRe = 1;
+      let wIm = 0;
+
+      for (let k = 0; k < half; k++) {
+        const evenIdx = start + k;
+        const oddIdx = evenIdx + half;
+
+        const oddRe = re[oddIdx]!;
+        const oddIm = im[oddIdx]!;
+
+        const tRe = wRe * oddRe - wIm * oddIm;
+        const tIm = wRe * oddIm + wIm * oddRe;
+
+        const evenRe = re[evenIdx]!;
+        const evenIm = im[evenIdx]!;
+
+        re[evenIdx] = evenRe + tRe;
+        im[evenIdx] = evenIm + tIm;
+        re[oddIdx] = evenRe - tRe;
+        im[oddIdx] = evenIm - tIm;
+
+        const nextWRe = wRe * wStepRe - wIm * wStepIm;
+        wIm = wRe * wStepIm + wIm * wStepRe;
+        wRe = nextWRe;
+      }
+    }
+  }
+}
+
+/**
+ * Downmixes multi-channel PCM audio to mono by averaging channels.
+ */
+export function downmixToMono(channels: readonly Float32Array[]): Float32Array {
+  const valid = channels.filter((c) => c.length > 0);
+  if (valid.length === 0) {
+    return new Float32Array(0);
+  }
+  if (valid.length === 1) {
+    return new Float32Array(valid[0]!);
+  }
+
+  const len = valid[0]!.length;
+  const mono = new Float32Array(len);
+  const invCount = 1 / valid.length;
+
+  for (let ch = 0; ch < valid.length; ch++) {
+    const buf = valid[ch]!;
+    const chLen = Math.min(len, buf.length);
+    for (let i = 0; i < chLen; i++) {
+      mono[i] = (mono[i] ?? 0) + (buf[i] ?? 0) * invCount;
+    }
+  }
+  return mono;
+}
+
+/**
+ * Finds a near-zero-crossing / low-energy sample index within ±searchWindowSec of targetSec
+ * to minimize audible clicks at loop boundaries.
+ */
+export function snapLoopToLowEnergy(
+  monoSamples: Float32Array,
+  sampleRate: number,
+  targetSec: number,
+  searchWindowSec: number = DEFAULT_SNAP_SEARCH_SEC,
+): number {
+  const n = monoSamples.length;
+  if (n <= 1 || sampleRate <= 0) {
+    return Math.max(0, targetSec);
+  }
+
+  const centerIdx = Math.max(0, Math.min(n - 1, Math.round(targetSec * sampleRate)));
+  const radius = Math.max(1, Math.round(searchWindowSec * sampleRate));
+  const lo = Math.max(1, centerIdx - radius);
+  const hi = Math.min(n - 2, centerIdx + radius);
+
+  if (lo > hi) {
+    return centerIdx / sampleRate;
+  }
+
+  let bestIdx = centerIdx;
+  let bestCost = Infinity;
+
+  for (let i = lo; i <= hi; i++) {
+    const prev = monoSamples[i - 1] ?? 0;
+    const curr = monoSamples[i] ?? 0;
+    const next = monoSamples[i + 1] ?? 0;
+
+    // Local amplitude envelope + tiny zero-crossing bonus
+    const localPeak = Math.max(Math.abs(prev), Math.abs(curr), Math.abs(next));
+    const isZeroCross = (prev <= 0 && curr >= 0) || (prev >= 0 && curr <= 0);
+    const cost = Math.abs(curr) * 0.7 + localPeak * 0.3 - (isZeroCross ? 1e-4 : 0);
+
+    if (cost < bestCost) {
+      bestCost = cost;
+      bestIdx = i;
+    }
+  }
+
+  return bestIdx / sampleRate;
+}
+
+function createHannWindow(size: number): Float64Array {
+  const win = new Float64Array(size);
+  const denom = Math.max(1, size - 1);
+  for (let i = 0; i < size; i++) {
+    win[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom));
+  }
+  return win;
+}
+
+/**
+ * Analyzes mono PCM samples via sliding-frame radix-2 FFT to locate optimal ~12 s
+ * loop segments for Bass (40-180 Hz), Vokal (400-3500 Hz), and Treble (5-14 kHz).
+ */
+export function analyzeSmartLoopsFromMono(
+  mono: Float32Array,
+  sampleRate: number,
+  options: SmartLoopOptions = {},
+): SmartLoopAnalysisResult {
+  const targetDurationSec = options.targetDurationSec ?? DEFAULT_SMART_LOOP_DURATION_SEC;
+  const fftSize = options.fftSize ?? DEFAULT_SMART_LOOP_FFT_SIZE;
+  const hopSec = options.hopSec ?? DEFAULT_SMART_LOOP_HOP_SEC;
+  const silenceGateDb = options.silenceGateDb ?? DEFAULT_SMART_LOOP_SILENCE_GATE_DB;
+  const snapSearchSec = options.snapSearchSec ?? DEFAULT_SNAP_SEARCH_SEC;
+
+  const durationSec = sampleRate > 0 ? mono.length / sampleRate : 0;
+  const fullWindow: LoopWindow = { startSec: 0, endSec: durationSec };
+
+  if (mono.length < fftSize || durationSec <= 0) {
+    const emptySeg = (mode: SmartLoopBand): SmartLoopSegment => ({
+      mode,
+      startSec: 0,
+      endSec: durationSec,
+      score: 0,
+      peakBandRatio: 0,
+    });
+    return {
+      windows: {
+        full: fullWindow,
+        bass: fullWindow,
+        vocal: fullWindow,
+        treble: fullWindow,
+      },
+      segments: {
+        bass: emptySeg('bass'),
+        vocal: emptySeg('vocal'),
+        treble: emptySeg('treble'),
+      },
+    };
+  }
+
+  const hopSamples = Math.max(1, Math.round(hopSec * sampleRate));
+  const numFrames = Math.max(1, Math.floor((mono.length - fftSize) / hopSamples) + 1);
+  const hann = createHannWindow(fftSize);
+
+  const re = new Float64Array(fftSize);
+  const im = new Float64Array(fftSize);
+
+  const binHz = sampleRate / fftSize;
+  const halfBins = fftSize >> 1;
+
+  const binRange = (minHz: number, maxHz: number): [number, number] => [
+    Math.max(1, Math.floor(minHz / binHz)),
+    Math.min(halfBins, Math.ceil(maxHz / binHz)),
+  ];
+
+  const [totalLo, totalHi] = binRange(20, 16000);
+  const [bassLo, bassHi] = binRange(SMART_LOOP_BANDS.bass.minHz, SMART_LOOP_BANDS.bass.maxHz);
+  const [vocalLo, vocalHi] = binRange(SMART_LOOP_BANDS.vocal.minHz, SMART_LOOP_BANDS.vocal.maxHz);
+  const [trebleLo, trebleHi] = binRange(SMART_LOOP_BANDS.treble.minHz, SMART_LOOP_BANDS.treble.maxHz);
+
+  const frameScores: Record<SmartLoopBand, Float64Array> = {
+    bass: new Float64Array(numFrames),
+    vocal: new Float64Array(numFrames),
+    treble: new Float64Array(numFrames),
+  };
+  const frameRatios: Record<SmartLoopBand, Float64Array> = {
+    bass: new Float64Array(numFrames),
+    vocal: new Float64Array(numFrames),
+    treble: new Float64Array(numFrames),
+  };
+
+  const gateRmsLinear = Math.pow(10, silenceGateDb / 20);
+
+  for (let f = 0; f < numFrames; f++) {
+    const startSample = f * hopSamples;
+    let sumSq = 0;
+    for (let i = 0; i < fftSize; i++) {
+      const s = mono[startSample + i] ?? 0;
+      sumSq += s * s;
+      re[i] = s * hann[i]!;
+      im[i] = 0;
+    }
+
+    const frameRms = Math.sqrt(sumSq / fftSize);
+    if (frameRms < gateRmsLinear) {
+      continue;
+    }
+
+    fftRadix2(re, im);
+
+    let totalPower = 0;
+    let bassPower = 0;
+    let vocalPower = 0;
+    let treblePower = 0;
+
+    for (let k = totalLo; k <= totalHi; k++) {
+      const p = re[k]! * re[k]! + im[k]! * im[k]!;
+      totalPower += p;
+      if (k >= bassLo && k <= bassHi) bassPower += p;
+      if (k >= vocalLo && k <= vocalHi) vocalPower += p;
+      if (k >= trebleLo && k <= trebleHi) treblePower += p;
+    }
+
+    if (totalPower <= 1e-24) {
+      continue;
+    }
+
+    const rmsDb = 20 * Math.log10(Math.max(frameRms, 1e-12));
+    // Gentle loudness factor [0.25 .. 1.0] favoring energetic active sections without drowning ratio
+    const loudnessFactor = Math.min(1, Math.max(0.25, (rmsDb - silenceGateDb) / 30));
+
+    const bassRatio = bassPower / totalPower;
+    const vocalRatio = vocalPower / totalPower;
+    const trebleRatio = treblePower / totalPower;
+
+    frameRatios.bass[f] = bassRatio;
+    frameRatios.vocal[f] = vocalRatio;
+    frameRatios.treble[f] = trebleRatio;
+
+    frameScores.bass[f] = bassRatio * (0.3 + 0.7 * loudnessFactor);
+    frameScores.vocal[f] = vocalRatio * (0.3 + 0.7 * loudnessFactor);
+    frameScores.treble[f] = trebleRatio * (0.3 + 0.7 * loudnessFactor);
+  }
+
+  const pickBestWindow = (mode: SmartLoopBand): SmartLoopSegment => {
+    const scores = frameScores[mode];
+    const ratios = frameRatios[mode];
+
+    // If track is shorter than or equal to targetDurationSec, return the full track [0, duration]
+    if (durationSec <= targetDurationSec) {
+      let scoreSum = 0;
+      let peakRatio = 0;
+      for (let i = 0; i < numFrames; i++) {
+        scoreSum += scores[i]!;
+        if (ratios[i]! > peakRatio) peakRatio = ratios[i]!;
+      }
+      return {
+        mode,
+        startSec: 0,
+        endSec: durationSec,
+        score: scoreSum / numFrames,
+        peakBandRatio: peakRatio,
+      };
+    }
+
+    const winFrames = Math.max(1, Math.min(numFrames, Math.round(targetDurationSec / hopSec)));
+
+    // Sliding window sum over scores
+    let currentSum = 0;
+    for (let i = 0; i < winFrames; i++) {
+      currentSum += scores[i]!;
+    }
+
+    let bestStartFrame = 0;
+    let bestSum = currentSum;
+
+    for (let start = 1; start <= numFrames - winFrames; start++) {
+      currentSum += scores[start + winFrames - 1]! - scores[start - 1]!;
+      if (currentSum > bestSum) {
+        bestSum = currentSum;
+        bestStartFrame = start;
+      }
+    }
+
+    let peakRatio = 0;
+    for (let i = bestStartFrame; i < bestStartFrame + winFrames; i++) {
+      if (ratios[i]! > peakRatio) peakRatio = ratios[i]!;
+    }
+
+    const rawStartSec = (bestStartFrame * hopSamples) / sampleRate;
+    const rawEndSec = Math.min(durationSec, rawStartSec + targetDurationSec);
+
+    const snappedStart = snapLoopToLowEnergy(mono, sampleRate, rawStartSec, snapSearchSec);
+    const snappedEnd = Math.min(
+      durationSec,
+      Math.max(
+        snappedStart + 1.0,
+        snapLoopToLowEnergy(mono, sampleRate, rawEndSec, snapSearchSec),
+      ),
+    );
+
+    return {
+      mode,
+      startSec: snappedStart,
+      endSec: snappedEnd,
+      score: bestSum / winFrames,
+      peakBandRatio: peakRatio,
+    };
+  };
+
+  const bassSeg = pickBestWindow('bass');
+  const vocalSeg = pickBestWindow('vocal');
+  const trebleSeg = pickBestWindow('treble');
+
+  return {
+    windows: {
+      full: fullWindow,
+      bass: { startSec: bassSeg.startSec, endSec: bassSeg.endSec },
+      vocal: { startSec: vocalSeg.startSec, endSec: vocalSeg.endSec },
+      treble: { startSec: trebleSeg.startSec, endSec: trebleSeg.endSec },
+    },
+    segments: {
+      bass: bassSeg,
+      vocal: vocalSeg,
+      treble: trebleSeg,
+    },
+  };
+}
+
+/**
+ * Convenience wrapper analyzing multi-channel PCM arrays directly.
+ */
+export function analyzeSmartLoops(
+  channels: readonly Float32Array[],
+  sampleRate: number,
+  options: SmartLoopOptions = {},
+): SmartLoopAnalysisResult {
+  const mono = downmixToMono(channels);
+  return analyzeSmartLoopsFromMono(mono, sampleRate, options);
+}

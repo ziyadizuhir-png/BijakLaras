@@ -1,7 +1,7 @@
 /**
  * Kamus UI Bahasa Melayu semula jadi untuk Bijak Laras.
  * Istilah audio standard dikekalkan (JM-1, PEQ, Peak, Dip, Bass, Tona, Vokal, Air,
- * AutoEQ, Preamp, Gain, Q, FLAC, WAV, MP3).
+ * AutoEQ, Preamp, Gain, Q, Warble, Sine, FLAC, WAV, MP3).
  */
 
 export const ms = {
@@ -36,7 +36,8 @@ export const ms = {
       vocal: 'Vokal',
       treble: 'Treble',
     },
-    smartLoopPhase3Toast: 'Smart Loop FFT tersedia pada Fasa 3.',
+    smartLoopNeedTrackToast: 'Muat naik lagu lokal dahulu untuk gunakan Smart Loop.',
+    smartLoopAnalyzingToast: 'Menganalisis segmen Smart Loop FFT...',
     sliders: {
       bass: { label: 'Bass', low: 'Ringan', high: 'Padat' },
       tilt: { label: 'Tona', low: 'Hangat', high: 'Terang' },
@@ -45,13 +46,34 @@ export const ms = {
     },
     sliderResetHint: 'Dwi-ketik untuk pulang ke tengah',
     checkPeakDip: 'Semak Peak & Dip',
+    peakDipStaleHint: 'Semak semula',
     confirmSound: 'Sahkan Bunyi',
   },
 
+  blindAB: {
+    title: 'Ujian Buta A vs B',
+    subtitle: 'Dengar dan pilih bunyi yang lebih semula jadi tanpa mengetahui labelnya.',
+    trialProgress: (current: number, total: number) => `Pusingan ${current}/${total}`,
+    optionA: 'Pilihan A',
+    optionB: 'Pilihan B',
+    confirmPick: 'Pilih Ini',
+    pickHint: 'Ketik Pilihan A atau Pilihan B untuk dengar secara langsung dahulu.',
+    noTrackWarning: 'Tiada lagu sedang dimuatkan — muat naik lagu di tab Laras atau langkau ujian buta.',
+    startMusicButton: 'Mainkan Lagu Untuk Banding',
+    skipButton: 'Langkau ujian buta',
+    outcomeTuned: (wins: number, total: number) =>
+      `Talaan anda dipilih ${wins}/${total} kali — keyakinan tinggi.`,
+    outcomeBaseline: (wins: number, total: number) =>
+      `Rujukan asal dipilih ${wins}/${total} kali — mungkin asas neutral sudah paling selesa.`,
+    outcomeSkipped: 'Disimpan tanpa ujian buta · pemberat 0.5',
+    saveNeutralButton: 'Simpan Sebagai Neutral (Layer A = 0)',
+    keepTunedButton: 'Kekalkan Talaan Semasa',
+  },
+
   confirmSheet: {
-    title: 'Pratonton & Pengesahan',
+    title: 'Sahkan Bunyi',
+    revealTitle: 'Hasil & Pratonton PEQ',
     closeAria: 'Tutup helaian pengesahan',
-    blindNote: 'Ujian Buta A vs B (3 pusingan berpadanan kelantangan) akan ditambah dalam Fasa 3.',
     engineBranchLabel: 'Laluan Pemprosesan Audio',
     branchFull: 'Enjin Penuh',
     branch10Band: 'Pratonton PEQ 10-Band',
@@ -59,12 +81,20 @@ export const ms = {
     modeRaw: 'Asal',
     modeJm1: 'Asas JM-1',
     modeTuned: 'Talaan',
+    consolidationModeLabel: 'Mod Personal PEQ',
+    modeFull: 'Penuh',
+    modeTasteOnly: 'Laras Sahaja',
+    modeSweepOnly: 'Peak/Dip Sahaja',
+    dialedOnTunedCurveNote:
+      'Potongan dan isian Peak/Dip ini ditala di atas lengkung talaan aktif. Mod Penuh memberi padanan bunyi yang tepat.',
     bandsLabel: 'Personal PEQ',
     bandsValue: (count: number, max: number) => `${count}/${max} Band`,
     preampLabel: 'Auto-Preamp',
     headroomWarning:
       'Auto-Preamp melebihi -6.0 dB. Pertimbangkan untuk kurangkan boost supaya headroom kekal selesa.',
     exportPhase5Note: 'Eksport AutoEq .txt dan Wavelet GraphicEQ tersedia pada Fasa 5.',
+    saveSessionButton: 'Simpan Sesi',
+    savedToast: (count: number) => `Sesi disahkan & disimpan dalam memori (${count} sesi).`,
     doneButton: 'Kembali ke Laras',
   },
 
@@ -72,12 +102,50 @@ export const ms = {
     title: 'Peak & Dip',
     closeAria: 'Tutup helaian Peak & Dip',
     postEqPill: 'EQ Talaan Aktif',
+    preview10Pill: 'Pratonton 10-Band',
     volumeCaption: 'Kelantangan Dengar (Enjin Sahaja)',
-    phase3Body:
-      'Penjana sweep post-EQ (Warble, 1/3-Octave Narrowband Noise, Sine, dan Banding Jiran ±1/2 oktav) akan diaktifkan dalam Fasa 3 melalui bas EQ kongsi yang sudah sedia.',
-    busReadyNote:
-      'Bas input sweep sedang bersambung terus ke laluan EQ talaan aktif pada paras keselamatan -28 dBFS RMS dan penghadang -0.5 dBFS.',
-    closeButton: 'Tutup',
+    sweepOffsetToggle: 'Paras Sweep',
+    sweepOffsetHint: 'Hanya jika Master Volume terlalu rendah (0 hingga +12 dB)',
+    fullRangeToggle: 'Julat Penuh (20 Hz – 16 kHz)',
+    defaultRangeLabel: 'Julat Lalai (4 – 12 kHz)',
+    pinnaCaution: 'Berhati-hati di 2–4 kHz — ini kawasan pinna gain semula jadi.',
+    toneModes: {
+      warble: 'Warble',
+      thirdOctNoise: '1/3 Oct',
+      sine: 'Sine',
+    },
+    playTone: 'Main Nada',
+    stopTone: 'Henti Nada',
+    neighborToggle: 'Banding Jiran',
+    neighborModes: {
+      lowerHalfOct: '-½ Okt',
+      upperHalfOct: '+½ Okt',
+      ref1k: '1 kHz',
+    },
+    playingTargetTag: 'Sasaran',
+    playingNeighborTag: 'Jiran',
+    cutPeakButton: 'Potong Peak',
+    fillDipButton: 'Isi Dip',
+    dipCaution:
+      'Elakkan isi null akustik sempit — simpan hanya jika jelas membantu pada muzik.',
+    activeFiltersHeading: 'Penapis Peak & Dip Aktif',
+    noFiltersEmpty: 'Belum ada potongan Peak atau isian Dip.',
+    peakTag: 'Peak',
+    dipTag: 'Dip',
+    gainLabel: 'Gain',
+    qLabel: 'Q',
+    fcLabel: 'Fc',
+    deleteFilterAria: 'Padam penapis',
+    musicCheckHeading: 'Semak Muzik (Layer B Sahaja)',
+    beforeAfterBefore: 'Sebelum (Tanpa Peak/Dip)',
+    beforeAfterAfter: 'Selepas (Peak/Dip Aktif)',
+    musicCheckNoTrack: 'Muat naik lagu di tab Laras untuk semakan muzik Sebelum vs Selepas.',
+    staleBanner:
+      'Slider Laras berubah >= 1.0 dB sejak semakan Peak & Dip terakhir. Cadangan: semak semula secara ringkas.',
+    markReviewedButton: 'Sudah Disemak',
+    slotSummaryHeading: 'Ringkasan Personal PEQ',
+    tonalSlotsExhaustedNote:
+      'Semua 10/10 slot digunakan oleh Peak & Dip (0 slot tona berbaki dalam mod Penuh).',
   },
 
   settingsSheet: {
@@ -125,6 +193,7 @@ export const ms = {
     noFrTitle: 'Tiada FR IEM dimuatkan',
     noFrBody:
       'Anda masih boleh melaras 4 kawalan terus di tab Laras (EQ Terus), atau import fail FR Squiglink / REW / AutoEq di sini.',
+    confirmedCountNote: (count: number) => `${count} sesi disahkan dalam memori sesi ini.`,
     phase4Note: 'Koleksi & storan lokal kekal (IndexedDB) ditambah dalam Fasa 4.',
   },
 
