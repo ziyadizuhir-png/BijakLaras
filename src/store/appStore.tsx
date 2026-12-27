@@ -16,9 +16,10 @@ import type {
   LayerBFilter,
   PEQFilter,
   RigType,
+  TargetKind,
+  TargetReference,
 } from '../types/index.ts';
 import {
-  buildBaseTarget,
   clampLayerA,
   consolidatePEQ,
   createDefaultTargetRegistry,
@@ -29,9 +30,11 @@ import {
   DEFAULT_MIN_HZ,
   DEFAULT_PPO,
   fitAutoEQ,
+  getDefaultTargetForRig,
   getTargetReferenceForRig,
   parseCustomDFTarget,
   parseFRText,
+  resolveBaseTarget,
   withTargetReference,
   type TargetRegistry,
 } from '../dsp/index.ts';
@@ -219,8 +222,10 @@ function reducer(state: AppState, action: Action): AppState {
 
 export interface AppStoreContextValue {
   state: AppState;
+  activeTargetRef: TargetReference;
   layer0Filters: PEQFilter[];
   hasRealDfForActiveRig: boolean;
+  isJm1BaseActive: boolean;
   hasLayer0Active: boolean;
   consolidationResult: ConsolidationResult;
   setActiveTab: (tab: AppTab) => void;
@@ -229,7 +234,8 @@ export interface AppStoreContextValue {
   setIemRig: (rigType: RigType) => void;
   importIemFRFile: (file: File) => Promise<void>;
   clearIemFR: () => void;
-  importCustomDFFile: (file: File, rigType: RigType) => Promise<void>;
+  importCustomDFFile: (file: File, rigType: RigType, targetKind?: TargetKind) => Promise<void>;
+  resetTargetToDefault: (rigType: RigType) => void;
   setLayerAField: (key: keyof LayerAState, value: number) => void;
   resetLayerA: () => void;
   setAuditionMode: (mode: AuditionMode) => void;
@@ -276,15 +282,16 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     [state.targetRegistry, state.activeIem.rigType],
   );
   const hasRealDfForActiveRig = !activeTargetRef.isPlaceholder;
+  const isJm1BaseActive = state.activeIem.rawFR !== null && !activeTargetRef.isPlaceholder;
 
-  // Compute Layer 0 silently ONLY when BOTH a real FR curve AND a real DF reference exist.
-  // Never fabricate JM-1 DF numbers.
+  // Compute Layer 0 silently whenever BOTH a real FR curve AND a real target reference exist.
+  // Uses resolveBaseTarget() to prevent double-tilt / double-bass on `final_base_target` files.
   const layer0Filters = useMemo<PEQFilter[]>(() => {
     if (!state.activeIem.rawFR || activeTargetRef.isPlaceholder) {
       return [];
     }
     const sr = state.engineStatus.sampleRate;
-    const baseTarget = buildBaseTarget(activeTargetRef.curve, DEFAULT_JM1_MODIFIER, sr);
+    const baseTarget = resolveBaseTarget(activeTargetRef, DEFAULT_JM1_MODIFIER, sr);
     return fitAutoEQ(state.activeIem.rawFR, baseTarget, { sampleRate: sr });
   }, [state.activeIem.rawFR, activeTargetRef, state.engineStatus.sampleRate]);
 
@@ -435,19 +442,29 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const importCustomDFFile = useCallback(
-    async (file: File, rigType: RigType) => {
+    async (file: File, rigType: RigType, targetKind: TargetKind = 'raw_df') => {
       try {
         dispatch({ type: 'SET_ERROR', message: null });
         const text = await file.text();
-        const cleanName = file.name.replace(/\.(txt|csv)$/i, '').trim() || `DF ${rigType}`;
-        const customTarget = parseCustomDFTarget(text, rigType, cleanName);
+        const cleanName = file.name.replace(/\.(txt|csv)$/i, '').trim() || `Target ${rigType}`;
+        const customTarget = parseCustomDFTarget(text, rigType, cleanName, targetKind);
         const updated = withTargetReference(state.targetRegistry, customTarget);
         dispatch({ type: 'SET_TARGET_REGISTRY', registry: updated });
-        showToast(`Rujukan DF ${rigType} dimuatkan.`);
+        showToast(`Target ${rigType} dikemas kini: ${cleanName}`);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Gagal membaca fail DF.';
+        const msg = err instanceof Error ? err.message : 'Gagal membaca fail target.';
         dispatch({ type: 'SET_ERROR', message: msg });
       }
+    },
+    [state.targetRegistry, showToast],
+  );
+
+  const resetTargetToDefault = useCallback(
+    (rigType: RigType) => {
+      const def = getDefaultTargetForRig(rigType);
+      const updated = withTargetReference(state.targetRegistry, def);
+      dispatch({ type: 'SET_TARGET_REGISTRY', registry: updated });
+      showToast(`Target ${rigType} dipulihkan ke lalai.`);
     },
     [state.targetRegistry, showToast],
   );
@@ -455,8 +472,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppStoreContextValue>(
     () => ({
       state,
+      activeTargetRef,
       layer0Filters,
       hasRealDfForActiveRig,
+      isJm1BaseActive,
       hasLayer0Active,
       consolidationResult,
       setActiveTab: (tab) => dispatch({ type: 'SET_TAB', tab }),
@@ -466,6 +485,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       importIemFRFile,
       clearIemFR,
       importCustomDFFile,
+      resetTargetToDefault,
       setLayerAField: (key, val) => dispatch({ type: 'SET_LAYER_A_FIELD', key, value: val }),
       resetLayerA: () => dispatch({ type: 'RESET_LAYER_A' }),
       setAuditionMode: (mode) => dispatch({ type: 'SET_AUDITION_MODE', mode }),
@@ -482,13 +502,16 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       state,
+      activeTargetRef,
       layer0Filters,
       hasRealDfForActiveRig,
+      isJm1BaseActive,
       hasLayer0Active,
       consolidationResult,
       importIemFRFile,
       clearIemFR,
       importCustomDFFile,
+      resetTargetToDefault,
       loadAudioFile,
       togglePlayPause,
       seekTrack,

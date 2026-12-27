@@ -1,10 +1,20 @@
 /**
- * Base Target builder: JM-1 (-1.0 dB/oct tilt, +2.0 dB bass shelf at 105 Hz Q 0.707)
- * and custom Diffuse Field (DF) .txt target importer.
+ * Base Target builder & anti-double-tilt resolver:
+ *   - For `targetKind === 'raw_df'`: applies JM-1 modifier (-1.0 dB/oct tilt, +2.0 dB bass shelf at 105 Hz Q 0.707)
+ *     and re-normalizes to 1,000 Hz = 0 dB.
+ *   - For `targetKind === 'final_base_target'`: uses the normalized curve directly WITHOUT re-applying
+ *     tilt or bass shelf modifiers (preventing double-tilt / double-bass).
+ *
  * Pure TypeScript — zero DOM, React, or Web Audio dependencies.
  */
 
-import type { FRCurve, RigType, TargetModifier, TargetReference } from '../../types/index.ts';
+import type {
+  FRCurve,
+  RigType,
+  TargetKind,
+  TargetModifier,
+  TargetReference,
+} from '../../types/index.ts';
 import { biquadMagnitudeDb, DEFAULT_SAMPLE_RATE } from '../biquad.ts';
 import { DEFAULT_REF_HZ, normalizeAtFrequency } from '../grid.ts';
 import { parseFRText } from '../parser.ts';
@@ -17,7 +27,7 @@ export const DEFAULT_JM1_MODIFIER: TargetModifier = {
 };
 
 /**
- * Builds the Base Neutral Target from a reference Diffuse Field (DF) curve:
+ * Builds the Base Neutral Target from a raw Diffuse Field (DF) curve:
  *   Tilt(f)      = modifier.tiltDbPerOct * log2(f / 1000)
  *   BassShelf(f) = RBJ LSC(Fc = modifier.bassShelfFc, Q = modifier.bassShelfQ, Gain = modifier.bassShelfDb)
  *   BaseTarget   = normalizeAt1kHz(referenceDF + Tilt + BassShelf)
@@ -70,14 +80,53 @@ export function buildBaseTarget(
 }
 
 /**
- * Parses a user-supplied Diffuse Field (.txt / .csv) file into a verified TargetReference.
+ * Resolves a TargetReference into the final BaseTarget curve while enforcing
+ * anti-double-tilt / anti-double-bass discipline:
+ *   - `final_base_target`: returned directly (normalized to 1 kHz = 0 dB) with NO modifier applied.
+ *   - `raw_df`: applies `buildBaseTarget(reference.curve, modifier, sampleRate)`.
+ */
+export function resolveBaseTarget(
+  reference: TargetReference,
+  modifier: TargetModifier = DEFAULT_JM1_MODIFIER,
+  sampleRate: number = DEFAULT_SAMPLE_RATE,
+): FRCurve {
+  if (reference.targetKind === 'final_base_target') {
+    const normalized = normalizeAtFrequency(
+      reference.curve.freqs,
+      reference.curve.spl,
+      DEFAULT_REF_HZ,
+    );
+    const result: FRCurve = {
+      freqs: new Float64Array(reference.curve.freqs),
+      spl: normalized,
+      ppo: 48,
+      normalizedAtHz: 1000,
+      extrapolatedLow: reference.curve.extrapolatedLow,
+      extrapolatedHigh: reference.curve.extrapolatedHigh,
+    };
+    if (reference.curve.rigType !== undefined) {
+      result.rigType = reference.curve.rigType;
+    }
+    if (reference.curve.sourceName !== undefined) {
+      result.sourceName = reference.curve.sourceName;
+    }
+    return result;
+  }
+
+  return buildBaseTarget(reference.curve, modifier, sampleRate);
+}
+
+/**
+ * Parses a user-supplied Diffuse Field or final Base Target (.txt / .csv) file
+ * into a verified TargetReference.
  */
 export function parseCustomDFTarget(
   text: string,
   rigType: RigType,
   name: string,
+  targetKind: TargetKind = 'raw_df',
 ): TargetReference {
-  const trimmedName = name.trim() || `Sasaran DF (${rigType})`;
+  const trimmedName = name.trim() || `Sasaran (${rigType})`;
   const curve = parseFRText(text, { rigType, sourceName: trimmedName });
   const slug = trimmedName
     .toLowerCase()
@@ -85,11 +134,12 @@ export function parseCustomDFTarget(
     .replace(/^-+|-+$/g, '');
 
   return {
-    id: `custom-${rigType.toLowerCase()}-${slug || 'df'}`,
+    id: `custom-${rigType.toLowerCase()}-${slug || 'target'}`,
     name: trimmedName,
     rigType,
     curve,
     isPlaceholder: false,
     source: 'custom_import',
+    targetKind,
   };
 }

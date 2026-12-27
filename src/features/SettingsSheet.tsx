@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import type { RigType } from '../types/index.ts';
+import type { RigType, TargetKind } from '../types/index.ts';
 import { useAppStore } from '../store/appStore.tsx';
 import { ms } from '../i18n/ms.ts';
 import { BottomSheet } from '../components/BottomSheet.tsx';
@@ -7,8 +7,10 @@ import { BottomSheet } from '../components/BottomSheet.tsx';
 const RIG_OPTIONS: RigType[] = ['BK-5128', 'IEC-711', 'OTHER'];
 
 /**
- * Compact dark OLED Settings sheet: audio engine telemetry (sampleRate, AudioWorklet vs Fallback,
- * Track Loudness Trim toggle) and genuine Diffuse Field (.txt) target importer per rigType.
+ * Compact dark OLED Settings sheet:
+ *  - Live audio engine status (sampleRate, AudioWorklet vs Fallback, Track Loudness Trim)
+ *  - Active JM-1 / DF target inspection per rig (showing source & targetKind:
+ *    'Base Target Siap' vs 'DF Mentah + Modifier') plus optional custom .txt override.
  */
 export function SettingsSheet() {
   const {
@@ -16,9 +18,11 @@ export function SettingsSheet() {
     setActiveSheet,
     setTrackNormalizeEnabled,
     importCustomDFFile,
+    resetTargetToDefault,
   } = useAppStore();
 
   const [selectedRig, setSelectedRig] = useState<RigType>(state.activeIem.rigType);
+  const [importKind, setImportKind] = useState<TargetKind>('final_base_target');
   const dfFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const open = state.activeSheet === 'settings';
@@ -26,11 +30,22 @@ export function SettingsSheet() {
 
   const selectedTarget = state.targetRegistry[selectedRig];
 
+  const sourceLabel = selectedTarget.isPlaceholder
+    ? ms.settingsSheet.sourcePlaceholder
+    : selectedTarget.source === 'user_provided'
+      ? ms.settingsSheet.sourceUserProvided
+      : ms.settingsSheet.sourceCustomImport;
+
+  const kindLabel =
+    selectedTarget.targetKind === 'final_base_target'
+      ? ms.settingsSheet.kindFinalBase
+      : ms.settingsSheet.kindRawDf;
+
   const handleDfFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    await importCustomDFFile(file, selectedRig);
+    await importCustomDFFile(file, selectedRig, importKind);
   };
 
   return (
@@ -95,7 +110,7 @@ export function SettingsSheet() {
         </div>
       </section>
 
-      {/* Genuine Diffuse Field (.txt) Importer */}
+      {/* Active JM-1 Target Inspection & Optional Custom Override */}
       <section className="space-y-2.5 pt-1">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
           {ms.settingsSheet.targetHeading}
@@ -121,22 +136,56 @@ export function SettingsSheet() {
           ))}
         </div>
 
-        <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 text-[12px]">
-            <span className="truncate font-medium text-[var(--color-text-primary)]">
+        <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-3">
+          <div className="flex items-start justify-between gap-2 text-[12px]">
+            <span className="font-medium text-[var(--color-text-primary)] leading-snug">
               {selectedTarget.name}
             </span>
             <span
               className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
                 selectedTarget.isPlaceholder
-                  ? 'bg-white/[0.08] text-[var(--color-text-muted)]'
+                  ? 'bg-[var(--color-caution)]/15 text-[var(--color-caution)]'
                   : 'bg-[var(--color-verified)]/15 text-[var(--color-verified)]'
               }`}
             >
-              {selectedTarget.isPlaceholder
-                ? ms.settingsSheet.statusPlaceholder
-                : ms.settingsSheet.statusImported}
+              {sourceLabel}
             </span>
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] pt-2 border-t border-[var(--color-border-hairline)]">
+            <span className="text-[var(--color-text-muted)]">{ms.settingsSheet.targetKindLabel}</span>
+            <span className="font-medium text-[var(--color-text-primary)]">{kindLabel}</span>
+          </div>
+
+          {/* Optional Custom Override Kind Selector */}
+          <div className="space-y-1.5 pt-1">
+            <span className="block text-[11px] text-[var(--color-text-muted)]">
+              {ms.settingsSheet.customKindPrompt}
+            </span>
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
+              <button
+                type="button"
+                onClick={() => setImportKind('final_base_target')}
+                className={`py-1.5 rounded-md text-[11px] font-medium transition ${
+                  importKind === 'final_base_target'
+                    ? 'bg-[var(--color-surface-2)] text-[var(--color-text-primary)]'
+                    : 'text-[var(--color-text-muted)]'
+                }`}
+              >
+                {ms.settingsSheet.kindFinalBase}
+              </button>
+              <button
+                type="button"
+                onClick={() => setImportKind('raw_df')}
+                className={`py-1.5 rounded-md text-[11px] font-medium transition ${
+                  importKind === 'raw_df'
+                    ? 'bg-[var(--color-surface-2)] text-[var(--color-text-primary)]'
+                    : 'text-[var(--color-text-muted)]'
+                }`}
+              >
+                {ms.settingsSheet.kindRawDf}
+              </button>
+            </div>
           </div>
 
           <input
@@ -147,13 +196,25 @@ export function SettingsSheet() {
             className="hidden"
           />
 
-          <button
-            type="button"
-            onClick={() => dfFileInputRef.current?.click()}
-            className="w-full h-10 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[13px] font-medium text-[var(--color-accent)] hover:bg-white/[0.04] transition"
-          >
-            {ms.settingsSheet.importDfButton}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => dfFileInputRef.current?.click()}
+              className="flex-1 h-10 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-accent)] hover:bg-white/[0.04] transition"
+            >
+              {ms.settingsSheet.importDfButton}
+            </button>
+
+            {selectedTarget.source === 'custom_import' && (
+              <button
+                type="button"
+                onClick={() => resetTargetToDefault(selectedRig)}
+                className="h-10 px-3 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition"
+              >
+                {ms.settingsSheet.resetTargetButton}
+              </button>
+            )}
+          </div>
         </div>
       </section>
     </BottomSheet>

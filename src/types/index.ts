@@ -51,13 +51,23 @@ export interface FRCurve {
   extrapolatedHigh: boolean;
 }
 
+export type TargetKind = 'raw_df' | 'final_base_target';
+
+export type TargetSource = 'builtin' | 'user_provided' | 'custom_import';
+
 export interface TargetReference {
   id: string;
   name: string;
   rigType: RigType;
   curve: FRCurve;
   isPlaceholder: boolean;
-  source: 'builtin' | 'custom_import';
+  source: TargetSource;
+  /**
+   * Distinguishes raw Diffuse Field curves (`raw_df`, requiring tilt + bass modifier)
+   * from pre-tilted/pre-shelved final base targets (`final_base_target`, used directly
+   * without re-applying modifiers to prevent double-tilt / double-bass).
+   */
+  targetKind: TargetKind;
 }
 
 export interface TargetModifier {

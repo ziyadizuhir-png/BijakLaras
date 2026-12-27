@@ -10,24 +10,29 @@ export interface AppShellProps {
 export function AppShell({ children }: AppShellProps) {
   const {
     state,
-    hasLayer0Active,
+    activeTargetRef,
+    isJm1BaseActive,
     setActiveTab,
     setActiveSheet,
     clearError,
   } = useAppStore();
 
   const iemTitle = state.activeIem.name.trim() || ms.header.selectIem;
+  const activeRigLabel = ms.rigs[state.activeIem.rigType];
 
-  // Honest status pill: never claim JM-1 Base unless BOTH real FR and real DF exist
-  const badgeText = hasLayer0Active
+  // Honest status pill:
+  // - Asas JM-1 when FR + real target (non-placeholder) are active
+  // - Perlu Target [Rig] when active rig is still a placeholder (e.g. OTHER)
+  // - EQ Terus when target is ready offline but no IEM FR has been uploaded yet
+  const badgeText = isJm1BaseActive
     ? ms.header.badgeJm1Base
-    : state.activeIem.rawFR
-      ? ms.header.badgeNeedsDf
+    : activeTargetRef.isPlaceholder
+      ? ms.header.badgeNeedsTarget(activeRigLabel)
       : ms.header.badgeDirectEq;
 
-  const badgeClass = hasLayer0Active
+  const badgeClass = isJm1BaseActive
     ? 'text-[var(--color-verified)] bg-[var(--color-verified)]/12 border-[var(--color-verified)]/25'
-    : state.activeIem.rawFR
+    : activeTargetRef.isPlaceholder
       ? 'text-[var(--color-caution)] bg-[var(--color-caution)]/12 border-[var(--color-caution)]/25'
       : 'text-[var(--color-text-muted)] bg-[var(--color-surface-2)] border-[var(--color-border-hairline)]';
 

@@ -6,14 +6,16 @@ import { ms } from '../i18n/ms.ts';
 const RIG_OPTIONS: RigType[] = ['BK-5128', 'IEC-711', 'OTHER'];
 
 /**
- * Minimalist Phase 2 IEM tab with in-memory .txt/.csv FR importer and rig selector
- * so users can test Layer 0 + 4 controls + 10-Band Preview before Dexie persistence in Phase 4.
+ * Minimalist Phase 2 IEM tab with in-memory .txt/.csv FR importer and rig selector.
+ * For rigs with bundled offline JM-1 targets (BK-5128, IEC-711), uploading an FR immediately
+ * runs Layer 0 AutoEQ (HpTF 5 kHz cap) toward JM-1 with zero manual DF import needed.
  */
 export function IEMScreen() {
   const {
     state,
+    activeTargetRef,
     layer0Filters,
-    hasLayer0Active,
+    isJm1BaseActive,
     setIemName,
     setIemRig,
     importIemFRFile,
@@ -22,6 +24,7 @@ export function IEMScreen() {
   } = useAppStore();
 
   const frInputRef = useRef<HTMLInputElement | null>(null);
+  const rigLabel = ms.rigs[state.activeIem.rigType];
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -120,15 +123,15 @@ export function IEMScreen() {
                 {ms.iemScreen.activeFrTitle}
               </span>
               <span className="text-[11px] font-medium text-[var(--color-text-muted)]">
-                {ms.rigs[state.activeIem.rigType]}
+                {rigLabel}
               </span>
             </div>
             <p className="text-[12px] leading-relaxed text-[var(--color-text-muted)]">
-              {hasLayer0Active
+              {isJm1BaseActive
                 ? ms.iemScreen.layer0ActiveText(layer0Filters.length)
-                : ms.iemScreen.layer0WaitingDfText}
+                : ms.iemScreen.layer0WaitingTargetText(rigLabel)}
             </p>
-            {!hasLayer0Active && (
+            {activeTargetRef.isPlaceholder && (
               <button
                 type="button"
                 onClick={() => setActiveSheet('settings')}

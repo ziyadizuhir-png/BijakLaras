@@ -16,7 +16,7 @@ export const ms = {
   header: {
     selectIem: 'Pilih IEM',
     badgeJm1Base: 'Asas JM-1',
-    badgeNeedsDf: 'Perlu DF',
+    badgeNeedsTarget: (rigLabel: string) => `Perlu Target ${rigLabel}`,
     badgeDirectEq: 'EQ Terus',
     settingsAria: 'Buka Tetapan',
   },
@@ -91,19 +91,26 @@ export const ms = {
     dspModeFallback: 'Fallback Biquad Native',
     trackNormLabel: 'Track Loudness Trim',
     trackNormDesc: 'Samakan paras digital antara lagu (~ -19 dBFS RMS) dengan had puncak -1.0 dBFS.',
-    targetHeading: 'Rujukan Diffuse Field (DF)',
+    targetHeading: 'Sasaran Asas JM-1 & Rujukan DF',
     targetDesc:
-      'Tiada data JM-1 DF rekaan disertakan. Import fail .txt rujukan DF sebenar mengikut rig untuk aktifkan asas JM-1 (-1 tilt, +2 dB bass).',
+      'Target JM-1 rasmi (-1 tilt, +2 dB bass) terbina luar talian untuk B&K 5128 dan IEC-711. Import fail .txt tersuai di bawah hanya jika ingin mengganti atau menguji target lain.',
     rigLabel: 'Rig Rujukan',
-    statusPlaceholder: 'Placeholder (Belum Diimport)',
-    statusImported: 'Fail DF Sebenar Aktif',
-    importDfButton: 'Import Fail DF (.txt / .csv)',
-    importDfSuccess: (rig: string, name: string) => `Rujukan DF ${rig} dimuatkan: ${name}`,
+    sourceUserProvided: 'Disediakan (Luar Talian)',
+    sourceCustomImport: 'Import Tersuai',
+    sourcePlaceholder: 'Placeholder (Perlu Target)',
+    kindFinalBase: 'Base Target Siap',
+    kindRawDf: 'DF Mentah + Modifier',
+    targetSourceLabel: 'Sumber',
+    targetKindLabel: 'Jenis Target',
+    customKindPrompt: 'Jenis fail yang ingin diimport:',
+    importDfButton: 'Ganti / Import Target (.txt / .csv)',
+    resetTargetButton: 'Pulih Target Lalai',
+    importDfSuccess: (rig: string, name: string) => `Target ${rig} dikemas kini: ${name}`,
   },
 
   iemScreen: {
     title: 'IEM Aktif',
-    subtitle: 'Muat naik fail FR (.txt / .csv) untuk uji asas JM-1 bersama 4 kawalan Laras.',
+    subtitle: 'Muat naik fail FR (.txt / .csv) untuk terus aktifkan Asas JM-1 bersama 4 kawalan Laras.',
     nameLabel: 'Nama IEM',
     namePlaceholder: 'Contoh: Moondrop Blessing 3',
     rigLabel: 'Rig Pengukuran',
@@ -112,9 +119,9 @@ export const ms = {
     clearFrButton: 'Kosongkan FR',
     activeFrTitle: 'Data FR Dimuatkan',
     layer0ActiveText: (bands: number) =>
-      `Asas JM-1 aktif secara senyap (${bands} penapis Layer 0 dijana pada grid 48 PPO).`,
-    layer0WaitingDfText:
-      'FR berjaya dinormalisasi (48 PPO, 1 kHz = 0 dB). Import fail DF sebenar dalam Tetapan untuk aktifkan Asas JM-1.',
+      `Asas JM-1 aktif secara senyap (${bands} penapis Layer 0 dijana pada grid 48 PPO, had HpTF 5 kHz).`,
+    layer0WaitingTargetText: (rigLabel: string) =>
+      `FR berjaya dinormalisasi (48 PPO, 1 kHz = 0 dB). Perlu Target ${rigLabel} — import fail rujukan .txt dalam Tetapan untuk aktifkan Asas JM-1.`,
     noFrTitle: 'Tiada FR IEM dimuatkan',
     noFrBody:
       'Anda masih boleh melaras 4 kawalan terus di tab Laras (EQ Terus), atau import fail FR Squiglink / REW / AutoEq di sini.',

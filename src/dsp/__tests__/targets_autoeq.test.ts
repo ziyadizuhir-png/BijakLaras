@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FRCurve } from '../../types/index.ts';
+import type { FRCurve, TargetReference } from '../../types/index.ts';
 import {
   biquadMagnitudeDb,
   buildBaseTarget,
@@ -12,53 +12,129 @@ import {
   interpolateLogLinear,
   normalizeAtFrequency,
   parseCustomDFTarget,
+  resolveBaseTarget,
   withTargetReference,
 } from '../index.ts';
 
-/**
- * Synthetic Diffuse Field fixture strictly for unit testing (NOT real JM-1 DF data).
- */
-function makeSyntheticDFCurve(rigType: 'BK-5128' | 'IEC-711' = 'BK-5128'): FRCurve {
-  const freqs = createLogGrid();
-  const pinna = biquadMagnitudeDb({ type: 'PK', fc: 3000, gain: 8.0, q: 1.2 }, freqs);
-  const spl = normalizeAtFrequency(freqs, pinna, 1000);
-  return {
-    freqs,
-    spl,
-    ppo: 48,
-    rigType,
-    sourceName: 'Synthetic Test DF Fixture',
-    normalizedAtHz: 1000,
-    extrapolatedLow: false,
-    extrapolatedHigh: false,
-  };
-}
-
-describe('Target registry & JM-1 base target builder', () => {
-  it('starts all rigs as transparent placeholders and keeps rigs strictly isolated', () => {
+describe('Bundled offline JM-1 user-provided targets (?raw) & anti-double-tilt checks', () => {
+  it('loads BK-5128 and IEC-711 offline via ?raw as final_base_target while keeping OTHER as placeholder', () => {
     const reg = createDefaultTargetRegistry();
-    expect(reg['BK-5128'].isPlaceholder).toBe(true);
-    expect(reg['IEC-711'].isPlaceholder).toBe(true);
-    expect(reg.OTHER.isPlaceholder).toBe(true);
 
-    // Import custom DF text only for IEC-711
+    const ref5128 = getTargetReferenceForRig(reg, 'BK-5128');
+    const ref711 = getTargetReferenceForRig(reg, 'IEC-711');
+    const refOther = getTargetReferenceForRig(reg, 'OTHER');
+
+    expect(ref5128.isPlaceholder).toBe(false);
+    expect(ref5128.source).toBe('user_provided');
+    expect(ref5128.targetKind).toBe('final_base_target');
+
+    expect(ref711.isPlaceholder).toBe(false);
+    expect(ref711.source).toBe('user_provided');
+    expect(ref711.targetKind).toBe('final_base_target');
+
+    expect(refOther.isPlaceholder).toBe(true);
+    expect(refOther.source).toBe('builtin');
+
+    // Sanity check both real curves: 48 PPO to exact 20000 Hz, zero NaN/Infinity, SPL(1 kHz) === 0 dB
+    for (const ref of [ref5128, ref711]) {
+      const { freqs, spl } = ref.curve;
+      expect(ref.curve.ppo).toBe(48);
+      expect(freqs.length).toBe(480);
+      expect(freqs[0]).toBeCloseTo(20, 8);
+      expect(freqs[freqs.length - 1]).toBe(20000);
+      expect(ref.curve.extrapolatedLow).toBe(false);
+      expect(ref.curve.extrapolatedHigh).toBe(false);
+
+      for (let i = 0; i < spl.length; i++) {
+        expect(Number.isFinite(freqs[i]!)).toBe(true);
+        expect(Number.isFinite(spl[i]!)).toBe(true);
+      }
+
+      const at1k = interpolateLogLinear(freqs, spl, new Float64Array([1000])).spl[0]!;
+      expect(at1k).toBeCloseTo(0, 8);
+    }
+
+    // Confirm BK-5128 and IEC-711 remain strictly distinct (never silently cross-applied)
+    const at20_5128 = interpolateLogLinear(
+      ref5128.curve.freqs,
+      ref5128.curve.spl,
+      new Float64Array([20]),
+    ).spl[0]!;
+    const at20_711 = interpolateLogLinear(
+      ref711.curve.freqs,
+      ref711.curve.spl,
+      new Float64Array([20]),
+    ).spl[0]!;
+    expect(at20_5128).toBeCloseTo(3.61, 1);
+    expect(at20_711).toBeCloseTo(6.92, 1);
+    expect(Math.abs(at20_711 - at20_5128)).toBeGreaterThan(2.5);
+  });
+
+  it('prevents double-tilt / double-bass on final_base_target while applying ~+7.6 dB at 20 Hz on raw_df', () => {
+    const reg = createDefaultTargetRegistry();
+
+    // 1) final_base_target mode: resolveBaseTarget MUST return exact normalized curve without re-applying modifiers
+    for (const rig of ['BK-5128', 'IEC-711'] as const) {
+      const ref = getTargetReferenceForRig(reg, rig);
+      const resolved = resolveBaseTarget(ref, DEFAULT_JM1_MODIFIER);
+      expect(resolved.spl.length).toBe(ref.curve.spl.length);
+      for (let i = 0; i < resolved.spl.length; i++) {
+        expect(resolved.spl[i]).toBeCloseTo(ref.curve.spl[i]!, 10);
+      }
+    }
+
+    // 2) raw_df mode: resolveBaseTarget applies -1 dB/oct tilt + +2 dB bass shelf (105 Hz Q 0.707)
+    //    Expected BaseTarget(20 Hz) - rawDF(20 Hz) ≈ +5.64 dB (tilt) + +1.98 dB (shelf) ≈ +7.6 dB
+    const freqs = createLogGrid();
+    const rawDfCurve: FRCurve = {
+      freqs,
+      spl: new Float64Array(freqs.length),
+      ppo: 48,
+      rigType: 'OTHER',
+      sourceName: 'Synthetic Flat Raw DF',
+      normalizedAtHz: 1000,
+      extrapolatedLow: false,
+      extrapolatedHigh: false,
+    };
+    const rawDfRef: TargetReference = {
+      id: 'test-raw-df',
+      name: 'Synthetic Raw DF',
+      rigType: 'OTHER',
+      curve: rawDfCurve,
+      isPlaceholder: false,
+      source: 'custom_import',
+      targetKind: 'raw_df',
+    };
+
+    const resolvedRaw = resolveBaseTarget(rawDfRef, DEFAULT_JM1_MODIFIER);
+    const delta20Hz = resolvedRaw.spl[0]! - rawDfCurve.spl[0]!;
+    expect(delta20Hz).toBeGreaterThan(7.4);
+    expect(delta20Hz).toBeLessThan(7.8);
+
+    const at1k = interpolateLogLinear(freqs, resolvedRaw.spl, new Float64Array([1000])).spl[0]!;
+    expect(at1k).toBeCloseTo(0, 8);
+  });
+
+  it('isolates custom target imports strictly to the chosen rig slot', () => {
+    const reg = createDefaultTargetRegistry();
     const grid = createLogGrid();
     const syntheticTxt = Array.from(grid)
       .filter((_, idx) => idx % 8 === 0 || idx === grid.length - 1)
       .map((f) => `${f.toFixed(2)} ${(80 + 0.5 * Math.sin(Math.log2(f / 20))).toFixed(3)}`)
       .join('\n');
 
-    const customIec = parseCustomDFTarget(syntheticTxt, 'IEC-711', 'Ujian IEC-711 DF');
-    expect(customIec.isPlaceholder).toBe(false);
-    expect(customIec.source).toBe('custom_import');
+    const customOther = parseCustomDFTarget(syntheticTxt, 'OTHER', 'Ujian Target Lain-lain', 'raw_df');
+    expect(customOther.isPlaceholder).toBe(false);
+    expect(customOther.source).toBe('custom_import');
+    expect(customOther.targetKind).toBe('raw_df');
 
-    const updated = withTargetReference(reg, customIec);
-    expect(getTargetReferenceForRig(updated, 'IEC-711').isPlaceholder).toBe(false);
-    expect(getTargetReferenceForRig(updated, 'BK-5128').isPlaceholder).toBe(true);
+    const updated = withTargetReference(reg, customOther);
+    expect(getTargetReferenceForRig(updated, 'OTHER').isPlaceholder).toBe(false);
+    expect(getTargetReferenceForRig(updated, 'BK-5128').source).toBe('user_provided');
+    expect(getTargetReferenceForRig(updated, 'IEC-711').source).toBe('user_provided');
   });
 
-  it('applies exact -1.0 dB/oct tilt + +2.0 dB low shelf (105 Hz Q 0.707) normalized at 1 kHz', () => {
-    // Use flat 0 dB synthetic DF so modifier effect is directly observable
+  it('applies exact -1.0 dB/oct tilt + +2.0 dB low shelf (105 Hz Q 0.707) in buildBaseTarget', () => {
     const freqs = createLogGrid();
     const flatDF: FRCurve = {
       freqs,
@@ -75,11 +151,7 @@ describe('Target registry & JM-1 base target builder', () => {
     const at1k = interpolateLogLinear(freqs, baseTarget.spl, new Float64Array([1000])).spl[0]!;
     expect(at1k).toBeCloseTo(0, 8);
 
-    // Compare against manual analytical formula
-    const shelf = biquadMagnitudeDb(
-      { type: 'LSC', fc: 105, gain: 2.0, q: 0.707 },
-      freqs,
-    );
+    const shelf = biquadMagnitudeDb({ type: 'LSC', fc: 105, gain: 2.0, q: 0.707 }, freqs);
     const shelfAt1k = interpolateLogLinear(freqs, shelf, new Float64Array([1000])).spl[0]!;
 
     for (const testHz of [30, 105, 500, 2000, 8000, 16000]) {
@@ -91,13 +163,13 @@ describe('Target registry & JM-1 base target builder', () => {
   });
 });
 
-describe('Layer 0 AutoEQ solver with 5 kHz HpTF restraint', () => {
+describe('Layer 0 AutoEQ solver with 5 kHz HpTF restraint against real JM-1 base target', () => {
   it('reduces 20 Hz-5 kHz error substantially while refusing to chase a sharp 8 kHz coupler peak', () => {
-    const df = makeSyntheticDFCurve('BK-5128');
-    const target = buildBaseTarget(df, DEFAULT_JM1_MODIFIER);
+    const reg = createDefaultTargetRegistry();
+    const target = resolveBaseTarget(getTargetReferenceForRig(reg, 'BK-5128'));
     const freqs = target.freqs;
 
-    // Synthesize an IEM FR that deviates from target:
+    // Synthesize an IEM FR deviating from the real BK-5128 JM-1 base target:
     //  - +4 dB mid-bass bloat @ 150 Hz
     //  - -3.5 dB upper-mid scoop @ 2200 Hz
     //  - +3 dB lower-mid hump @ 500 Hz
@@ -131,15 +203,12 @@ describe('Layer 0 AutoEQ solver with 5 kHz HpTF restraint', () => {
     expect(filters.length).toBeGreaterThan(0);
     expect(filters.length).toBeLessThanOrEqual(8);
 
-    // Every filter must exceed prune threshold
     for (const f of filters) {
       expect(Math.abs(f.gain)).toBeGreaterThanOrEqual(0.15);
-      // Strict HpTF bounds above 5500 Hz
       if (f.fc >= 5500) {
         expect(f.q).toBeLessThanOrEqual(1.2);
         expect(Math.abs(f.gain)).toBeLessThanOrEqual(2.5);
       }
-      // Below 5000 Hz bounds
       if (f.fc <= 5000) {
         expect(f.q).toBeLessThanOrEqual(4.0);
         expect(f.gain).toBeGreaterThanOrEqual(-10.0);
@@ -147,7 +216,6 @@ describe('Layer 0 AutoEQ solver with 5 kHz HpTF restraint', () => {
       }
     }
 
-    // Measure RMSE before and after in 20 Hz - 5000 Hz
     const eqResp = cascadeMagnitudeDb(filters, freqs);
     let sseBefore = 0;
     let sseAfter = 0;
@@ -166,12 +234,11 @@ describe('Layer 0 AutoEQ solver with 5 kHz HpTF restraint', () => {
     expect(rmseAfter).toBeLessThan(rmseBefore * 0.25);
     expect(rmseAfter).toBeLessThan(0.5);
 
-    // Verify EQ does NOT apply a deep narrow notch at 8000 Hz (coupler peak protection)
+    // Must NOT carve a deep narrow notch at 8000 Hz
     const eqAt8k = interpolateLogLinear(freqs, eqResp, new Float64Array([8000])).spl[0]!;
     expect(eqAt8k).toBeGreaterThan(-3.5);
 
-    // Verify determinism
-    const filtersRepeat = fitAutoEQ(rawFR, target);
-    expect(filtersRepeat).toEqual(filters);
+    // Deterministic output
+    expect(fitAutoEQ(rawFR, target)).toEqual(filters);
   });
 });
