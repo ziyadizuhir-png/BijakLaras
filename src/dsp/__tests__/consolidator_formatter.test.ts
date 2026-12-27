@@ -1,0 +1,211 @@
+import { describe, expect, it } from 'vitest';
+import type { LayerAState, LayerBFilter, PEQFilter } from '../../types/index.ts';
+import {
+  cascadeMagnitudeDb,
+  consolidatePEQ,
+  createLayerBFilter,
+  createLogGrid,
+  DEFAULT_LAYER_A,
+  formatAutoEqPEQ,
+  formatWaveletGraphicEQ,
+  MAX_PEQ_BANDS,
+  WAVELET_127_FREQS,
+} from '../index.ts';
+
+function make8BandLayer0(): PEQFilter[] {
+  return [
+    { id: 'l0-1', enabled: true, type: 'LSC', fc: 90, gain: -2.2, q: 0.71 },
+    { id: 'l0-2', enabled: true, type: 'PK', fc: 180, gain: -1.8, q: 1.4 },
+    { id: 'l0-3', enabled: true, type: 'PK', fc: 420, gain: 1.5, q: 1.8 },
+    { id: 'l0-4', enabled: true, type: 'PK', fc: 950, gain: -1.1, q: 2.2 },
+    { id: 'l0-5', enabled: true, type: 'PK', fc: 1900, gain: 2.4, q: 1.9 },
+    { id: 'l0-6', enabled: true, type: 'PK', fc: 3200, gain: -2.0, q: 2.5 },
+    { id: 'l0-7', enabled: true, type: 'PK', fc: 4600, gain: 1.3, q: 2.0 },
+    { id: 'l0-8', enabled: true, type: 'HSC', fc: 7000, gain: -1.4, q: 0.9 },
+  ];
+}
+
+describe('Hybrid <= 10-Band PEQ Consolidator', () => {
+  const freqs = createLogGrid();
+
+  it('compresses Layer 0 (8) + Layer A (4 sliders = 5 biquads) + Layer B (2 Peak + 1 Dip) into <= 10 bands while preserving Layer B verbatim', () => {
+    const layer0 = make8BandLayer0();
+    const layerA: LayerAState = {
+      bass: 2.5,
+      tilt: -1.2,
+      vocal: 1.5,
+      air: 1.8,
+    };
+    const layerB: LayerBFilter[] = [
+      createLayerBFilter('peak', 6400, 0, { id: 'b-peak-1', gain: -4.0, q: 6.0 }),
+      createLayerBFilter('peak', 8200, 1, { id: 'b-peak-2', gain: -3.5, q: 7.5 }),
+      createLayerBFilter('dip', 9800, 2, { id: 'b-dip-1', gain: 2.0, q: 3.0 }),
+    ];
+
+    const full = consolidatePEQ({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      mode: 'full',
+    });
+
+    expect(full.bandCount).toBeLessThanOrEqual(MAX_PEQ_BANDS);
+    expect(full.maxBands).toBe(10);
+    expect(full.reservedLayerBCount).toBe(3);
+    expect(full.tonalBudget).toBe(7);
+    expect(full.tonalSlotsExhausted).toBe(false);
+    expect(full.filters.length).toBe(full.bandCount);
+
+    // All 3 Layer B filters must be preserved verbatim (fc, gain, q untouched)
+    for (const orig of layerB) {
+      const match = full.filters.find((f) => f.id === orig.id);
+      expect(match).toBeDefined();
+      expect(match?.fc).toBe(orig.fc);
+      expect(match?.gain).toBe(orig.gain);
+      expect(match?.q).toBe(orig.q);
+      expect(match?.type).toBe('PK');
+    }
+
+    // Low tonal compression error across the entire 20 Hz - 20 kHz spectrum
+    expect(full.rmseDb).toBeLessThan(0.5);
+    expect(full.maxErrorDb).toBeLessThan(1.5);
+
+    // Also verify tasteOnly and sweepOnly stay <= 10 bands
+    const tasteOnly = consolidatePEQ({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      mode: 'tasteOnly',
+    });
+    expect(tasteOnly.bandCount).toBeLessThanOrEqual(10);
+    expect(tasteOnly.reservedLayerBCount).toBe(0);
+    expect(tasteOnly.tonalBudget).toBe(10);
+    expect(tasteOnly.rmseDb).toBeLessThan(0.35);
+
+    const sweepOnly = consolidatePEQ({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      mode: 'sweepOnly',
+    });
+    expect(sweepOnly.bandCount).toBe(3);
+    expect(sweepOnly.dialedOnTunedCurve).toBe(true);
+    expect(sweepOnly.rmseDb).toBe(0);
+    expect(sweepOnly.maxErrorDb).toBe(0);
+  });
+
+  it('handles k = 10 Layer B filters with tonalSlotsExhausted = true and bandCount = 10', () => {
+    const layer0 = make8BandLayer0();
+    const layerB: LayerBFilter[] = Array.from({ length: 10 }, (_, idx) =>
+      createLayerBFilter(idx % 2 === 0 ? 'peak' : 'dip', 4500 + idx * 600, idx, {
+        id: `b-${idx + 1}`,
+      }),
+    );
+
+    const full = consolidatePEQ({
+      layer0Filters: layer0,
+      layerA: { bass: 2.0, tilt: 0, vocal: 0, air: 0 },
+      layerBFilters: layerB,
+      freqs,
+      mode: 'full',
+    });
+
+    expect(full.bandCount).toBe(10);
+    expect(full.reservedLayerBCount).toBe(10);
+    expect(full.tonalBudget).toBe(0);
+    expect(full.tonalSlotsExhausted).toBe(true);
+  });
+
+  it('triggers headroomWarning when combined Layer 0 + Air +3.0 dB + Dip +2.5 dB @ 10 kHz drives preamp below -6.0 dB', () => {
+    const layer0: PEQFilter[] = [
+      { id: 'l0-air', enabled: true, type: 'HSC', fc: 6500, gain: 1.5, q: 0.71 },
+    ];
+    const layerA: LayerAState = {
+      ...DEFAULT_LAYER_A,
+      air: 3.0,
+    };
+    const layerB: LayerBFilter[] = [
+      createLayerBFilter('dip', 10000, 0, { id: 'dip-10k', gain: 2.5, q: 3.0 }),
+    ];
+
+    const res = consolidatePEQ({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      mode: 'full',
+    });
+
+    // Combined peak around 10 kHz is ~1.5 + ~2.4 + 2.5 ≈ 6.4 dB -> preamp ≈ -6.9 dB < -6.0 dB
+    expect(res.preampDb).toBeLessThan(-6.0);
+    expect(res.headroomWarning).toBe(true);
+  });
+
+  it('returns 0 bands and Preamp 0.0 dB when completely flat', () => {
+    const res = consolidatePEQ({
+      layer0Filters: [],
+      layerA: DEFAULT_LAYER_A,
+      layerBFilters: [],
+      freqs,
+      mode: 'full',
+    });
+
+    expect(res.bandCount).toBe(0);
+    expect(res.preampDb).toBe(0);
+    expect(res.headroomWarning).toBe(false);
+    expect(formatAutoEqPEQ(res)).toBe('Preamp: 0.0 dB');
+  });
+});
+
+describe('AutoEq PEQ & Wavelet GraphicEQ formatters', () => {
+  it('formats exact AutoEq PEQ syntax', () => {
+    const txt = formatAutoEqPEQ({
+      preampDb: -4.2,
+      filters: [
+        { id: '1', enabled: true, type: 'LSC', fc: 105, gain: 3.2, q: 0.707 },
+        { id: '2', enabled: true, type: 'PK', fc: 2500, gain: -1.8, q: 1.0 },
+      ],
+    });
+
+    expect(txt).toBe(
+      [
+        'Preamp: -4.2 dB',
+        'Filter 1: ON LSC Fc 105 Hz Gain 3.2 dB Q 0.71',
+        'Filter 2: ON PK Fc 2500 Hz Gain -1.8 dB Q 1.00',
+      ].join('\n'),
+    );
+  });
+
+  it('formats 127-band Wavelet GraphicEQ with all values shifted <= 0.0 dB', () => {
+    const freqs = createLogGrid();
+    const resp = cascadeMagnitudeDb(
+      [
+        { id: '1', enabled: true, type: 'LSC', fc: 105, gain: 4.5, q: 0.707 },
+        { id: '2', enabled: true, type: 'PK', fc: 3000, gain: -2.0, q: 1.5 },
+      ],
+      freqs,
+    );
+
+    const wavelet = formatWaveletGraphicEQ(freqs, resp);
+    expect(wavelet.startsWith('GraphicEQ: ')).toBe(true);
+
+    const body = wavelet.slice('GraphicEQ: '.length);
+    const pairs = body.split('; ');
+    expect(pairs.length).toBe(127);
+    expect(WAVELET_127_FREQS.length).toBe(127);
+
+    let maxVal = -Infinity;
+    for (let i = 0; i < pairs.length; i++) {
+      const [freqStr, valStr] = pairs[i]!.split(' ');
+      expect(Number(freqStr)).toBe(WAVELET_127_FREQS[i]);
+      const val = Number(valStr);
+      expect(Number.isFinite(val)).toBe(true);
+      expect(val).toBeLessThanOrEqual(0.0);
+      if (val > maxVal) maxVal = val;
+    }
+    expect(maxVal).toBeCloseTo(0.0, 1);
+  });
+});

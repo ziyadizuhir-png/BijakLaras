@@ -1,0 +1,121 @@
+/**
+ * Strict core data contracts for Bijak Laras (Phase 1 DSP & future Phases 2–5).
+ */
+
+export type RigType = 'BK-5128' | 'IEC-711' | 'OTHER';
+
+export type FilterType = 'PK' | 'LSC' | 'HSC';
+
+export interface PEQFilter {
+  id: string;
+  enabled: boolean;
+  type: FilterType;
+  /** Center or corner frequency in Hz. */
+  fc: number;
+  /** Filter gain in dB. */
+  gain: number;
+  /** Quality factor (RBJ / AutoEq shelf Q convention). */
+  q: number;
+}
+
+export type LayerBKind = 'peak' | 'dip';
+
+export interface LayerBFilter extends PEQFilter {
+  kind: LayerBKind;
+}
+
+/**
+ * Layer A: 4 fixed macro taste controls (NO 7-band or 10-band drawer).
+ */
+export interface LayerAState {
+  /** Low shelf at 105 Hz, Q = 0.707 (-4.0 to +6.0 dB). */
+  bass: number;
+  /** Dual-shelf tilt pair: LSC 400 Hz (-x) + HSC 2500 Hz (+x), Q = 0.5 (-3.0 to +3.0 dB). */
+  tilt: number;
+  /** Peaking at 2500 Hz, Q = 1.0 (-3.5 to +3.5 dB). */
+  vocal: number;
+  /** High shelf at 8000 Hz, Q = 0.707 (-4.5 to +4.5 dB). */
+  air: number;
+}
+
+export type ConsolidationMode = 'full' | 'tasteOnly' | 'sweepOnly';
+
+export interface FRCurve {
+  freqs: Float64Array;
+  spl: Float64Array;
+  ppo: 48;
+  rigType?: RigType;
+  sourceName?: string;
+  normalizedAtHz: 1000;
+  extrapolatedLow: boolean;
+  extrapolatedHigh: boolean;
+}
+
+export interface TargetReference {
+  id: string;
+  name: string;
+  rigType: RigType;
+  curve: FRCurve;
+  isPlaceholder: boolean;
+  source: 'builtin' | 'custom_import';
+}
+
+export interface TargetModifier {
+  /** Spectral tilt slope in dB per octave (default: -1.0). */
+  tiltDbPerOct: number;
+  /** Low-shelf bass boost in dB (default: +2.0). */
+  bassShelfDb: number;
+  /** Low-shelf corner frequency in Hz (default: 105). */
+  bassShelfFc: number;
+  /** Low-shelf Q factor in AutoEq/RBJ convention (default: 0.707). */
+  bassShelfQ: number;
+}
+
+export interface ConsolidationResult {
+  mode: ConsolidationMode;
+  filters: PEQFilter[];
+  preampDb: number;
+  bandCount: number;
+  maxBands: 10;
+  reservedLayerBCount: number;
+  tonalBudget: number;
+  tonalSlotsExhausted: boolean;
+  dialedOnTunedCurve: boolean;
+  headroomWarning: boolean;
+  rmseDb: number;
+  maxErrorDb: number;
+}
+
+export interface IEMSessionSnapshot {
+  iemId: string;
+  sessionId: string;
+  rigType: RigType;
+  rawFR: FRCurve;
+  layer0Filters: PEQFilter[];
+  layerA: LayerAState;
+  layerB: LayerBFilter[];
+  /** Snapshot of Layer A at the time Layer B Peak & Dip filters were dialed. */
+  tunedAtLayerA?: LayerAState;
+  /**
+   * Engine & IndexedDB monitoring volume metadata only (Phases 2 & 4).
+   * STRICTLY PROHIBITED from entering /src/dsp/, Auto-Preamp, My Sound,
+   * or exported Personal PEQ / Wavelet GraphicEQ calculations.
+   */
+  listeningTrimDb?: number;
+  qualityWeight: number;
+  blindVerified: boolean;
+  confirmedAt: number;
+}
+
+export type ConfidenceLevel = 'high' | 'medium' | 'low';
+
+export interface MySoundResult {
+  rigType: RigType;
+  iemCount: number;
+  freqs: Float64Array;
+  baseTarget: Float64Array;
+  meanDelta: Float64Array;
+  stdDev: Float64Array;
+  mySound: Float64Array;
+  confidence: ConfidenceLevel[];
+}
