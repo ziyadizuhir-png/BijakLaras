@@ -36,3 +36,25 @@ body {
   margin: 0;
   padding: 0;
 }
+
+dialog.bl-sheet:modal {
+  overscroll-behavior: contain;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: auto auto 0 auto;
+  width: 100%;
+  max-width: 480px;
+  max-height: 88dvh;
+  color: var(--color-text-primary);
+  overflow: visible;
+}
+
+dialog.bl-sheet::backdrop {
+  background-color: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+

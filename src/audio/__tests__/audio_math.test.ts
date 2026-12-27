@@ -1,0 +1,229 @@
+import { describe, expect, it } from 'vitest';
+import type { LayerAState, LayerBFilter, PEQFilter } from '../../types/index.ts';
+import {
+  biquadCoeffs,
+  cascadeMagnitudeDb,
+  computeMidbandLoudnessDb,
+  createLayerBFilter,
+  createLogGrid,
+  DEFAULT_LAYER_A,
+  layerAToFilters,
+} from '../../dsp/index.ts';
+import {
+  analyzeTrackLoudness,
+  buildRoutingSnapshot,
+  buildWorkletSlotCoeffs,
+  computeABMatchGainDb,
+  computeTrackLoudnessTrimDb,
+  masterDbToLinear,
+  masterDbToSlider,
+  sliderToMasterDb,
+} from '../index.ts';
+
+function makeSineBuffer(amplitude: number, lengthSamples: number, freqHz = 440, sr = 48000): Float32Array {
+  const buf = new Float32Array(lengthSamples);
+  for (let i = 0; i < lengthSamples; i++) {
+    buf[i] = amplitude * Math.sin((2 * Math.PI * freqHz * i) / sr);
+  }
+  return buf;
+}
+
+describe('Master Volume logarithmic scaling (engine-only)', () => {
+  it('maps 0 -> mute (0), 0.5 -> -20 dB (~0.1), 1.0 -> 0 dB (1.0), and increases monotonically', () => {
+    expect(sliderToMasterDb(0)).toBe(-Infinity);
+    expect(masterDbToLinear(sliderToMasterDb(0))).toBe(0);
+    expect(masterDbToLinear(-40)).toBe(0);
+
+    expect(sliderToMasterDb(0.5)).toBeCloseTo(-20, 10);
+    expect(masterDbToLinear(-20)).toBeCloseTo(0.1, 6);
+
+    expect(sliderToMasterDb(1)).toBe(0);
+    expect(masterDbToLinear(0)).toBe(1);
+    expect(masterDbToLinear(6)).toBe(1); // never amplifies above 0 dB
+
+    expect(masterDbToSlider(-20)).toBeCloseTo(0.5, 10);
+    expect(masterDbToSlider(-Infinity)).toBe(0);
+
+    let prev = -1;
+    for (let i = 0; i <= 20; i++) {
+      const norm = i / 20;
+      const lin = masterDbToLinear(sliderToMasterDb(norm));
+      expect(lin).toBeGreaterThan(prev);
+      prev = lin;
+    }
+  });
+});
+
+describe('Track Loudness Trim (RMS + silence gating + peak ceiling)', () => {
+  it('attenuates loud tracks toward -19 dBFS RMS', () => {
+    // Sine peak = 0.7071 => RMS = 0.5 (-6.02 dBFS)
+    // Target -19 dBFS => raw trim ~ -12.98 dB, clamped to minTrimDb = -12 dB
+    const loud = makeSineBuffer(Math.SQRT1_2, 48000);
+    const analysis = analyzeTrackLoudness([loud, loud], -19);
+    expect(analysis.rmsDb).toBeCloseTo(-6.02, 1);
+    expect(analysis.trimDb).toBeCloseTo(-12.0, 2);
+
+    // Moderate track: peak = 0.355 (-9 dBFS) => RMS ~ -12 dBFS => trim ~ -7 dB
+    const moderate = makeSineBuffer(0.355, 48000);
+    const modTrim = computeTrackLoudnessTrimDb([moderate], -19);
+    expect(modTrim).toBeCloseTo(-7.0, 0.2);
+  });
+
+  it('enforces -1.0 dBFS peak ceiling on high-dynamic-range tracks to prevent pre-EQ clipping', () => {
+    // Quiet body (-28 dBFS RMS) with a short transient spike at -2.0 dBFS (amp ~ 0.7943)
+    const buf = makeSineBuffer(0.056, 48000); // ~ -28 dBFS RMS
+    buf[10000] = 0.7943; // -2.0 dBFS peak
+    const analysis = analyzeTrackLoudness([buf], -19);
+
+    expect(analysis.peakDb).toBeCloseTo(-2.0, 1);
+    // Without peak ceiling, trim would be +6 dB; with -1.0 dBFS ceiling, peak + trim <= -1.0 dBFS
+    expect(analysis.peakDb + analysis.trimDb).toBeLessThanOrEqual(-1.0 + 1e-6);
+    expect(analysis.trimDb).toBeCloseTo(1.0, 1);
+  });
+
+  it('ignores long silent intro/outro blocks via gating so quiet intros do not over-boost tracks', () => {
+    const active = makeSineBuffer(0.282, 48000); // RMS ~ -14 dBFS
+    const withSilence = new Float32Array(48000 * 3); // 1s silence + 1s active + 1s silence
+    withSilence.set(active, 48000);
+
+    const trimActiveOnly = computeTrackLoudnessTrimDb([active], -19);
+    const trimWithSilence = computeTrackLoudnessTrimDb([withSilence], -19);
+
+    expect(Math.abs(trimWithSilence - trimActiveOnly)).toBeLessThan(0.5);
+  });
+});
+
+describe('A/B midband loudness matching & buildRoutingSnapshot', () => {
+  const freqs = createLogGrid();
+
+  const layer0: PEQFilter[] = [
+    { id: 'l0-1', enabled: true, type: 'LSC', fc: 110, gain: -2.0, q: 0.71 },
+    { id: 'l0-2', enabled: true, type: 'PK', fc: 1500, gain: 2.2, q: 1.5 },
+    { id: 'l0-3', enabled: true, type: 'PK', fc: 3200, gain: -1.6, q: 2.0 },
+  ];
+  const layerA: LayerAState = {
+    bass: 3.5,
+    tilt: -1.5,
+    vocal: 2.0,
+    air: 2.5,
+  };
+  const layerB: LayerBFilter[] = [
+    createLayerBFilter('peak', 7400, 0, { id: 'b-peak', gain: -4.5, q: 6.0 }),
+    createLayerBFilter('dip', 9600, 1, { id: 'b-dip', gain: 2.5, q: 3.0 }),
+  ];
+
+  it('matches midband (200 Hz-4 kHz) loudness within +-0.5 dB when bass/vocal are changed', () => {
+    const flat = new Float64Array(freqs.length);
+    const tunedResp = cascadeMagnitudeDb(layerAToFilters(layerA), freqs, 48000);
+
+    const matchDb = computeABMatchGainDb(freqs, flat, tunedResp);
+    const matched = new Float64Array(freqs.length);
+    for (let i = 0; i < freqs.length; i++) {
+      matched[i] = tunedResp[i]! + matchDb;
+    }
+
+    const refLoudness = computeMidbandLoudnessDb(freqs, flat, 200, 4000);
+    const altLoudness = computeMidbandLoudnessDb(freqs, matched, 200, 4000);
+    expect(Math.abs(altLoudness - refLoudness)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(altLoudness - refLoudness)).toBeLessThan(0.01);
+  });
+
+  it('separates Layer B bypass, JM-1 Base, Raw, and <=10-band Preview cleanly at real sampleRate (44.1 kHz)', () => {
+    const snap = buildRoutingSnapshot({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      auditionMode: 'tuned',
+      layerBBypassed: false,
+      preview10Band: false,
+      consolidationMode: 'full',
+      sampleRate: 44100,
+    });
+
+    expect(snap.sampleRate).toBe(44100);
+    expect(snap.activeBranch).toBe('fullEngine');
+
+    // Raw branch: 0 filters, 0 dB preamp
+    expect(snap.branches.raw.filters).toHaveLength(0);
+    expect(snap.branches.raw.preampDb).toBe(0);
+
+    // JM-1 Base branch: ONLY Layer 0
+    expect(snap.branches.jm1Base.filters).toHaveLength(layer0.length);
+    expect(snap.branches.jm1Base.filters.map((f) => f.id)).toEqual(layer0.map((f) => f.id));
+
+    // Layer B Bypass branch: Layer 0 + Layer A (5 biquads), NO Layer B
+    expect(snap.branches.layerBBypass.filters).toHaveLength(layer0.length + 5);
+    expect(snap.branches.layerBBypass.filters.some((f) => f.id === 'b-peak' || f.id === 'b-dip')).toBe(
+      false,
+    );
+
+    // Full engine branch: Layer 0 + Layer A + Layer B
+    expect(snap.branches.fullEngine.filters).toHaveLength(layer0.length + 5 + layerB.length);
+
+    // Preview 10-band branch: <= 10 filters with its own branch preamp
+    expect(snap.branches.preview10Band.filters.length).toBeLessThanOrEqual(10);
+    expect(snap.branches.preview10Band.preampDb).toBe(snap.consolidation.preampDb);
+
+    // All 5 branches loudness-matched within +-0.5 dB AND abMatchDb <= 0 (no clipping!)
+    const all = Object.values(snap.branches);
+    const refMid = all[0]!.midbandLoudnessDb;
+    for (const branch of all) {
+      expect(branch.abMatchDb).toBeLessThanOrEqual(0);
+      expect(Math.abs(branch.midbandLoudnessDb - refMid)).toBeLessThanOrEqual(0.5);
+    }
+
+    // Verify active branch selection for layerBBypass, preview10Band, and jm1Base
+    const bypassSnap = buildRoutingSnapshot({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      auditionMode: 'tuned',
+      layerBBypassed: true,
+      preview10Band: false,
+      sampleRate: 44100,
+    });
+    expect(bypassSnap.activeBranch).toBe('layerBBypass');
+
+    const previewSnap = buildRoutingSnapshot({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      auditionMode: 'tuned',
+      layerBBypassed: false,
+      preview10Band: true,
+      sampleRate: 44100,
+    });
+    expect(previewSnap.activeBranch).toBe('preview10Band');
+
+    const jm1Snap = buildRoutingSnapshot({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      auditionMode: 'jm1Base',
+      layerBBypassed: false,
+      preview10Band: true,
+      sampleRate: 44100,
+    });
+    expect(jm1Snap.activeBranch).toBe('jm1Base');
+  });
+
+  it('produces identical RBJ worklet coefficients to src/dsp/biquad.ts (including tilt Q = 0.5 at 44.1 kHz)', () => {
+    const tiltFilters = layerAToFilters({ ...DEFAULT_LAYER_A, tilt: 2.0 });
+    expect(tiltFilters).toHaveLength(2);
+    const slots = buildWorkletSlotCoeffs(tiltFilters, 44100);
+    expect(slots).toHaveLength(2);
+
+    for (let i = 0; i < tiltFilters.length; i++) {
+      const exact = biquadCoeffs(tiltFilters[i]!, 44100);
+      expect(slots[i]!.b0).toBe(exact.b0);
+      expect(slots[i]!.b1).toBe(exact.b1);
+      expect(slots[i]!.b2).toBe(exact.b2);
+      expect(slots[i]!.a1).toBe(exact.a1);
+      expect(slots[i]!.a2).toBe(exact.a2);
+    }
+  });
+});

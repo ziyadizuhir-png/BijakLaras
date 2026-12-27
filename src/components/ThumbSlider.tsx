@@ -1,0 +1,218 @@
+import { useCallback, useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { DEFAULT_LAYER_A_DETENT, snapLayerADetent } from '../dsp/index.ts';
+
+export interface ThumbSliderProps {
+  label: string;
+  lowLabel: string;
+  highLabel: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (nextValue: number) => void;
+}
+
+/**
+ * Piecewise-linear mapping so neutral `0` always sits dead-center (50%) across all 4 sliders
+ * (even for asymmetric Bass: -4.0 to +6.0 dB), creating a clean vertical detent axis.
+ */
+function valueToPercent(value: number, min: number, max: number): number {
+  if (value === 0) return 50;
+  if (value < 0) {
+    const ratio = Math.min(Math.max(value / min, 0), 1); // 0 at center, 1 at min
+    return 50 * (1 - ratio);
+  }
+  const ratio = Math.min(Math.max(value / max, 0), 1); // 0 at center, 1 at max
+  return 50 + 50 * ratio;
+}
+
+function percentToValue(pct: number, min: number, max: number): number {
+  const clamped = Math.min(Math.max(pct, 0), 100);
+  if (clamped < 50) {
+    const ratio = (50 - clamped) / 50;
+    return min * ratio;
+  }
+  const ratio = (clamped - 50) / 50;
+  return max * ratio;
+}
+
+function triggerDetentHaptic(): void {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(8);
+    }
+  } catch {
+    // Ignore unsupported vibration environments
+  }
+}
+
+/**
+ * Thumb-zone tactile OLED macro slider for the 4 fixed Layer A controls.
+ * Strictly blind-by-default: displays ZERO dB numbers or Hz/Q values.
+ */
+export function ThumbSlider({
+  label,
+  lowLabel,
+  highLabel,
+  value,
+  min,
+  max,
+  onChange,
+}: ThumbSliderProps) {
+  const railRef = useRef<HTMLDivElement | null>(null);
+  const lastTapRef = useRef<number>(0);
+  const prevWasZeroRef = useRef<boolean>(value === 0);
+
+  const commitValue = useCallback(
+    (rawVal: number) => {
+      const snapped = snapLayerADetent(rawVal, DEFAULT_LAYER_A_DETENT);
+      const isNowZero = snapped === 0;
+      if (isNowZero && !prevWasZeroRef.current) {
+        triggerDetentHaptic();
+      }
+      prevWasZeroRef.current = isNowZero;
+      onChange(snapped);
+    },
+    [onChange],
+  );
+
+  const updateFromClientX = useCallback(
+    (clientX: number) => {
+      const rail = railRef.current;
+      if (!rail) return;
+      const rect = rail.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const pct = ((clientX - rect.left) / rect.width) * 100;
+      commitValue(percentToValue(pct, min, max));
+    },
+    [commitValue, min, max],
+  );
+
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    const now = performance.now();
+    if (now - lastTapRef.current < 280) {
+      // Double-tap resets cleanly to neutral 0
+      lastTapRef.current = 0;
+      prevWasZeroRef.current = false;
+      commitValue(0);
+      return;
+    }
+    lastTapRef.current = now;
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+    updateFromClientX(e.clientX);
+  };
+
+  const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    updateFromClientX(e.clientX);
+  };
+
+  const handlePointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = 0.25;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      commitValue(Math.min(max, value + step));
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      commitValue(Math.max(min, value - step));
+    } else if (e.key === '0' || e.key === 'Home') {
+      e.preventDefault();
+      commitValue(0);
+    }
+  };
+
+  const handleLabelDoubleTap = () => {
+    prevWasZeroRef.current = false;
+    commitValue(0);
+  };
+
+  const pct = valueToPercent(value, min, max);
+  const fillLeft = Math.min(50, pct);
+  const fillWidth = Math.abs(pct - 50);
+  const isNeutral = Math.abs(value) < 1e-6;
+
+  return (
+    <div className="min-h-[60px] flex flex-col justify-center select-none">
+      <div className="flex items-baseline justify-between mb-1">
+        <button
+          type="button"
+          onDoubleClick={handleLabelDoubleTap}
+          className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--color-text-primary)] text-left"
+        >
+          {label}
+        </button>
+        <div className="flex items-center gap-3 text-[11px] font-medium text-[var(--color-text-muted)]">
+          <span className={value < -0.15 ? 'text-[var(--color-text-primary)]' : ''}>
+            {lowLabel}
+          </span>
+          <span className="opacity-30" aria-hidden="true">
+            ·
+          </span>
+          <span className={value > 0.15 ? 'text-[var(--color-text-primary)]' : ''}>
+            {highLabel}
+          </span>
+        </div>
+      </div>
+
+      <div
+        ref={railRef}
+        role="slider"
+        tabIndex={0}
+        aria-label={label}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={Number(value.toFixed(2))}
+        aria-valuetext={isNeutral ? 'Neutral' : value > 0 ? highLabel : lowLabel}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onKeyDown={handleKeyDown}
+        style={{ touchAction: 'none' }}
+        className="relative h-12 flex items-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-xl"
+      >
+        {/* 6px thick track */}
+        <div className="relative w-full h-[6px] rounded-full bg-[var(--color-surface-2)] overflow-visible">
+          {/* Center neutral detent tick */}
+          <span
+            aria-hidden="true"
+            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-3.5 w-[1.5px] rounded-full bg-white/25"
+          />
+
+          {/* Center-outward active fill */}
+          {fillWidth > 0.2 && (
+            <span
+              aria-hidden="true"
+              className="absolute top-0 bottom-0 rounded-full bg-[var(--color-accent)]"
+              style={{
+                left: `${fillLeft}%`,
+                width: `${fillWidth}%`,
+              }}
+            />
+          )}
+        </div>
+
+        {/* 48x48px touch hit envelope around 28px visual OLED knob */}
+        <span
+          aria-hidden="true"
+          className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-12 w-12 flex items-center justify-center pointer-events-none"
+          style={{ left: `${pct}%` }}
+        >
+          <span
+            className={`h-7 w-7 rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.65)] transition-transform duration-75 ${
+              isNeutral
+                ? 'bg-[#D8DADF] ring-1 ring-white/20'
+                : 'bg-[#F5F5F7] ring-2 ring-[var(--color-accent)]/60'
+            }`}
+          />
+        </span>
+      </div>
+    </div>
+  );
+}
