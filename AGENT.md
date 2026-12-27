@@ -189,3 +189,6 @@ src/
 4. **No Feature Creep:** Do NOT add a 7-band/10-band graphic slider drawer, dynamic ISO 226 loudness curves, or cloud integrations. Keep the 4-control tuning philosophy intact.
 5. **Custom Target Flexibility:** Allow users to inspect or replace the built-in `JM-1 DF` reference `.txt` inside the Settings sheet.
 6. **Build Checks:** After each phase, run `npm run typecheck`, `npm test`, and `npm run build` and confirm all pass before advancing.
+
+- **User-Provided JM-1 Target:** Use the exact JM-1 target file provided by the user in `src/dsp/targets/` (loaded via Vite `?raw`, `isPlaceholder: false` for its matching `rigType`). Distinguish `targetKind: 'raw_df'` (apply `-1.0 dB/oct tilt` + `+2.0 dB` bass shelf at `105 Hz`, `Q 0.707`) from `targetKind: 'final_base_target'` (use as-is after `1 kHz = 0 dB` normalization — do NOT apply tilt/bass twice). Keep unmatched `rigType` slots isolated and flagged as needing a matching reference file.
+
