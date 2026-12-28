@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { IEMRecord } from '../db/index.ts';
-import { useAppStore } from '../store/appStore.tsx';
+import { useAppStore, type NewIemWizardPreset } from '../store/appStore.tsx';
 import { ms } from '../i18n/ms.ts';
 import { AddEditIEMSheet } from './AddEditIEMSheet.tsx';
 import { IEMDetailSheet } from './IEMDetailSheet.tsx';
@@ -8,14 +8,29 @@ import { IEMDetailSheet } from './IEMDetailSheet.tsx';
 /**
  * Full Tab 2: IEM Collection Management backed by IndexedDB (Dexie.js).
  * Supports seamless IEM switching (preserving per-IEM listeningTrimDb & Layer 0/A/B),
- * FR import/re-import, rename/notes, session history, and transactional delete.
+ * FR import/re-import, New IEM AutoEQ toward My Sound, session history, and transactional delete.
  */
 export function IEMScreen() {
-  const { state, selectIem } = useAppStore();
+  const {
+    state,
+    selectIem,
+    newIemWizardPreset,
+    clearNewIemWizardPreset,
+  } = useAppStore();
 
   const [addEditOpen, setAddEditOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<IEMRecord | null>(null);
+  const [wizardPreset, setWizardPreset] = useState<NewIemWizardPreset | null>(null);
   const [detailIemId, setDetailIemId] = useState<string | null>(null);
+
+  // Consume cross-tab wizard launch requests (e.g. from MySoundScreen "AutoEQ IEM Baru ke My Sound")
+  useEffect(() => {
+    if (!newIemWizardPreset) return;
+    setEditingRecord(null);
+    setWizardPreset(newIemWizardPreset);
+    setAddEditOpen(true);
+    clearNewIemWizardPreset();
+  }, [newIemWizardPreset, clearNewIemWizardPreset]);
 
   const sessionsByIem = useMemo(() => {
     const map = new Map<string, typeof state.sessions>();
@@ -42,11 +57,13 @@ export function IEMScreen() {
 
   const openAddNew = () => {
     setEditingRecord(null);
+    setWizardPreset(null);
     setAddEditOpen(true);
   };
 
   const openEdit = (rec: IEMRecord) => {
     setEditingRecord(rec);
+    setWizardPreset(null);
     setAddEditOpen(true);
   };
 
@@ -128,6 +145,12 @@ export function IEMScreen() {
                       {ms.rigShort[iem.rigType]}
                     </span>
 
+                    {iem.startingMode === 'mySound' && (
+                      <span className="rounded-md bg-[var(--color-accent)]/15 text-[var(--color-accent)] px-1.5 py-0.5">
+                        {ms.header.badgeMySoundBase}
+                      </span>
+                    )}
+
                     {sessionCount > 0 ? (
                       <span className="inline-flex items-center gap-1 text-[var(--color-verified)]">
                         <span
@@ -181,7 +204,16 @@ export function IEMScreen() {
         hasConfirmedSessions={
           editingRecord ? (sessionsByIem.get(editingRecord.id)?.length ?? 0) > 0 : false
         }
-        onClose={() => setAddEditOpen(false)}
+        initialPreset={wizardPreset}
+        onClose={() => {
+          setAddEditOpen(false);
+          setWizardPreset(null);
+        }}
+        onSaved={(saved, isNew) => {
+          if (isNew) {
+            setDetailIemId(saved.id);
+          }
+        }}
       />
 
       <IEMDetailSheet

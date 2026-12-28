@@ -155,7 +155,7 @@ function validateIEMRecord(raw: unknown, idx: number): IEMRecord {
     throw new Error(`Cap masa IEM[${idx}] tidak sah.`);
   }
 
-  return {
+  const record: IEMRecord = {
     id: obj.id,
     name: obj.name,
     rigType: obj.rigType,
@@ -171,6 +171,17 @@ function validateIEMRecord(raw: unknown, idx: number): IEMRecord {
     createdAt: obj.createdAt,
     updatedAt: obj.updatedAt,
   };
+  if (obj.startingMode === 'jm1' || obj.startingMode === 'mySound') {
+    record.startingMode = obj.startingMode;
+  }
+  if (
+    typeof obj.startingMySoundCount === 'number' &&
+    Number.isFinite(obj.startingMySoundCount) &&
+    obj.startingMySoundCount >= 0
+  ) {
+    record.startingMySoundCount = Math.round(obj.startingMySoundCount);
+  }
+  return record;
 }
 
 function validateSessionRecord(raw: unknown, idx: number): SessionRecord {
@@ -231,7 +242,7 @@ function validateSessionRecord(raw: unknown, idx: number): SessionRecord {
     throw new Error(`confirmedAt sesi[${idx}] tidak sah.`);
   }
 
-  return {
+  const record: SessionRecord = {
     sessionId: obj.sessionId,
     iemId: obj.iemId,
     rigType: obj.rigType,
@@ -249,6 +260,17 @@ function validateSessionRecord(raw: unknown, idx: number): SessionRecord {
     consolidatedPreampDb: obj.consolidatedPreampDb,
     confirmedAt: obj.confirmedAt,
   };
+  if (obj.startingMode === 'jm1' || obj.startingMode === 'mySound') {
+    record.startingMode = obj.startingMode;
+  }
+  if (
+    typeof obj.startingMySoundCount === 'number' &&
+    Number.isFinite(obj.startingMySoundCount) &&
+    obj.startingMySoundCount >= 0
+  ) {
+    record.startingMySoundCount = Math.round(obj.startingMySoundCount);
+  }
+  return record;
 }
 
 function validateCustomTargetRecord(raw: unknown, idx: number): CustomTargetRecord {

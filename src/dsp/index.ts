@@ -14,3 +14,5 @@ export * from './autoeq.ts';
 export * from './consolidator.ts';
 export * from './formatter.ts';
 export * from './mysound.ts';
+export * from './newIemAutoEq.ts';
+export * from './exportHelpers.ts';

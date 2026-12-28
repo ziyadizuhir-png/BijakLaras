@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { ConfidenceLevel, RigType } from '../types/index.ts';
 import {
+  buildMySoundTargetFilename,
+  buildMySoundTargetTxt,
   computeEffectiveFR,
   computeMySound,
   DEFAULT_JM1_MODIFIER,
@@ -10,6 +12,7 @@ import {
 import { computeTargetChecksum, toIEMSessionSnapshot } from '../db/index.ts';
 import { useAppStore } from '../store/appStore.tsx';
 import { ms } from '../i18n/ms.ts';
+import { downloadTextFile } from '../utils/fileExport.ts';
 import { LogFRCanvas } from '../components/LogFRCanvas.tsx';
 import type { FRChartViewMode } from '../components/logFrMath.ts';
 import { detectBaselineMismatch, summarizeMySound } from './mysound/summaryMath.ts';
@@ -31,7 +34,8 @@ function confidenceText(level: ConfidenceLevel): string {
 /**
  * Rig-Isolated Tab 3: My Sound Dashboard.
  * Strictly isolates BK-5128 / IEC-711 / OTHER, excludes Layer B & listeningTrimDb,
- * deduplicates per unique iemId (latest confirmedAt), and flags target checksum mismatches.
+ * deduplicates per unique iemId (latest confirmedAt), flags target checksum mismatches,
+ * and launches New IEM AutoEQ toward dampened My Sound or exports the My Sound target (.txt).
  */
 export function MySoundScreen() {
   const {
@@ -40,6 +44,8 @@ export function MySoundScreen() {
     setActiveMySoundRig,
     setActiveSheet,
     setActiveTab,
+    openNewIemWizard,
+    showToast,
   } = useAppStore();
 
   const [viewMode, setViewMode] = useState<FRChartViewMode>('delta');
@@ -108,6 +114,17 @@ export function MySoundScreen() {
     state.layerA,
     state.engineStatus.sampleRate,
   ]);
+
+  const handleExportMySoundTarget = () => {
+    if (!mySoundResult || targetRef.isPlaceholder) return;
+    const content = buildMySoundTargetTxt(mySoundResult, {
+      targetName: targetRef.name,
+      targetChecksum: targetChecksum ?? undefined,
+      exportedAt: Date.now(),
+    });
+    downloadTextFile(buildMySoundTargetFilename(selectedRig), content);
+    showToast(ms.mySoundScreen.exportTargetToast);
+  };
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
@@ -307,10 +324,26 @@ export function MySoundScreen() {
               ))}
             </section>
 
-            {/* Subtle Phase 5 Teaser Row */}
-            <p className="text-[11px] text-center text-[var(--color-text-muted)]/80 pt-1">
-              {ms.mySoundScreen.phase5Teaser}
-            </p>
+            {/* Phase 5 Actions: AutoEQ New IEM toward My Sound + Optional Export Target (.txt) */}
+            <section className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() =>
+                  openNewIemWizard({ rigType: selectedRig, startingMode: 'mySound' })
+                }
+                className="w-full h-12 rounded-2xl bg-[var(--color-accent)] text-white text-[14px] font-semibold active:scale-[0.99] transition"
+              >
+                {ms.mySoundScreen.autoEqNewIemButton}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportMySoundTarget}
+                className="w-full h-10 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-white/[0.04] transition"
+              >
+                {ms.mySoundScreen.exportTargetButton}
+              </button>
+            </section>
           </>
         )}
       </div>

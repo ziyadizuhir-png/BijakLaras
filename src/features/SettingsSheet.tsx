@@ -7,6 +7,7 @@ import {
   type BijakLarasBackup,
 } from '../db/index.ts';
 import { useAppStore } from '../store/appStore.tsx';
+import { usePwaStatus } from '../pwa/usePwaStatus.ts';
 import { ms } from '../i18n/ms.ts';
 import { BottomSheet } from '../components/BottomSheet.tsx';
 
@@ -29,6 +30,7 @@ function formatDateShort(ts: number): string {
  *  - Audio engine telemetry & Track Loudness Trim toggle
  *  - Active JM-1 / DF target inspection per rig (with persisted IndexedDB custom targets & checksum)
  *  - Versioned JSON Backup & Restore (preview -> Gabung Data vs Ganti Semua)
+ *  - Aplikasi & Offline (PWA install, update check, persistent storage status)
  *  - Double-confirmed Reset Semua Data
  */
 export function SettingsSheet() {
@@ -42,6 +44,8 @@ export function SettingsSheet() {
     applyBackupRestore,
     resetAllAppData,
   } = useAppStore();
+
+  const pwa = usePwaStatus();
 
   const [selectedRig, setSelectedRig] = useState<RigType>(state.activeIem.rigType);
   const [importKind, setImportKind] = useState<TargetKind>('final_base_target');
@@ -412,7 +416,85 @@ export function SettingsSheet() {
         )}
       </section>
 
-      {/* 4. Double-Confirmed Reset All Data */}
+      {/* 4. Aplikasi & Offline (PWA Install, Update Check, Storage Persistence) */}
+      <section className="space-y-2.5 pt-2 border-t border-[var(--color-border-hairline)]">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+          {ms.pwa.sectionHeading}
+        </h2>
+
+        <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] divide-y divide-[var(--color-border-hairline)]">
+          <div className="flex items-center justify-between px-3.5 py-2.5 text-[13px]">
+            <span className="text-[var(--color-text-muted)]">{ms.pwa.statusLabel}</span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                pwa.isStandalone || pwa.swRegistered
+                  ? 'bg-[var(--color-verified)]/15 text-[var(--color-verified)]'
+                  : 'bg-white/[0.08] text-[var(--color-text-muted)]'
+              }`}
+            >
+              {pwa.isStandalone
+                ? ms.pwa.statusInstalled
+                : pwa.swRegistered
+                  ? ms.pwa.statusOfflineReady
+                  : ms.pwa.statusInBrowser}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between px-3.5 py-2.5 text-[13px]">
+            <span className="text-[var(--color-text-muted)]">{ms.pwa.storageLabel}</span>
+            <span className="text-[12px] font-medium text-[var(--color-text-primary)]">
+              {pwa.storagePersisted === true
+                ? ms.pwa.storageProtected
+                : pwa.storagePersisted === false
+                  ? ms.pwa.storageStandard
+                  : ms.pwa.storageUnavailable}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {pwa.canInstall && (
+            <button
+              type="button"
+              onClick={() => void pwa.triggerInstall()}
+              className="flex-1 min-w-[140px] h-10 rounded-xl bg-[var(--color-accent)] text-white text-[12px] font-semibold active:scale-[0.99] transition"
+            >
+              {ms.pwa.installButton}
+            </button>
+          )}
+
+          {pwa.swRegistered && (
+            <button
+              type="button"
+              disabled={pwa.checkingUpdate}
+              onClick={() =>
+                void (pwa.needRefresh ? pwa.updateServiceWorker() : pwa.checkForUpdates())
+              }
+              className="flex-1 min-w-[140px] h-10 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-primary)] hover:bg-white/[0.08] disabled:opacity-50 transition"
+            >
+              {pwa.needRefresh ? ms.pwa.reloadButton : ms.pwa.checkUpdateButton}
+            </button>
+          )}
+
+          {pwa.storagePersisted === false && (
+            <button
+              type="button"
+              onClick={() => void pwa.requestStoragePersistence()}
+              className="flex-1 min-w-[140px] h-10 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-accent)] hover:bg-white/[0.08] transition"
+            >
+              {ms.pwa.storageRequestButton}
+            </button>
+          )}
+        </div>
+
+        {pwa.isIosSafari && !pwa.isStandalone && (
+          <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
+            {ms.pwa.iosInstallHint}
+          </p>
+        )}
+      </section>
+
+      {/* 5. Double-Confirmed Reset All Data */}
       <section className="space-y-2 pt-2 border-t border-[var(--color-border-hairline)]">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
           {ms.settingsSheet.resetHeading}

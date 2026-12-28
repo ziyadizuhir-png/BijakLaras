@@ -20,6 +20,7 @@ import { useAppStore } from '../store/appStore.tsx';
 import { ms } from '../i18n/ms.ts';
 import { BottomSheet } from '../components/BottomSheet.tsx';
 import { SlimVolumeBar } from '../components/SlimVolumeBar.tsx';
+import { PersonalPEQCard } from '../components/PersonalPEQCard.tsx';
 
 function logNormToFreq(norm01: number, minHz: number, maxHz: number): number {
   const clamped = Math.max(0, Math.min(1, norm01));
@@ -38,19 +39,20 @@ function formatHz(hz: number): string {
 const NUDGE_RATIO = Math.pow(2, 1 / 24); // ~1/24 octave fine nudge
 
 /**
- * Complete Post-EQ Peak & Dip Sheet (Phase 3):
+ * Complete Post-EQ Peak & Dip Sheet:
  *  - Routes Warble / 1/3 Oct / Sine + Banding Jiran strictly through audioEngine.getSweepInputNode()
  *    (so active Layer 0 + Layer A + Layer B or 10-band preview is always heard in-chain).
  *  - Asymmetric Peak (Potong) vs Dip (Isi Konservatif) validation via src/dsp/layerB.ts.
  *  - Layer B-only Sebelum vs Selepas music check, stale indicator, double-boost guidance,
- *    safe Paras Sweep offset (0..+12 dB), and live <=10-band PEQ slot summary.
+ *    safe Paras Sweep offset (0..+12 dB), and compact live PersonalPEQCard (<=10 bands).
  */
 export function PeakDipSheet() {
   const {
     state,
     sweepState,
+    dspFreqs,
+    layer0Filters,
     layerBStale,
-    consolidationResult,
     setActiveSheet,
     setMasterVolumeNorm,
     setSweepOffsetDb,
@@ -66,6 +68,9 @@ export function PeakDipSheet() {
     deleteLayerBFilter,
     markLayerBReviewed,
     setLayerBBypassed,
+    setConsolidationMode,
+    setPreview10Band,
+    setAuditionMode,
     ensureMusicPlaying,
   } = useAppStore();
 
@@ -640,44 +645,25 @@ export function PeakDipSheet() {
         )}
       </section>
 
-      {/* Live <=10-Band Personal PEQ Slot Summary */}
-      <section className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2">
-        <div className="flex items-center justify-between text-[12px]">
-          <span className="text-[var(--color-text-muted)]">
-            {ms.peakDipSheet.slotSummaryHeading}
-          </span>
-          <div className="flex items-center gap-2.5 tabular-nums">
-            <span className="font-semibold text-[var(--color-text-primary)]">
-              {ms.confirmSheet.bandsValue(
-                consolidationResult.bandCount,
-                consolidationResult.maxBands,
-              )}
-            </span>
-            <span className="text-white/20">·</span>
-            <span
-              className={`font-semibold ${
-                consolidationResult.headroomWarning
-                  ? 'text-[var(--color-caution)]'
-                  : 'text-[var(--color-text-primary)]'
-              }`}
-            >
-              Preamp {consolidationResult.preampDb.toFixed(1)} dB
-            </span>
-          </div>
-        </div>
-
-        {consolidationResult.tonalSlotsExhausted && (
-          <p className="text-[11px] leading-snug text-[var(--color-caution)]">
-            {ms.peakDipSheet.tonalSlotsExhaustedNote}
-          </p>
-        )}
-
-        {consolidationResult.headroomWarning && (
-          <p className="text-[11px] leading-snug text-[var(--color-caution)]">
-            {ms.confirmSheet.headroomWarning}
-          </p>
-        )}
-      </section>
+      {/* Compact Live <=10-Band Personal PEQ Card */}
+      <PersonalPEQCard
+        iemId={state.activeIem.id ?? 'active'}
+        iemName={state.activeIem.name.trim() || 'IEM Aktif'}
+        isActiveIem={true}
+        layer0Filters={layer0Filters}
+        layerA={state.layerA}
+        layerBFilters={state.layerB}
+        freqs={dspFreqs}
+        sampleRate={state.engineStatus.sampleRate}
+        mode={state.consolidationMode}
+        onModeChange={setConsolidationMode}
+        preview10Band={state.preview10Band}
+        onPreview10BandChange={(enabled) => {
+          setAuditionMode('tuned');
+          setPreview10Band(enabled);
+        }}
+        compact={true}
+      />
     </BottomSheet>
   );
 }

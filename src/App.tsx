@@ -1,4 +1,5 @@
 import { AppStoreProvider, useAppStore } from './store/appStore.tsx';
+import { PwaStatusProvider } from './pwa/usePwaStatus.ts';
 import { AppShell } from './components/AppShell.tsx';
 import { LarasScreen } from './features/LarasScreen.tsx';
 import { IEMScreen } from './features/IEMScreen.tsx';
@@ -37,7 +38,9 @@ function BijakLarasContent() {
 export default function App() {
   return (
     <AppStoreProvider>
-      <BijakLarasContent />
+      <PwaStatusProvider>
+        <BijakLarasContent />
+      </PwaStatusProvider>
     </AppStoreProvider>
   );
 }

@@ -359,4 +359,56 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
       expect(resCap.error).toMatch(/10/);
     }
   });
+
+  it('remains backward-compatible with Phase 4 backups missing startingMode/startingMySoundCount and preserves Phase 5 metadata', async () => {
+    const dbSrc = openFreshDb('backup-compat-src');
+    const legacyIem = makeIemRecord('iem-legacy');
+    const phase5Iem = makeIemRecord('iem-p5', {
+      startingMode: 'mySound',
+      startingMySoundCount: 3,
+    });
+    const legacySess = makeSessionRecord('sess-legacy', 'iem-legacy');
+    const phase5Sess = makeSessionRecord('sess-p5', 'iem-p5', {
+      startingMode: 'mySound',
+      startingMySoundCount: 3,
+    });
+
+    await upsertIEM(legacyIem, dbSrc);
+    await upsertIEM(phase5Iem, dbSrc);
+    await addConfirmedSession(legacySess, dbSrc);
+    await addConfirmedSession(phase5Sess, dbSrc);
+
+    const exported = await exportBackupPayload(dbSrc);
+    // Explicitly strip optional Phase 5 fields from legacy entries to simulate Phase 4 JSON
+    const rawObj = structuredClone(exported);
+    const legIemRaw = rawObj.data.iems.find((i) => i.id === 'iem-legacy') as unknown as Record<
+      string,
+      unknown
+    >;
+    delete legIemRaw.startingMode;
+    delete legIemRaw.startingMySoundCount;
+    const legSessRaw = rawObj.data.sessions.find(
+      (s) => s.sessionId === 'sess-legacy',
+    ) as unknown as Record<string, unknown>;
+    delete legSessRaw.startingMode;
+    delete legSessRaw.startingMySoundCount;
+
+    const parsed = parseAndValidateBackup(JSON.stringify(rawObj));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const dbDest = openFreshDb('backup-compat-dest');
+    await restoreBackup(dbDest, parsed.backup, 'replace');
+
+    const restoredLegacy = await getIEM('iem-legacy', dbDest);
+    const restoredP5 = await getIEM('iem-p5', dbDest);
+    expect(restoredLegacy?.startingMode).toBeUndefined();
+    expect(restoredP5?.startingMode).toBe('mySound');
+    expect(restoredP5?.startingMySoundCount).toBe(3);
+
+    const restoredSessions = await listSessions(undefined, dbDest);
+    const p5Sess = restoredSessions.find((s) => s.sessionId === 'sess-p5');
+    expect(p5Sess?.startingMode).toBe('mySound');
+    expect(p5Sess?.startingMySoundCount).toBe(3);
+  });
 });

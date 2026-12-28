@@ -16,14 +16,17 @@ import type {
   LayerAState,
   LayerBFilter,
   LayerBKind,
+  MySoundResult,
   PEQFilter,
   RigType,
   TargetKind,
   TargetReference,
 } from '../types/index.ts';
 import {
+  buildStartingLayer0,
   clampLayerA,
   clampLayerBFilter,
+  computeMySound,
   consolidatePEQ,
   createDefaultTargetRegistry,
   createLayerBFilter,
@@ -33,13 +36,13 @@ import {
   DEFAULT_MAX_HZ,
   DEFAULT_MIN_HZ,
   DEFAULT_PPO,
-  fitAutoEQ,
   getTargetReferenceForRig,
   isLayerBStale,
   parseCustomDFTarget,
   resolveBaseTarget,
   withTargetReference,
   type CreateLayerBOverrides,
+  type StartingBaseMode,
   type TargetRegistry,
 } from '../dsp/index.ts';
 import {
@@ -78,6 +81,7 @@ import {
   serializeFRCurve,
   setSetting,
   SETTING_KEYS,
+  toIEMSessionSnapshot,
   updateIEMDraft,
   updateIEMListeningTrim,
   upsertCustomTarget,
@@ -93,6 +97,17 @@ export type AppTab = 'laras' | 'iem' | 'mysound';
 export type LoopPreset = 'full' | 'bass' | 'vocal' | 'treble';
 export type ActiveSheet = 'none' | 'confirm' | 'peakDip' | 'settings';
 
+export interface NewIemWizardPreset {
+  rigType: RigType;
+  startingMode: StartingBaseMode;
+}
+
+export interface RigMySoundInfo {
+  result: MySoundResult | null;
+  targetRef: TargetReference;
+  checksum: string | null;
+}
+
 export interface ActiveIemState {
   id: string | null;
   name: string;
@@ -104,6 +119,10 @@ export interface ActiveIemState {
    * Strictly excluded from /src/dsp/, Auto-Preamp, My Sound, and PEQ exports.
    */
   listeningTrimDb: number;
+  /** Starting baseline used when fitting Layer 0 ('jm1' or 'mySound'). */
+  startingMode: StartingBaseMode;
+  /** Unique confirmed IEM count in My Sound when startingMode === 'mySound'. */
+  startingMySoundCount: number;
 }
 
 export interface SaveIemInput {
@@ -112,6 +131,7 @@ export interface SaveIemInput {
   rigType: RigType;
   notes: string;
   rawFR: FRCurve;
+  startingMode?: StartingBaseMode;
 }
 
 export interface SaveSessionInput {
@@ -193,6 +213,8 @@ const EMPTY_ACTIVE_IEM: ActiveIemState = {
   notes: '',
   rawFR: null,
   listeningTrimDb: DEFAULT_LISTENING_TRIM_DB,
+  startingMode: 'jm1',
+  startingMySoundCount: 0,
 };
 
 function buildRegistryFromCustomTargets(records: readonly CustomTargetRecord[]): TargetRegistry {
@@ -209,21 +231,64 @@ function buildRegistryFromCustomTargets(records: readonly CustomTargetRecord[]):
   return reg;
 }
 
+function computeRigMySoundInfo(
+  sessions: readonly SessionRecord[],
+  targetRegistry: TargetRegistry,
+  rigType: RigType,
+  sampleRate: number,
+): RigMySoundInfo {
+  const targetRef = getTargetReferenceForRig(targetRegistry, rigType);
+  if (targetRef.isPlaceholder) {
+    return { result: null, targetRef, checksum: null };
+  }
+  const baseTarget = resolveBaseTarget(targetRef, DEFAULT_JM1_MODIFIER, sampleRate);
+  const checksum = computeTargetChecksum(targetRef.curve, targetRef.targetKind);
+  const rigSessions = sessions
+    .filter((s) => s.rigType === rigType)
+    .map(toIEMSessionSnapshot);
+  const result = computeMySound(rigSessions, rigType, baseTarget, sampleRate);
+  return { result, targetRef, checksum };
+}
+
 function computeLayer0ForFR(
   rawFR: FRCurve,
   targetRef: TargetReference,
   sampleRate: number,
-): { filters: PEQFilter[]; targetId: string | null; targetChecksum: string | null } {
+  options?: {
+    startingMode?: StartingBaseMode;
+    mySoundResult?: MySoundResult | null;
+  },
+): {
+  filters: PEQFilter[];
+  targetId: string | null;
+  targetChecksum: string | null;
+  effectiveStartMode: StartingBaseMode;
+  usedMySoundIemCount: number;
+} {
   if (targetRef.isPlaceholder) {
-    return { filters: [], targetId: null, targetChecksum: null };
+    return {
+      filters: [],
+      targetId: null,
+      targetChecksum: null,
+      effectiveStartMode: 'jm1',
+      usedMySoundIemCount: 0,
+    };
   }
   const baseTarget = resolveBaseTarget(targetRef, DEFAULT_JM1_MODIFIER, sampleRate);
-  const filters = fitAutoEQ(rawFR, baseTarget, { sampleRate });
+  const starting = buildStartingLayer0({
+    rawFR,
+    baseTarget,
+    mySoundResult: options?.mySoundResult ?? null,
+    startingMode: options?.startingMode ?? 'jm1',
+    autoEqOptions: { sampleRate },
+  });
   const checksum = computeTargetChecksum(targetRef.curve, targetRef.targetKind);
   return {
-    filters,
+    filters: starting.layer0Filters,
     targetId: targetRef.id,
     targetChecksum: checksum,
+    effectiveStartMode: starting.effectiveStartMode,
+    usedMySoundIemCount: starting.usedMySoundIemCount,
   };
 }
 
@@ -382,6 +447,8 @@ function reducer(state: AppState, action: Action): AppState {
           notes: action.record.notes,
           rawFR: action.rawFR,
           listeningTrimDb: trimDb,
+          startingMode: action.record.startingMode ?? 'jm1',
+          startingMySoundCount: action.record.startingMySoundCount ?? 0,
         },
         layer0Filters: action.layer0Filters,
         layerA: clampLayerA(action.record.draftLayerA),
@@ -581,6 +648,7 @@ function reducer(state: AppState, action: Action): AppState {
 export interface AppStoreContextValue {
   state: AppState;
   sweepState: SweepGeneratorState;
+  dspFreqs: Float64Array;
   activeTargetRef: TargetReference;
   activeTargetChecksum: string | null;
   layer0Filters: PEQFilter[];
@@ -589,6 +657,10 @@ export interface AppStoreContextValue {
   hasLayer0Active: boolean;
   layerBStale: boolean;
   consolidationResult: ConsolidationResult;
+  newIemWizardPreset: NewIemWizardPreset | null;
+  getMySoundForRig: (rigType: RigType) => RigMySoundInfo;
+  openNewIemWizard: (preset?: NewIemWizardPreset) => void;
+  clearNewIemWizardPreset: () => void;
   setActiveTab: (tab: AppTab) => void;
   setActiveSheet: (sheet: ActiveSheet) => void;
   setActiveMySoundRig: (rigType: RigType) => void;
@@ -647,6 +719,7 @@ const AppStoreContext = createContext<AppStoreContextValue | null>(null);
 export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const [sweepState, setSweepState] = useState<SweepGeneratorState>(INITIAL_SWEEP_STATE);
+  const [newIemWizardPreset, setNewIemWizardPreset] = useState<NewIemWizardPreset | null>(null);
   const engineRef = useRef<BijakLarasAudioEngine | null>(null);
   const sweepGenRef = useRef<BijakLarasSweepGenerator | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -754,9 +827,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
         // Reuse saved Layer 0 if target checksum still matches, else refit cleanly
         let l0 = selected.layer0Filters;
+        let effectiveStartMode: StartingBaseMode = selected.startingMode ?? 'jm1';
+        let usedMySoundCount = selected.startingMySoundCount ?? 0;
         if (selected.targetChecksum !== currentChecksum) {
-          const fitted = computeLayer0ForFR(rawFR, targetRef, sr);
+          const rigMySound =
+            effectiveStartMode === 'mySound'
+              ? computeRigMySoundInfo(sessions, targetRegistry, selected.rigType, sr).result
+              : null;
+          const fitted = computeLayer0ForFR(rawFR, targetRef, sr, {
+            startingMode: effectiveStartMode,
+            mySoundResult: rigMySound,
+          });
           l0 = fitted.filters;
+          effectiveStartMode = fitted.effectiveStartMode;
+          usedMySoundCount = fitted.usedMySoundIemCount;
         }
 
         const trimDb = sanitizeListeningTrimDb(selected.listeningTrimDb);
@@ -773,6 +857,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             notes: selected.notes,
             rawFR,
             listeningTrimDb: trimDb,
+            startingMode: effectiveStartMode,
+            startingMySoundCount: usedMySoundCount,
           },
           layer0Filters: l0,
           layerA: clampLayerA(selected.draftLayerA),
@@ -1010,6 +1096,28 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     void setSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, rigType).catch(() => undefined);
   }, []);
 
+  const getMySoundForRig = useCallback(
+    (rigType: RigType): RigMySoundInfo => {
+      const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
+      return computeRigMySoundInfo(state.sessions, state.targetRegistry, rigType, sr);
+    },
+    [state.sessions, state.targetRegistry],
+  );
+
+  const openNewIemWizard = useCallback((preset?: NewIemWizardPreset) => {
+    setNewIemWizardPreset(
+      preset ?? {
+        rigType: state.activeIem.rigType,
+        startingMode: 'jm1',
+      },
+    );
+    dispatch({ type: 'SET_TAB', tab: 'iem' });
+  }, [state.activeIem.rigType]);
+
+  const clearNewIemWizardPreset = useCallback(() => {
+    setNewIemWizardPreset(null);
+  }, []);
+
   // Flush outgoing IEM draft, stop sweep, load incoming IEM's FR + Layer 0/A/B + listeningTrimDb
   const selectIem = useCallback(
     async (iemId: string, goToLaras = false) => {
@@ -1027,19 +1135,38 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         : computeTargetChecksum(targetRef.curve, targetRef.targetKind);
 
       let l0 = record.layer0Filters;
+      let nextRecord = record;
       if (record.targetChecksum !== currentChecksum) {
-        const fitted = computeLayer0ForFR(rawFR, targetRef, sr);
+        const startMode = record.startingMode ?? 'jm1';
+        const rigMySound =
+          startMode === 'mySound'
+            ? computeRigMySoundInfo(state.sessions, state.targetRegistry, record.rigType, sr).result
+            : null;
+        const fitted = computeLayer0ForFR(rawFR, targetRef, sr, {
+          startingMode: startMode,
+          mySoundResult: rigMySound,
+        });
         l0 = fitted.filters;
+        nextRecord = {
+          ...record,
+          layer0Filters: l0,
+          targetId: fitted.targetId,
+          targetChecksum: fitted.targetChecksum,
+          startingMode: fitted.effectiveStartMode,
+          startingMySoundCount: fitted.usedMySoundIemCount,
+        };
         void updateIEMDraft(record.id, {
           layer0Filters: l0,
           targetId: fitted.targetId,
           targetChecksum: fitted.targetChecksum,
+          startingMode: fitted.effectiveStartMode,
+          startingMySoundCount: fitted.usedMySoundIemCount,
         }).catch(() => undefined);
       }
 
       dispatch({
         type: 'LOAD_ACTIVE_IEM_RECORD',
-        record,
+        record: nextRecord,
         rawFR,
         layer0Filters: l0,
       });
@@ -1050,7 +1177,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
       void setSetting(SETTING_KEYS.ACTIVE_IEM_ID, record.id).catch(() => undefined);
     },
-    [flushPendingWrites, state.iems, state.targetRegistry],
+    [flushPendingWrites, state.iems, state.sessions, state.targetRegistry],
   );
 
   const saveIemRecord = useCallback(
@@ -1060,7 +1187,16 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const existing = input.id ? state.iems.find((i) => i.id === input.id) : undefined;
       const targetRef = getTargetReferenceForRig(state.targetRegistry, input.rigType);
       const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
-      const fitted = computeLayer0ForFR(input.rawFR, targetRef, sr);
+      const requestedStartMode: StartingBaseMode =
+        input.startingMode ?? existing?.startingMode ?? 'jm1';
+      const rigMySound =
+        requestedStartMode === 'mySound'
+          ? computeRigMySoundInfo(state.sessions, state.targetRegistry, input.rigType, sr).result
+          : null;
+      const fitted = computeLayer0ForFR(input.rawFR, targetRef, sr, {
+        startingMode: requestedStartMode,
+        mySoundResult: rigMySound,
+      });
 
       const id =
         existing?.id ??
@@ -1084,6 +1220,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           : DEFAULT_LISTENING_TRIM_DB,
         targetId: fitted.targetId,
         targetChecksum: fitted.targetChecksum,
+        startingMode: fitted.effectiveStartMode,
+        startingMySoundCount: fitted.usedMySoundIemCount,
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
       };
@@ -1477,6 +1615,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         listeningTrimDb: sanitizeListeningTrimDb(state.activeIem.listeningTrimDb),
         targetId: activeTargetRef.isPlaceholder ? null : activeTargetRef.id,
         targetChecksum: activeTargetChecksum,
+        startingMode: state.activeIem.startingMode,
+        startingMySoundCount: state.activeIem.startingMySoundCount,
         qualityWeight,
         blindVerified,
         consolidatedBandCount: consolidated.bandCount,
@@ -1548,6 +1688,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     () => ({
       state,
       sweepState,
+      dspFreqs: DSP_FREQS,
       activeTargetRef,
       activeTargetChecksum,
       layer0Filters,
@@ -1556,6 +1697,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       hasLayer0Active,
       layerBStale,
       consolidationResult,
+      newIemWizardPreset,
+      getMySoundForRig,
+      openNewIemWizard,
+      clearNewIemWizardPreset,
       setActiveTab: (tab) => dispatch({ type: 'SET_TAB', tab }),
       setActiveSheet,
       setActiveMySoundRig,
@@ -1609,6 +1754,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       hasLayer0Active,
       layerBStale,
       consolidationResult,
+      newIemWizardPreset,
+      getMySoundForRig,
+      openNewIemWizard,
+      clearNewIemWizardPreset,
       setActiveSheet,
       setActiveMySoundRig,
       selectIem,

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useAppStore } from '../store/appStore.tsx';
 import { ms } from '../i18n/ms.ts';
 import { BottomNav } from './BottomNav.tsx';
+import { PwaPromptBanner } from './PwaPromptBanner.tsx';
 
 export interface AppShellProps {
   children: ReactNode;
@@ -21,20 +22,26 @@ export function AppShell({ children }: AppShellProps) {
   const activeRigLabel = ms.rigs[state.activeIem.rigType];
 
   // Honest status pill:
+  // - My Sound when FR + real target are active and started from My Sound AutoEQ
   // - Asas JM-1 when FR + real target (non-placeholder) are active
   // - Perlu Target [Rig] when active rig is still a placeholder (e.g. OTHER)
   // - EQ Terus when target is ready offline but no IEM FR has been uploaded yet
-  const badgeText = isJm1BaseActive
-    ? ms.header.badgeJm1Base
-    : activeTargetRef.isPlaceholder
-      ? ms.header.badgeNeedsTarget(activeRigLabel)
-      : ms.header.badgeDirectEq;
+  const isMySoundStart = isJm1BaseActive && state.activeIem.startingMode === 'mySound';
+  const badgeText = isMySoundStart
+    ? ms.header.badgeMySoundBase
+    : isJm1BaseActive
+      ? ms.header.badgeJm1Base
+      : activeTargetRef.isPlaceholder
+        ? ms.header.badgeNeedsTarget(activeRigLabel)
+        : ms.header.badgeDirectEq;
 
-  const badgeClass = isJm1BaseActive
-    ? 'text-[var(--color-verified)] bg-[var(--color-verified)]/12 border-[var(--color-verified)]/25'
-    : activeTargetRef.isPlaceholder
-      ? 'text-[var(--color-caution)] bg-[var(--color-caution)]/12 border-[var(--color-caution)]/25'
-      : 'text-[var(--color-text-muted)] bg-[var(--color-surface-2)] border-[var(--color-border-hairline)]';
+  const badgeClass = isMySoundStart
+    ? 'text-[var(--color-accent)] bg-[var(--color-accent)]/12 border-[var(--color-accent)]/25'
+    : isJm1BaseActive
+      ? 'text-[var(--color-verified)] bg-[var(--color-verified)]/12 border-[var(--color-verified)]/25'
+      : activeTargetRef.isPlaceholder
+        ? 'text-[var(--color-caution)] bg-[var(--color-caution)]/12 border-[var(--color-caution)]/25'
+        : 'text-[var(--color-text-muted)] bg-[var(--color-surface-2)] border-[var(--color-border-hairline)]';
 
   return (
     <div className="h-[100dvh] w-full bg-[var(--color-canvas)] flex justify-center overflow-hidden">
@@ -119,6 +126,9 @@ export function AppShell({ children }: AppShellProps) {
             {state.toastMessage}
           </div>
         )}
+
+        {/* Floating PWA Update Prompt Pill (registerType: 'prompt') */}
+        <PwaPromptBanner />
 
         {/* 3-Tab Bottom Navigation */}
         <BottomNav activeTab={state.activeTab} onSelect={setActiveTab} />

@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import type { FRCurve, RigType } from '../types/index.ts';
-import { getTargetReferenceForRig, parseFRText } from '../dsp/index.ts';
+import {
+  parseFRText,
+  type StartingBaseMode,
+} from '../dsp/index.ts';
 import { deserializeFRCurve, type IEMRecord } from '../db/index.ts';
-import { useAppStore } from '../store/appStore.tsx';
+import { useAppStore, type NewIemWizardPreset } from '../store/appStore.tsx';
 import { ms } from '../i18n/ms.ts';
 import { BottomSheet } from '../components/BottomSheet.tsx';
 
@@ -10,30 +13,41 @@ export interface AddEditIEMSheetProps {
   open: boolean;
   editingRecord: IEMRecord | null;
   hasConfirmedSessions: boolean;
+  initialPreset?: NewIemWizardPreset | null;
   onClose: () => void;
+  onSaved?: (record: IEMRecord, isNew: boolean) => void;
 }
 
 const RIG_OPTIONS: RigType[] = ['BK-5128', 'IEC-711', 'OTHER'];
 
 /**
  * Create / Edit / Re-import FR bottom sheet for the IEM collection.
+ * Supports New IEM AutoEQ toward rig-isolated dampened My Sound (Phase 5).
  */
 export function AddEditIEMSheet({
   open,
   editingRecord,
   hasConfirmedSessions,
+  initialPreset = null,
   onClose,
+  onSaved,
 }: AddEditIEMSheetProps) {
-  const { state, saveIemRecord } = useAppStore();
+  const { getMySoundForRig, saveIemRecord } = useAppStore();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [name, setName] = useState('');
   const [rigType, setRigType] = useState<RigType>('BK-5128');
+  const [startingMode, setStartingMode] = useState<StartingBaseMode>('jm1');
   const [notes, setNotes] = useState('');
   const [parsedFR, setParsedFR] = useState<FRCurve | null>(null);
   const [frLabel, setFrLabel] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const rigInfo = useMemo(() => getMySoundForRig(rigType), [getMySoundForRig, rigType]);
+  const targetRef = rigInfo.targetRef;
+  const mySoundIemCount = rigInfo.result?.iemCount ?? 0;
+  const canUseMySound = !targetRef.isPlaceholder && mySoundIemCount >= 1;
 
   useEffect(() => {
     if (!open) return;
@@ -42,6 +56,7 @@ export function AddEditIEMSheet({
     if (editingRecord) {
       setName(editingRecord.name);
       setRigType(editingRecord.rigType);
+      setStartingMode(editingRecord.startingMode ?? 'jm1');
       setNotes(editingRecord.notes);
       try {
         setParsedFR(deserializeFRCurve(editingRecord.rawFR));
@@ -51,13 +66,37 @@ export function AddEditIEMSheet({
         setFrLabel(null);
       }
     } else {
+      const nextRig = initialPreset?.rigType ?? 'BK-5128';
+      const nextRigInfo = getMySoundForRig(nextRig);
+      const nextCount = nextRigInfo.result?.iemCount ?? 0;
+      const nextCanUse = !nextRigInfo.targetRef.isPlaceholder && nextCount >= 1;
+      const defaultMode: StartingBaseMode =
+        nextCanUse && (initialPreset?.startingMode === 'mySound' || nextCount >= 3)
+          ? 'mySound'
+          : 'jm1';
       setName('');
-      setRigType('BK-5128');
+      setRigType(nextRig);
+      setStartingMode(defaultMode);
       setNotes('');
       setParsedFR(null);
       setFrLabel(null);
     }
-  }, [open, editingRecord]);
+  }, [open, editingRecord, initialPreset, getMySoundForRig]);
+
+  const handleRigSelect = (nextRig: RigType) => {
+    setRigType(nextRig);
+    if (!editingRecord) {
+      const nextInfo = getMySoundForRig(nextRig);
+      const nextCount = nextInfo.result?.iemCount ?? 0;
+      const nextCanUse = !nextInfo.targetRef.isPlaceholder && nextCount >= 1;
+      setStartingMode(nextCanUse && nextCount >= 3 ? 'mySound' : 'jm1');
+    } else {
+      const nextInfo = getMySoundForRig(nextRig);
+      if (nextInfo.targetRef.isPlaceholder || (nextInfo.result?.iemCount ?? 0) < 1) {
+        setStartingMode('jm1');
+      }
+    }
+  };
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -78,9 +117,9 @@ export function AddEditIEMSheet({
     }
   };
 
-  const targetRef = getTargetReferenceForRig(state.targetRegistry, rigType);
   const rigChangedWithHistory =
     Boolean(editingRecord) && hasConfirmedSessions && editingRecord?.rigType !== rigType;
+  const effectiveSelectedMode: StartingBaseMode = canUseMySound ? startingMode : 'jm1';
 
   const handleSubmit = async () => {
     if (!parsedFR) {
@@ -98,14 +137,16 @@ export function AddEditIEMSheet({
         rigType,
         sourceName: name.trim(),
       };
-      await saveIemRecord({
+      const saved = await saveIemRecord({
         id: editingRecord?.id,
         name: name.trim(),
         rigType,
         notes: notes.trim(),
         rawFR: curveWithRig,
+        startingMode: effectiveSelectedMode,
       });
       onClose();
+      onSaved?.(saved, !editingRecord);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Gagal menyimpan IEM.');
     } finally {
@@ -147,7 +188,7 @@ export function AddEditIEMSheet({
               <button
                 key={rig}
                 type="button"
-                onClick={() => setRigType(rig)}
+                onClick={() => handleRigSelect(rig)}
                 className={`py-2 rounded-lg text-[12px] font-medium transition ${
                   rigType === rig
                     ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
@@ -169,6 +210,51 @@ export function AddEditIEMSheet({
         {targetRef.isPlaceholder && (
           <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3 py-2 text-[11px] leading-snug text-[var(--color-text-muted)]">
             {ms.iemScreen.placeholderTargetNotice(ms.rigs[rigType])}
+          </div>
+        )}
+
+        {/* Phase 5: Rig-Isolated Starting AutoEQ Base Selector (only when same-rig My Sound >= 1 IEM) */}
+        {canUseMySound && (
+          <div className="space-y-1.5">
+            <span className="block text-[12px] font-medium text-[var(--color-text-muted)]">
+              {ms.iemScreen.startingModeLabel}
+            </span>
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
+              <button
+                type="button"
+                onClick={() => setStartingMode('jm1')}
+                className={`py-2 rounded-lg text-[12px] font-medium transition ${
+                  effectiveSelectedMode === 'jm1'
+                    ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
+                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                }`}
+              >
+                {ms.iemScreen.startingModeJm1}
+              </button>
+              <button
+                type="button"
+                onClick={() => setStartingMode('mySound')}
+                className={`py-2 rounded-lg text-[12px] font-medium tabular-nums transition ${
+                  effectiveSelectedMode === 'mySound'
+                    ? 'bg-[var(--color-accent)] text-white'
+                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                }`}
+              >
+                {ms.iemScreen.startingModeMySound(mySoundIemCount)}
+              </button>
+            </div>
+
+            {mySoundIemCount < 3 && (
+              <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
+                {ms.iemScreen.startingModeBuildingHint}
+              </p>
+            )}
+
+            {effectiveSelectedMode === 'mySound' && (
+              <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
+                {ms.iemScreen.startingModeEarCheckHint}
+              </p>
+            )}
           </div>
         )}
 

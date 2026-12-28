@@ -34,6 +34,8 @@ export type IEMDraftPatch = Partial<
     | 'tunedAtLayerA'
     | 'targetId'
     | 'targetChecksum'
+    | 'startingMode'
+    | 'startingMySoundCount'
   >
 >;
 

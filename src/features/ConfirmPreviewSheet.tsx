@@ -1,23 +1,25 @@
 import { useEffect, useState } from 'react';
-import type { ConsolidationMode } from '../types/index.ts';
+import { DEFAULT_LAYER_A } from '../dsp/index.ts';
 import type { AuditionMode, BlindABEvaluation } from '../audio/index.ts';
 import { useAppStore } from '../store/appStore.tsx';
 import { ms } from '../i18n/ms.ts';
 import { BottomSheet } from '../components/BottomSheet.tsx';
 import { BlindABGate } from '../components/BlindABGate.tsx';
+import { PersonalPEQCard } from '../components/PersonalPEQCard.tsx';
 
 /**
  * Two-step Sahkan Bunyi flow:
  *   Step 1: Randomized 3-trial Blind A/B Gate (default, skippable with weight 0.5)
- *   Step 2: Reveal & Confirm Result with live Enjin Penuh vs Pratonton PEQ 10-Band toggle,
- *           ConsolidationMode switcher (when Layer B exists), Preamp/Headroom metrics,
- *           and in-memory session confirmation ready for Phase 4 IndexedDB.
+ *   Step 2: Reveal & Confirm Result with verification badge, Simpan Sesi,
+ *           Asal / Asas JM-1 (or Asas My Sound) / Talaan compare switcher,
+ *           and full <=10-band PersonalPEQCard (Salin / AutoEq .txt / Wavelet .txt).
  */
 export function ConfirmPreviewSheet() {
   const {
     state,
+    dspFreqs,
+    layer0Filters,
     hasLayer0Active,
-    consolidationResult,
     setActiveSheet,
     setPreview10Band,
     setAuditionMode,
@@ -28,32 +30,29 @@ export function ConfirmPreviewSheet() {
   const open = state.activeSheet === 'confirm';
   const [evaluation, setEvaluation] = useState<BlindABEvaluation | null>(null);
   const [saveAsNeutralChoice, setSaveAsNeutralChoice] = useState<boolean>(false);
+  const [sessionSaved, setSessionSaved] = useState<boolean>(false);
 
   // Reset to Step 1 (Blind A/B) cleanly each time the sheet opens
   useEffect(() => {
     if (open) {
       setEvaluation(null);
       setSaveAsNeutralChoice(false);
+      setSessionSaved(false);
     }
   }, [open]);
 
   const close = () => setActiveSheet('none');
 
+  const isMySoundStart = state.activeIem.startingMode === 'mySound';
   const auditionOptions: Array<{ id: AuditionMode; label: string; disabled?: boolean }> = [
     { id: 'raw', label: ms.confirmSheet.modeRaw },
-    { id: 'jm1Base', label: ms.confirmSheet.modeJm1, disabled: !hasLayer0Active },
+    {
+      id: 'jm1Base',
+      label: isMySoundStart ? ms.confirmSheet.modeMySoundBase : ms.confirmSheet.modeJm1,
+      disabled: !hasLayer0Active,
+    },
     { id: 'tuned', label: ms.confirmSheet.modeTuned },
   ];
-
-  const modeOptions: Array<{ id: ConsolidationMode; label: string }> = [
-    { id: 'full', label: ms.confirmSheet.modeFull },
-    { id: 'tasteOnly', label: ms.confirmSheet.modeTasteOnly },
-    { id: 'sweepOnly', label: ms.confirmSheet.modeSweepOnly },
-  ];
-
-  const activePreampDb = state.preview10Band
-    ? consolidationResult.preampDb
-    : state.engineStatus.preampFullDb;
 
   const handleSave = async (asNeutral: boolean) => {
     if (!evaluation) return;
@@ -62,8 +61,10 @@ export function ConfirmPreviewSheet() {
       blindVerified: evaluation.blindVerified,
       saveAsNeutral: asNeutral,
     });
-    close();
+    setSessionSaved(true);
   };
+
+  const previewLayerA = saveAsNeutralChoice ? DEFAULT_LAYER_A : state.layerA;
 
   return (
     <BottomSheet
@@ -104,7 +105,9 @@ export function ConfirmPreviewSheet() {
                       : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
                   }`}
                 >
-                  {ms.blindAB.saveNeutralButton}
+                  {isMySoundStart
+                    ? ms.blindAB.keepMySoundBaseButton
+                    : ms.blindAB.saveNeutralButton}
                 </button>
                 <button
                   type="button"
@@ -127,44 +130,23 @@ export function ConfirmPreviewSheet() {
             </div>
           )}
 
-          {/* Live Parallel Branch Toggle: Full Engine vs 10-Band PEQ Preview */}
+          {/* Save Session Primary Action (keeps sheet open so user can copy/download PEQ immediately) */}
           <div className="space-y-2">
-            <span className="block text-xs font-medium text-[var(--color-text-muted)]">
-              {ms.confirmSheet.engineBranchLabel}
-            </span>
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
-              <button
-                type="button"
-                onClick={() => {
-                  setAuditionMode('tuned');
-                  setPreview10Band(false);
-                }}
-                className={`py-2 rounded-lg text-[13px] font-medium transition ${
-                  !state.preview10Band && state.auditionMode === 'tuned'
-                    ? 'bg-[var(--color-accent)] text-white'
-                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
-                }`}
-              >
-                {ms.confirmSheet.branchFull}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuditionMode('tuned');
-                  setPreview10Band(true);
-                }}
-                className={`py-2 rounded-lg text-[13px] font-medium transition ${
-                  state.preview10Band && state.auditionMode === 'tuned'
-                    ? 'bg-[var(--color-accent)] text-white'
-                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
-                }`}
-              >
-                {ms.confirmSheet.branch10Band}
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={sessionSaved}
+              onClick={() => void handleSave(saveAsNeutralChoice)}
+              className={`w-full h-12 rounded-2xl text-[15px] font-semibold active:scale-[0.99] transition ${
+                sessionSaved
+                  ? 'bg-[var(--color-verified)]/18 border border-[var(--color-verified)]/35 text-[var(--color-verified)]'
+                  : 'bg-[var(--color-accent)] text-white'
+              }`}
+            >
+              {sessionSaved ? 'Sesi Disimpan ✓' : ms.confirmSheet.saveSessionButton}
+            </button>
           </div>
 
-          {/* Live Audition Mode Switcher: Asal | Asas JM-1 | Talaan */}
+          {/* Live Audition Mode Switcher: Asal | Asas JM-1 (or Asas My Sound) | Talaan */}
           <div className="space-y-2">
             <span className="block text-xs font-medium text-[var(--color-text-muted)]">
               {ms.confirmSheet.auditionLabel}
@@ -193,93 +175,32 @@ export function ConfirmPreviewSheet() {
             </div>
           </div>
 
-          {/* Consolidation Mode Switcher — rendered ONLY when Layer B filters exist */}
-          {state.layerB.length > 0 && (
-            <div className="space-y-2">
-              <span className="block text-xs font-medium text-[var(--color-text-muted)]">
-                {ms.confirmSheet.consolidationModeLabel}
-              </span>
-              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
-                {modeOptions.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setConsolidationMode(m.id)}
-                    className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
-                      state.consolidationMode === m.id
-                        ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
-                        : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-              {state.consolidationMode === 'sweepOnly' && consolidationResult.dialedOnTunedCurve && (
-                <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
-                  {ms.confirmSheet.dialedOnTunedCurveNote}
-                </p>
-              )}
-            </div>
-          )}
+          {/* Full Personal PEQ Card (available even on IEM #1 before My Sound exists) */}
+          <PersonalPEQCard
+            iemId={state.activeIem.id ?? 'active'}
+            iemName={state.activeIem.name.trim() || 'IEM Aktif'}
+            isActiveIem={true}
+            layer0Filters={layer0Filters}
+            layerA={previewLayerA}
+            layerBFilters={state.layerB}
+            freqs={dspFreqs}
+            sampleRate={state.engineStatus.sampleRate}
+            mode={state.consolidationMode}
+            onModeChange={setConsolidationMode}
+            preview10Band={state.preview10Band}
+            onPreview10BandChange={(enabled) => {
+              setAuditionMode('tuned');
+              setPreview10Band(enabled);
+            }}
+          />
 
-          {/* Calm Technical Metrics (tabular-nums allowed inside results sheet) */}
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5">
-              <div className="text-[11px] text-[var(--color-text-muted)]">
-                {ms.confirmSheet.bandsLabel}
-              </div>
-              <div className="mt-1 text-[17px] font-semibold tabular-nums text-[var(--color-text-primary)]">
-                {ms.confirmSheet.bandsValue(
-                  consolidationResult.bandCount,
-                  consolidationResult.maxBands,
-                )}
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5">
-              <div className="text-[11px] text-[var(--color-text-muted)]">
-                {ms.confirmSheet.preampLabel}
-              </div>
-              <div
-                className={`mt-1 text-[17px] font-semibold tabular-nums ${
-                  consolidationResult.headroomWarning
-                    ? 'text-[var(--color-caution)]'
-                    : 'text-[var(--color-text-primary)]'
-                }`}
-              >
-                {activePreampDb.toFixed(1)} dB
-              </div>
-            </div>
-          </div>
-
-          {consolidationResult.headroomWarning && (
-            <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[12px] leading-relaxed text-[var(--color-caution)]">
-              {ms.confirmSheet.headroomWarning}
-            </div>
-          )}
-
-          <p className="text-[11px] text-[var(--color-text-muted)]">
-            {ms.confirmSheet.exportPhase5Note}
-          </p>
-
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() => handleSave(saveAsNeutralChoice)}
-              className="w-full h-12 rounded-2xl bg-[var(--color-accent)] text-white text-[15px] font-semibold active:scale-[0.99] transition"
-            >
-              {ms.confirmSheet.saveSessionButton}
-            </button>
-
-            <button
-              type="button"
-              onClick={close}
-              className="w-full h-10 rounded-xl bg-[var(--color-surface-2)] text-[13px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition"
-            >
-              {ms.confirmSheet.doneButton}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={close}
+            className="w-full h-10 rounded-xl bg-[var(--color-surface-2)] text-[13px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition"
+          >
+            {ms.confirmSheet.doneButton}
+          </button>
         </div>
       )}
     </BottomSheet>

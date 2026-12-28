@@ -43,6 +43,8 @@ export interface IEMRecord {
   listeningTrimDb: number;
   targetId: string | null;
   targetChecksum: string | null;
+  startingMode?: 'jm1' | 'mySound';
+  startingMySoundCount?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -62,6 +64,8 @@ export interface SessionRecord {
   listeningTrimDb: number;
   targetId: string | null;
   targetChecksum: string | null;
+  startingMode?: 'jm1' | 'mySound';
+  startingMySoundCount?: number;
   qualityWeight: number;
   blindVerified: boolean;
   consolidatedBandCount: number;

@@ -1,13 +1,11 @@
-import { useMemo, useState } from 'react';
-import {
-  consolidatePEQ,
-  createLogGrid,
-  getTargetReferenceForRig,
-} from '../dsp/index.ts';
+import { useEffect, useMemo, useState } from 'react';
+import type { ConsolidationMode } from '../types/index.ts';
+import { getTargetReferenceForRig } from '../dsp/index.ts';
 import { computeTargetChecksum, type IEMRecord, type SessionRecord } from '../db/index.ts';
 import { useAppStore } from '../store/appStore.tsx';
 import { ms } from '../i18n/ms.ts';
 import { BottomSheet } from '../components/BottomSheet.tsx';
+import { PersonalPEQCard } from '../components/PersonalPEQCard.tsx';
 
 export interface IEMDetailSheetProps {
   record: IEMRecord | null;
@@ -15,8 +13,6 @@ export interface IEMDetailSheetProps {
   onClose: () => void;
   onEdit: (record: IEMRecord) => void;
 }
-
-const GRID = createLogGrid();
 
 function formatDate(ts: number): string {
   try {
@@ -38,8 +34,8 @@ function fmtSigned(v: number): string {
 }
 
 /**
- * Per-IEM inspector & confirmed session history bottom sheet.
- * Displays read-only compact PEQ summary (X/10 Band, Preamp) — full .txt/Wavelet export is Phase 5.
+ * Per-IEM inspector, full <=10-band Personal PEQ Card (Salin / AutoEq .txt / Wavelet .txt),
+ * and confirmed session history bottom sheet.
  */
 export function IEMDetailSheet({
   record,
@@ -47,28 +43,37 @@ export function IEMDetailSheet({
   onClose,
   onEdit,
 }: IEMDetailSheetProps) {
-  const { state, selectIem, deleteIemRecord, deleteSessionRecord } = useAppStore();
+  const {
+    state,
+    dspFreqs,
+    selectIem,
+    deleteIemRecord,
+    deleteSessionRecord,
+    setConsolidationMode,
+    setPreview10Band,
+    setAuditionMode,
+  } = useAppStore();
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [peqSource, setPeqSource] = useState<'draft' | 'confirmed'>('draft');
+  const [localMode, setLocalMode] = useState<ConsolidationMode>('full');
 
   const open = record !== null;
+  const isActiveIem = record !== null && state.activeIem.id === record.id;
 
   const sortedSessions = useMemo(
     () => [...sessions].sort((a, b) => b.confirmedAt - a.confirmedAt),
     [sessions],
   );
-  const latestSessionId = sortedSessions[0]?.sessionId ?? null;
+  const latestSession = sortedSessions[0] ?? null;
+  const latestSessionId = latestSession?.sessionId ?? null;
 
-  const peqSummary = useMemo(() => {
-    if (!record) return null;
-    return consolidatePEQ({
-      layer0Filters: record.layer0Filters,
-      layerA: record.draftLayerA,
-      layerBFilters: record.draftLayerB,
-      freqs: GRID,
-      mode: 'full',
-      sampleRate: state.engineStatus.sampleRate,
-    });
-  }, [record, state.engineStatus.sampleRate]);
+  useEffect(() => {
+    if (open) {
+      setPeqSource('draft');
+      setLocalMode('full');
+      setConfirmDeleteOpen(false);
+    }
+  }, [open, record?.id]);
 
   const rigTargetRef = record
     ? getTargetReferenceForRig(state.targetRegistry, record.rigType)
@@ -95,6 +100,33 @@ export function IEMDetailSheet({
     handleClose();
   };
 
+  const viewingConfirmed = peqSource === 'confirmed' && latestSession !== null;
+  const cardLayer0 = viewingConfirmed
+    ? latestSession.layer0Filters
+    : isActiveIem
+      ? state.layer0Filters
+      : record?.layer0Filters ?? [];
+  const cardLayerA = viewingConfirmed
+    ? latestSession.layerA
+    : isActiveIem
+      ? state.layerA
+      : record?.draftLayerA;
+  const cardLayerB = viewingConfirmed
+    ? latestSession.layerB
+    : isActiveIem
+      ? state.layerB
+      : record?.draftLayerB ?? [];
+  const canLivePreview = isActiveIem && !viewingConfirmed;
+  const cardMode = canLivePreview ? state.consolidationMode : localMode;
+
+  const targetStatusText = rigTargetRef?.isPlaceholder
+    ? ms.header.badgeNeedsTarget(ms.rigs[record?.rigType ?? 'BK-5128'])
+    : record?.startingMode === 'mySound'
+      ? `${ms.header.badgeMySoundBase}${
+          record.startingMySoundCount ? ` (${record.startingMySoundCount} IEM)` : ''
+        }`
+      : ms.header.badgeJm1Base;
+
   return (
     <BottomSheet
       open={open}
@@ -102,7 +134,7 @@ export function IEMDetailSheet({
       closeAriaLabel={ms.iemScreen.detailCloseAria}
       onClose={handleClose}
     >
-      {record && peqSummary && (
+      {record && cardLayerA && (
         <div className="space-y-4">
           {record.notes && (
             <p className="text-[13px] leading-relaxed text-[var(--color-text-muted)]">
@@ -123,9 +155,7 @@ export function IEMDetailSheet({
                 {ms.iemScreen.detailTargetStatus}
               </span>
               <span className="font-medium text-[var(--color-text-primary)]">
-                {rigTargetRef?.isPlaceholder
-                  ? ms.header.badgeNeedsTarget(ms.rigs[record.rigType])
-                  : ms.header.badgeJm1Base}
+                {targetStatusText}
               </span>
             </div>
             <div className="flex items-center justify-between px-3.5 py-2.5">
@@ -153,37 +183,69 @@ export function IEMDetailSheet({
             </div>
           </div>
 
-          {/* Read-Only Compact PEQ Summary (Export UI stays in Phase 5) */}
-          <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2">
-            <div className="flex items-center justify-between text-[12px]">
-              <span className="text-[var(--color-text-muted)]">
-                {ms.iemScreen.detailPeqSummary}
-              </span>
-              <div className="flex items-center gap-2 tabular-nums font-semibold">
-                <span className="text-[var(--color-text-primary)]">
-                  {ms.confirmSheet.bandsValue(peqSummary.bandCount, peqSummary.maxBands)}
-                </span>
-                <span className="text-white/20">·</span>
-                <span
-                  className={
-                    peqSummary.headroomWarning
-                      ? 'text-[var(--color-caution)]'
-                      : 'text-[var(--color-text-primary)]'
-                  }
-                >
-                  Preamp {peqSummary.preampDb.toFixed(1)} dB
-                </span>
-              </div>
+          {/* Draft vs Latest Confirmed Session PEQ Selector (only when confirmed session exists) */}
+          {latestSession && (
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
+              <button
+                type="button"
+                onClick={() => setPeqSource('draft')}
+                className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
+                  peqSource === 'draft'
+                    ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
+                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                }`}
+              >
+                {ms.iemScreen.detailPeqDraftLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPeqSource('confirmed')}
+                className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
+                  peqSource === 'confirmed'
+                    ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
+                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                }`}
+              >
+                {ms.iemScreen.detailPeqConfirmedLabel}
+              </button>
             </div>
-            {peqSummary.headroomWarning && (
-              <p className="text-[11px] leading-snug text-[var(--color-caution)]">
-                {ms.confirmSheet.headroomWarning}
-              </p>
-            )}
-            <p className="text-[11px] text-[var(--color-text-muted)]">
-              {ms.iemScreen.detailPeqPhase5Note}
-            </p>
-          </div>
+          )}
+
+          {/* Full Personal PEQ Card (Salin / AutoEq .txt / Wavelet 127-band .txt) */}
+          <PersonalPEQCard
+            iemId={record.id}
+            iemName={record.name}
+            isActiveIem={canLivePreview}
+            layer0Filters={cardLayer0}
+            layerA={cardLayerA}
+            layerBFilters={cardLayerB}
+            freqs={dspFreqs}
+            sampleRate={state.engineStatus.sampleRate}
+            mode={cardMode}
+            onModeChange={(nextMode) => {
+              if (canLivePreview) {
+                setConsolidationMode(nextMode);
+              } else {
+                setLocalMode(nextMode);
+              }
+            }}
+            preview10Band={canLivePreview ? state.preview10Band : false}
+            onPreview10BandChange={
+              canLivePreview
+                ? (enabled) => {
+                    setAuditionMode('tuned');
+                    setPreview10Band(enabled);
+                  }
+                : undefined
+            }
+            sourceLabel={
+              latestSession
+                ? viewingConfirmed
+                  ? ms.iemScreen.detailPeqConfirmedLabel
+                  : ms.iemScreen.detailPeqDraftLabel
+                : undefined
+            }
+          />
 
           {/* Primary Actions */}
           <div className="space-y-2">

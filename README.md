@@ -78,11 +78,18 @@ Bagi setiap IEM yang diuji — termasuk IEM pertama — Bijak Laras terus menjan
 
 ## Pelan Pembangunan
 - [x] Muktamad spesifikasi DSP JM-1, 4 kawalan teras, *Peak & Dip* post-EQ, Master Volume enjin sahaja, had Personal PEQ 10-band, ujian buta & UI gelap mobile-first (`AGENT.md`)
-- [ ] **Fasa 1:** Asas projek Vite/TS/Tailwind & enjin DSP `/src/dsp/` (`grid`, `parser`, `biquad`, `targets`, `layerA`, `layerB`, `autoeq`, `consolidator`, `formatter`, `mysound`) + Vitest
-- [ ] **Fasa 2:** Enjin Web Audio API bas kongsi (muzik + sweep, track loudness trim, auto-preamp, loudness match, log Master Volume sebelum limiter, pratonton 10-band), 4 slider mobile & UI gelap `Laras`
-- [ ] **Fasa 3:** *Smart Loop* FFT lokal, helaian *Peak & Dip* (4–12 kHz, *Warble/1/3-Oct/Sine*, *Banding Jiran*, offset paras sweep selamat, had 10 band) & *Blind A/B Gate*
-- [ ] **Fasa 4:** Storan IndexedDB (`Dexie.js`, termasuk `listeningTrimDb` per IEM), pengasingan rig, enjin *My Sound* & *Confidence Band*
-- [ ] **Fasa 5:** AutoEQ IEM baru, kad **Personal PEQ** (`Penuh`/`Laras`/`Peak/Dip` + Salin/Muat turun `.txt`), eksport Wavelet & backup JSON
+- [x] **Fasa 1:** Asas projek Vite/TS/Tailwind & enjin DSP `/src/dsp/` (`grid`, `parser`, `biquad`, `targets`, `layerA`, `layerB`, `autoeq`, `consolidator`, `formatter`, `mysound`) + Vitest
+- [x] **Fasa 2:** Enjin Web Audio API bas kongsi (muzik + sweep, track loudness trim, auto-preamp, loudness match, log Master Volume sebelum limiter, pratonton 10-band), 4 slider mobile & UI gelap `Laras`
+- [x] **Fasa 3:** *Smart Loop* FFT lokal, helaian *Peak & Dip* (4–12 kHz, *Warble/1/3-Oct/Sine*, *Banding Jiran*, offset paras sweep selamat, had 10 band) & *Blind A/B Gate*
+- [x] **Fasa 4:** Storan IndexedDB (`Dexie.js`, termasuk `listeningTrimDb` per IEM), pengasingan rig, enjin *My Sound* & *Confidence Band*
+- [x] **Fasa 5:** AutoEQ IEM baru, kad **Personal PEQ** (`Penuh`/`Laras`/`Peak/Dip` + Salin/Muat turun `.txt`), eksport Wavelet, eksport target `My Sound` & PWA offline install
+
+---
+
+## Pasang Sebagai App (Offline PWA)
+- **Android / Chrome / Edge:** Buka Bijak Laras, ketik ikon **Tetapan** → **Pasang Aplikasi** (atau menu pelayar → *Install app*).
+- **iOS Safari:** Ketik ikon **Kongsi (*Share*)** → **Tambah ke Skrin Utama (*Add to Home Screen*)**.
+- Setelah dipasang, keseluruhan enjin DSP, target JM-1, dan pangkalan data IndexedDB beroperasi 100% secara offline tanpa sambungan internet.
 
 ---
 
