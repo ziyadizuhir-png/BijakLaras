@@ -10,6 +10,7 @@ import {
   LOSING_TUNED_SAVE_WEIGHT,
   recordBlindABChoice,
   resolveBlindABSaveMetadata,
+  resolveRecommendedBlindABLoopPreset,
 } from '../index.ts';
 
 describe('Randomized 5-Trial Blind A/B Verification Gate (Unanimous 5/5 Guard)', () => {
@@ -194,5 +195,45 @@ describe('Randomized 5-Trial Blind A/B Verification Gate (Unanimous 5/5 Guard)',
     expect(result.qualityWeight).toBe(0.5);
     expect(result.blindVerified).toBe(false);
     expect(result.completedTrials).toBe(1);
+  });
+
+  it('auto-selects the relevant Smart Loop excerpt for Blind A/B while preserving explicit user Smart Loops', () => {
+    // 1. Always preserve an explicitly active Smart Loop from Laras
+    expect(
+      resolveRecommendedBlindABLoopPreset('bass', { bass: 0, tilt: 2.0, vocal: 2.0, air: 2.0 }),
+    ).toBe('bass');
+    expect(
+      resolveRecommendedBlindABLoopPreset('vocal', { bass: 4.0, tilt: 0, vocal: 0, air: 0 }),
+    ).toBe('vocal');
+    expect(
+      resolveRecommendedBlindABLoopPreset('treble', { bass: 0, tilt: 0, vocal: 0, air: 0 }),
+    ).toBe('treble');
+
+    // 2. From 'full', auto-focus a single adjusted axis
+    expect(
+      resolveRecommendedBlindABLoopPreset('full', { bass: 3.0, tilt: 0, vocal: 0, air: 0 }),
+    ).toBe('bass');
+    expect(
+      resolveRecommendedBlindABLoopPreset('full', { bass: 0, tilt: 0, vocal: -1.5, air: 0 }),
+    ).toBe('vocal');
+    expect(
+      resolveRecommendedBlindABLoopPreset('full', { bass: 0, tilt: 0, vocal: 0, air: 2.0 }),
+    ).toBe('treble');
+
+    // 3. Dominant single axis (>= 1.0 dB and >= 2x runner-up) auto-focuses that axis
+    expect(
+      resolveRecommendedBlindABLoopPreset('full', { bass: 3.0, tilt: 0, vocal: 0.5, air: 0 }),
+    ).toBe('bass');
+
+    // 4. Broad tilt, balanced multi-band adjustments, or flat Layer A keep 'full'
+    expect(
+      resolveRecommendedBlindABLoopPreset('full', { bass: 2.5, tilt: -1.0, vocal: 0, air: 0 }),
+    ).toBe('full');
+    expect(
+      resolveRecommendedBlindABLoopPreset('full', { bass: 2.0, tilt: 0, vocal: 1.5, air: 0 }),
+    ).toBe('full');
+    expect(
+      resolveRecommendedBlindABLoopPreset('full', { bass: 0, tilt: 0, vocal: 0, air: 0 }),
+    ).toBe('full');
   });
 });

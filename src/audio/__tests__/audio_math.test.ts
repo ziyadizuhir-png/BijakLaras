@@ -3,7 +3,7 @@ import type { LayerAState, LayerBFilter, PEQFilter } from '../../types/index.ts'
 import {
   biquadCoeffs,
   cascadeMagnitudeDb,
-  computeMidbandLoudnessDb,
+  computeKWeightedLoudnessDb,
   createLayerBFilter,
   createLogGrid,
   DEFAULT_LAYER_A,
@@ -118,7 +118,7 @@ describe('A/B midband loudness matching & buildRoutingSnapshot', () => {
     createLayerBFilter('dip', 9600, 1, { id: 'b-dip', gain: 2.5, q: 3.0 }),
   ];
 
-  it('matches midband (200 Hz-4 kHz) loudness within +-0.5 dB when bass/vocal are changed', () => {
+  it('matches ITU-R BS.1770-4 K-weighted loudness within < 0.01 dB across bass, vocal, and air changes', () => {
     const flat = new Float64Array(freqs.length);
     const tunedResp = cascadeMagnitudeDb(layerAToFilters(layerA), freqs, 48000);
 
@@ -128,10 +128,19 @@ describe('A/B midband loudness matching & buildRoutingSnapshot', () => {
       matched[i] = tunedResp[i]! + matchDb;
     }
 
-    const refLoudness = computeMidbandLoudnessDb(freqs, flat, 200, 4000);
-    const altLoudness = computeMidbandLoudnessDb(freqs, matched, 200, 4000);
+    const refLoudness = computeKWeightedLoudnessDb(freqs, flat);
+    const altLoudness = computeKWeightedLoudnessDb(freqs, matched);
     expect(Math.abs(altLoudness - refLoudness)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(altLoudness - refLoudness)).toBeLessThan(0.01);
+
+    // Pure +5 dB Bass shelf must receive negative loudness-match trim so Bass boost isn't unfairly louder in Blind A/B
+    const bassOnlyResp = cascadeMagnitudeDb(
+      layerAToFilters({ ...DEFAULT_LAYER_A, bass: 5.0 }),
+      freqs,
+      48000,
+    );
+    const bassMatchDb = computeABMatchGainDb(freqs, flat, bassOnlyResp);
+    expect(bassMatchDb).toBeLessThan(-0.5);
   });
 
   it('separates Layer B bypass, JM-1 Base, Raw, and <=10-band Preview cleanly at real sampleRate (44.1 kHz)', () => {

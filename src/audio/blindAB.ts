@@ -12,8 +12,10 @@
  *  5. Supports an explicit `"Tiada Beza" / "No Difference"` (`'tie'`) option so users never guess randomly.
  */
 
+import type { LayerAState } from '../types/index.ts';
 import type { AuditionMode } from './math.ts';
 
+export type BlindABExcerptPreset = 'full' | 'bass' | 'vocal' | 'treble';
 export type BlindABRole = 'tuned' | 'baseline';
 export type BlindABSlot = 'A' | 'B';
 export type BlindABChoice = BlindABSlot | 'tie';
@@ -276,3 +278,51 @@ export function resolveBlindABSaveMetadata(
     qualityWeight: evaluation.qualityWeight,
   };
 }
+
+const EXCERPT_AXIS_MIN_DB = 0.5;
+const EXCERPT_DOMINANT_MIN_DB = 1.0;
+
+/**
+ * Selects the most relevant Smart Loop excerpt when Blind A/B opens:
+ *  1. If the listener already chose a specific Smart Loop on Laras (`bass`, `vocal`, or `treble`),
+ *     preserve that exact excerpt so Blind A/B immediately plays what they were just tuning.
+ *  2. If on `full` and broad `tilt` was adjusted (>= 0.5 dB), keep `full`.
+ *  3. If on `full` and a single band (`bass`, `vocal`, or `air`) was adjusted — or clearly
+ *     dominates (>= 1.0 dB and >= 2x the next largest band) — auto-focus that matching excerpt
+ *     (`bass` -> `'bass'`, `vocal` -> `'vocal'`, `air` -> `'treble'`).
+ *  4. Otherwise keep `'full'`.
+ */
+export function resolveRecommendedBlindABLoopPreset(
+  currentLoopPreset: BlindABExcerptPreset,
+  layerA: LayerAState,
+): BlindABExcerptPreset {
+  if (currentLoopPreset !== 'full') {
+    return currentLoopPreset;
+  }
+
+  const absTilt = Number.isFinite(layerA.tilt) ? Math.abs(layerA.tilt) : 0;
+  if (absTilt >= EXCERPT_AXIS_MIN_DB) {
+    return 'full';
+  }
+
+  const candidates: Array<{ preset: BlindABExcerptPreset; mag: number }> = [
+    { preset: 'bass', mag: Number.isFinite(layerA.bass) ? Math.abs(layerA.bass) : 0 },
+    { preset: 'vocal', mag: Number.isFinite(layerA.vocal) ? Math.abs(layerA.vocal) : 0 },
+    { preset: 'treble', mag: Number.isFinite(layerA.air) ? Math.abs(layerA.air) : 0 },
+  ];
+  candidates.sort((a, b) => b.mag - a.mag);
+
+  const top = candidates[0]!;
+  const second = candidates[1]!;
+
+  if (top.mag >= EXCERPT_AXIS_MIN_DB && second.mag < EXCERPT_AXIS_MIN_DB) {
+    return top.preset;
+  }
+
+  if (top.mag >= EXCERPT_DOMINANT_MIN_DB && top.mag >= 2.0 * second.mag) {
+    return top.preset;
+  }
+
+  return 'full';
+}
+

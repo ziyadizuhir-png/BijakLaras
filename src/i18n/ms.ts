@@ -63,6 +63,7 @@ export const ms = {
   blindAB: {
     title: 'Ujian Buta A vs B',
     subtitle: 'Dengar dan pilih bunyi yang lebih semula jadi tanpa mengetahui labelnya.',
+    excerptLabel: 'Potongan Ujian',
     tasteIsolationNote:
       'Ujian cita rasa ini membandingkan Asas vs Laras sahaja (Peak & Dip dimatikan sementara).',
     trialProgress: (current: number, total: number) => `Pusingan ${current}/${total}`,
@@ -119,6 +120,8 @@ export const ms = {
     saveSessionButton: 'Simpan Sesi',
     sessionSavedButton: 'Sesi Disimpan ✓',
     savedToast: (count: number) => `Sesi disahkan & disimpan lokal (${count} sesi).`,
+    multiTrackSealTip:
+      'Tip: Sahkan dengan 2–3 lagu berbeza dan pastikan seal ear tip konsisten.',
     doneButton: 'Kembali ke Laras',
   },
 
@@ -166,6 +169,7 @@ export const ms = {
     neighborFallbackHint: 'A (−⅙ Okt) · B (Puncak) · C (+⅙ Okt)',
     cutPeakButton: 'Potong Peak',
     fillDipButton: 'Isi Dip',
+    peakFirstHint: 'Utamakan potong peak dahulu; isi dip hanya jika jelas membantu pada muzik.',
     dipCaution:
       'Elakkan isi null akustik sempit — simpan hanya jika jelas membantu pada muzik.',
     overlapTitle: 'Pertindihan Penapis Dikesan',
@@ -221,6 +225,7 @@ export const ms = {
       'AudioWorklet tidak tersedia pada pelayar ini — kecerunan shelf menggunakan mod asas BiquadFilterNode.',
     trackNormLabel: 'Track Loudness Trim',
     trackNormDesc: 'Samakan paras digital antara lagu (~ -19 dBFS RMS) dengan had puncak -1.0 dBFS.',
+    osDspReminder: 'Tip: Matikan Dolby Atmos, DTS, atau EQ sistem telefon sebelum menala.',
     targetHeading: 'Sasaran Asas JM-1 & Rujukan DF',
     targetDesc:
       'Target JM-1 rasmi (-1 tilt, +2 dB bass) terbina luar talian untuk B&K 5128 dan IEC-711. Import fail .txt tersuai disimpan terus ke IndexedDB.',
@@ -284,7 +289,7 @@ export const ms = {
     namePlaceholder: 'Contoh: Moondrop Blessing 3',
     rigLabel: 'Rig Pengukuran',
     notesLabel: 'Nota Ringkas (Pilihan)',
-    notesPlaceholder: 'Contoh: Ear tip silikon M, nozzle standard',
+    notesPlaceholder: 'Contoh: SpinFit W1 saiz M, kedalaman sederhana',
     frFileLabel: 'Fail Data FR (.txt / .csv)',
     uploadFrButton: 'Pilih Fail FR (.txt / .csv)',
     pickFileAction: 'Pilih',

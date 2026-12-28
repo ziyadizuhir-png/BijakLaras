@@ -27,7 +27,38 @@ export const MAX_PEQ_BANDS = 10 as const;
 export const TONAL_SKIP_THRESHOLD_DB = 0.15;
 export const HEADROOM_WARNING_THRESHOLD_DB = -6.0;
 export const DEFAULT_PREAMP_MARGIN_DB = 0.5;
-export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1';
+export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1.1';
+
+const LOG2_10K_OVER_6K = Math.log2(10000 / 6000);
+const LOG2_20K_OVER_10K = Math.log2(20000 / 10000);
+
+/**
+ * Builds perceptual frequency-domain weights for constrained PEQ consolidation:
+ *  - 20 Hz – 6 kHz  : 1.00 (core tonal balance, bass, midrange, and pinna sensitivity)
+ *  - 6 kHz – 10 kHz : smooth log-frequency taper 1.00 -> 0.50
+ *  - 10 kHz – 20 kHz: smooth log-frequency taper 0.50 -> 0.20
+ * Ensures constrained hardware (e.g. TWS 5-Band PK or heavy Layer B setups) prioritizes
+ * perceptually dominant bands instead of sacrificing midrange accuracy for 16–20 kHz.
+ */
+export function buildPerceptualConsolidationWeights(freqs: Float64Array): Float64Array {
+  const n = freqs.length;
+  const weights = new Float64Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const f = freqs[i] ?? 20;
+    if (f <= 6000) {
+      weights[i] = 1.0;
+    } else if (f <= 10000) {
+      const t = Math.log2(f / 6000) / LOG2_10K_OVER_6K;
+      weights[i] = 1.0 - 0.5 * t;
+    } else {
+      const t = Math.min(1, Math.log2(f / 10000) / LOG2_20K_OVER_10K);
+      weights[i] = 0.5 - 0.3 * t;
+    }
+  }
+
+  return weights;
+}
 
 export type RmseQualityTier = 'accurate' | 'good' | 'fair' | 'limited';
 
@@ -301,6 +332,7 @@ function fitTonalIntoBudget(
     idPrefix: 'tonal',
     allowShelves: constraints.allowShelves,
     pruneThresholdDb: TONAL_SKIP_THRESHOLD_DB,
+    weights: buildPerceptualConsolidationWeights(freqs),
     boundsForFc: boundsFn,
   });
 }

@@ -797,14 +797,14 @@ export function PeakDipSheet() {
         </div>
       </section>
 
-      {/* Dual Asymmetric Action Buttons: Potong Peak & Isi Dip */}
+      {/* Peak-First, Dip-Optional Action Row */}
       <div className="space-y-2">
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-[1.4fr_1fr] gap-2.5">
           <button
             type="button"
             disabled={atHardCap || Boolean(steErrorMessage)}
             onClick={() => handleCreateFilter('peak')}
-            className="h-11 rounded-xl bg-[var(--color-caution)]/15 border border-[var(--color-caution)]/35 text-[13px] font-semibold text-[var(--color-caution)] disabled:opacity-40 active:scale-[0.98] transition"
+            className="h-11 rounded-xl bg-[var(--color-caution)] text-black text-[13px] font-semibold disabled:opacity-40 active:scale-[0.98] transition"
           >
             {ms.peakDipSheet.cutPeakButton}
           </button>
@@ -812,11 +812,15 @@ export function PeakDipSheet() {
             type="button"
             disabled={atHardCap || Boolean(steErrorMessage)}
             onClick={() => handleCreateFilter('dip')}
-            className="h-11 rounded-xl bg-[var(--color-accent)]/15 border border-[var(--color-accent)]/35 text-[13px] font-semibold text-[var(--color-accent)] disabled:opacity-40 active:scale-[0.98] transition"
+            className="h-11 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[13px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] disabled:opacity-40 active:scale-[0.98] transition"
           >
             {ms.peakDipSheet.fillDipButton}
           </button>
         </div>
+
+        <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
+          {ms.peakDipSheet.peakFirstHint}
+        </p>
 
         {pendingOverlap && pendingOverlap.overlap.dominantFilter && (
           <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-caution)]/40 p-3.5 space-y-2.5">

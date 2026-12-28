@@ -5,8 +5,10 @@ import {
   evaluateBlindAB,
   getBlindABSlotRouting,
   recordBlindABChoice,
+  resolveRecommendedBlindABLoopPreset,
   type BlindABChoice,
   type BlindABEvaluation,
+  type BlindABExcerptPreset,
   type BlindABSlot,
   type BlindABTrial,
 } from '../audio/index.ts';
@@ -17,12 +19,17 @@ export interface BlindABGateProps {
   onComplete: (evaluation: BlindABEvaluation) => void;
 }
 
+const EXCERPT_ORDER: readonly BlindABExcerptPreset[] = ['full', 'bass', 'vocal', 'treble'];
+
 /**
  * Randomized 5-Trial Blind A/B Verification Gate:
  *  1. Requires a loaded local track AND active audition of BOTH Slot A and Slot B before Confirm.
  *  2. Strictly isolates Layer B (`layerBBypassed = true`) during comparison so only
  *     Base (`Layer 0` / `raw`) vs `Layer 0 + Layer A` tonal taste is evaluated.
- *  3. Provides an honest "Tiada Beza" / "No Difference" option so users never guess randomly.
+ *  3. Automatically plays the active or dominant Smart Loop excerpt (e.g. Bass excerpt when
+ *     verifying a Bass adjustment) and lets the listener switch excerpts mid-test while keeping
+ *     the exact same loop window between Slot A and Slot B.
+ *  4. Provides an honest "Tiada Beza" / "No Difference" option so users never guess randomly.
  */
 export function BlindABGate({ onComplete }: BlindABGateProps) {
   const {
@@ -31,6 +38,7 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
     setAuditionMode,
     setLayerBBypassed,
     setPreview10Band,
+    selectLoopPreset,
     ensureMusicPlaying,
   } = useAppStore();
   const { t } = useI18n();
@@ -59,6 +67,27 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
   const totalTrials = trials.length;
   const hasTrack = state.track !== null;
 
+  // Auto-select relevant Smart Loop excerpt once when Blind A/B opens (preserves active Smart Loop
+  // or auto-focuses dominant Layer A band once FFT analysis is ready).
+  const autoExcerptAppliedRef = useRef(false);
+  const userChangedExcerptRef = useRef(false);
+  const initialLayerARef = useRef(state.layerA);
+  const initialLoopPresetRef = useRef(state.activeLoopPreset);
+
+  useEffect(() => {
+    if (!hasTrack || state.loopAnalyzing || autoExcerptAppliedRef.current || userChangedExcerptRef.current) {
+      return;
+    }
+    autoExcerptAppliedRef.current = true;
+    const recommended = resolveRecommendedBlindABLoopPreset(
+      initialLoopPresetRef.current,
+      initialLayerARef.current,
+    );
+    if (recommended !== state.activeLoopPreset) {
+      selectLoopPreset(recommended);
+    }
+  }, [hasTrack, state.loopAnalyzing, state.activeLoopPreset, selectLoopPreset]);
+
   const playingRef = useRef(false);
   playingRef.current = hasTrack && state.isPlaying;
 
@@ -73,6 +102,12 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
     setSelectedChoice(playingRef.current ? 'A' : null);
     setAuditioned({ A: playingRef.current, B: false });
   }, [trialIndex, setPreview10Band, setLayerBBypassed, setAuditionMode]);
+
+  const handleSelectExcerpt = (preset: BlindABExcerptPreset) => {
+    if (!hasTrack) return;
+    userChangedExcerptRef.current = true;
+    selectLoopPreset(preset);
+  };
 
   const handleSelectSlot = async (slot: BlindABSlot) => {
     if (!currentTrial || !hasTrack) return;
@@ -151,6 +186,36 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
       <div className="text-center text-[11px] font-medium uppercase tracking-wider text-[var(--color-text-muted)]">
         {t.blindAB.trialProgress(trialIndex + 1, totalTrials)}
       </div>
+
+      {/* Compact 1-Row Excerpt Switcher (same loop window shared identically across A and B) */}
+      {hasTrack && (
+        <div className="space-y-1.5">
+          <span className="block text-[10px] font-medium uppercase tracking-wider text-[var(--color-text-muted)] text-center">
+            {t.blindAB.excerptLabel}
+          </span>
+          <div className="flex items-center gap-1.5">
+            {EXCERPT_ORDER.map((preset) => {
+              const isActive = state.activeLoopPreset === preset;
+              const ready = !state.loopAnalyzing || preset === 'full';
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={!ready}
+                  onClick={() => handleSelectExcerpt(preset)}
+                  className={`flex-1 rounded-full py-1 text-[11px] font-medium transition disabled:opacity-45 ${
+                    isActive
+                      ? 'bg-[var(--color-accent)]/15 text-[var(--color-accent)] border border-[var(--color-accent)]/35'
+                      : 'bg-[var(--color-surface-2)] text-[var(--color-text-muted)] border border-[var(--color-border-hairline)] hover:text-[var(--color-text-primary)]'
+                  }`}
+                >
+                  {t.laras.loopPresets[preset]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {!hasTrack && (
         <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[12px] text-[var(--color-caution)]">

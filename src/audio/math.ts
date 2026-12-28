@@ -17,8 +17,8 @@ import type {
 import {
   cascadeMagnitudeDb,
   computeAutoPreamp,
+  computeKWeightedLoudnessDb,
   computeLayerAResponse,
-  computeMidbandLoudnessDb,
   consolidatePEQ,
   DEFAULT_PREAMP_MARGIN_DB,
   DEFAULT_SAMPLE_RATE,
@@ -244,16 +244,16 @@ export function computeTrackLoudnessTrimDb(
 
 /**
  * Computes the A/B loudness match gain (dB) to apply to `altResponseDb` so its
- * perceived midband (200 Hz–4,000 Hz) RMS energy matches `refResponseDb`.
+ * ITU-R BS.1770-4 K-weighted perceptual loudness matches `refResponseDb`.
  */
 export function computeABMatchGainDb(
   freqs: Float64Array,
   refResponseDb: ArrayLike<number>,
   altResponseDb: ArrayLike<number>,
 ): number {
-  const refMid = computeMidbandLoudnessDb(freqs, refResponseDb, 200, 4000);
-  const altMid = computeMidbandLoudnessDb(freqs, altResponseDb, 200, 4000);
-  const delta = refMid - altMid;
+  const refLoud = computeKWeightedLoudnessDb(freqs, refResponseDb);
+  const altLoud = computeKWeightedLoudnessDb(freqs, altResponseDb);
+  const delta = refLoud - altLoud;
   return Object.is(delta, -0) ? 0 : delta;
 }
 
@@ -321,7 +321,7 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
     for (let i = 0; i < n; i++) {
       postPreampResp[i] = (resp[i] ?? 0) + preampDb;
     }
-    const midbandDb = computeMidbandLoudnessDb(freqs, postPreampResp, 200, 4000);
+    const midbandDb = computeKWeightedLoudnessDb(freqs, postPreampResp);
     return { filters, preampDb, postPreampResp, midbandDb };
   };
 

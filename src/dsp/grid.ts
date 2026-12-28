@@ -266,3 +266,81 @@ export function computeMidbandLoudnessDb(
   const result = 10 * Math.log10(Math.max(meanPower, 1e-30));
   return Object.is(result, -0) ? 0 : result;
 }
+
+// Exact ITU-R BS.1770-4 K-weighting continuous-time prototype constants (matching libebur128)
+const BS1770_SHELF_F0_HZ = 1681.974450955533;
+const BS1770_SHELF_GAIN_DB = 3.999843853973347;
+const BS1770_SHELF_Q = 0.7071752369554196;
+const BS1770_SHELF_VH = Math.pow(10, BS1770_SHELF_GAIN_DB / 20);
+const BS1770_SHELF_VB = Math.pow(BS1770_SHELF_VH, 0.4996667741545416);
+
+const BS1770_RLB_F0_HZ = 38.13547087602444;
+const BS1770_RLB_Q = 0.5003270373238773;
+
+/**
+ * Evaluates the exact continuous-time squared magnitude (power weight) |H_K(j*2*pi*f)|^2
+ * of the two-stage ITU-R BS.1770-4 K-weighting filter at `freqHz`:
+ *  - Stage 1: Acoustic head-diffraction high-shelf (+4.0 dB @ 1681.97 Hz, Q = 0.7072)
+ *  - Stage 2: Revised Low-frequency B-weighting (RLB) high-pass (38.14 Hz, Q = 0.5003)
+ */
+export function computeKWeightingPower(freqHz: number): number {
+  if (!Number.isFinite(freqHz) || freqHz <= 0) {
+    return 0;
+  }
+
+  // Stage 1: 2nd-order pre-filter high-shelf
+  const r = freqHz / BS1770_SHELF_F0_HZ;
+  const r2 = r * r;
+  const shelfNumRe = 1 - BS1770_SHELF_VH * r2;
+  const shelfNumIm = (BS1770_SHELF_VB / BS1770_SHELF_Q) * r;
+  const shelfDenRe = 1 - r2;
+  const shelfDenIm = r / BS1770_SHELF_Q;
+  const stage1Power =
+    (shelfNumRe * shelfNumRe + shelfNumIm * shelfNumIm) /
+    Math.max(shelfDenRe * shelfDenRe + shelfDenIm * shelfDenIm, 1e-30);
+
+  // Stage 2: 2nd-order RLB high-pass
+  const u = freqHz / BS1770_RLB_F0_HZ;
+  const u2 = u * u;
+  const rlbDenRe = 1 - u2;
+  const rlbDenIm = u / BS1770_RLB_Q;
+  const stage2Power =
+    (u2 * u2) / Math.max(rlbDenRe * rlbDenRe + rlbDenIm * rlbDenIm, 1e-30);
+
+  return stage1Power * stage2Power;
+}
+
+/**
+ * Computes the ITU-R BS.1770-4 K-weighted perceptual loudness shift (dB) of an EQ
+ * magnitude response evaluated on a log-spaced frequency grid (pink-spectrum weighting).
+ *
+ * Captures bass (40–200 Hz), midrange, and presence/air loudness contributions accurately
+ * so Blind A/B and mode comparisons remain loudness-matched even under strong Bass or Air EQ.
+ */
+export function computeKWeightedLoudnessDb(
+  freqs: Float64Array,
+  responseDb: ArrayLike<number>,
+): number {
+  const n = Math.min(freqs.length, responseDb.length);
+  let weightedPowerSum = 0;
+  let weightSum = 0;
+
+  for (let i = 0; i < n; i++) {
+    const f = freqs[i] ?? 0;
+    if (f <= 0) continue;
+    const w = computeKWeightingPower(f);
+    if (w <= 0) continue;
+    const db = responseDb[i] ?? 0;
+    weightedPowerSum += w * Math.pow(10, db / 10);
+    weightSum += w;
+  }
+
+  if (weightSum <= 1e-30) {
+    return 0;
+  }
+
+  const meanPower = weightedPowerSum / weightSum;
+  const result = 10 * Math.log10(Math.max(meanPower, 1e-30));
+  return Object.is(result, -0) ? 0 : result;
+}
+

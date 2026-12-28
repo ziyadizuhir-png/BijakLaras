@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  biquadMagnitudeDb,
   computeAutoPreamp,
+  computeKWeightedLoudnessDb,
+  computeKWeightingPower,
   computeMidbandLoudnessDb,
   createLogGrid,
   interpolateLogLinear,
@@ -94,6 +97,28 @@ describe('grid utilities (48 PPO)', () => {
     const grid = createLogGrid();
     const boosted = new Float64Array(grid.length).fill(3.0);
     expect(computeMidbandLoudnessDb(grid, boosted, 200, 4000)).toBeCloseTo(3.0, 8);
+  });
+
+  it('implements exact ITU-R BS.1770-4 K-weighting curve and captures Bass/Air loudness shifts', () => {
+    const kDb = (hz: number) => 10 * Math.log10(computeKWeightingPower(hz));
+
+    // Standard ITU-R BS.1770-4 K-weighting reference points
+    expect(kDb(20)).toBeCloseTo(-13.3, 0.3);
+    expect(kDb(38.135)).toBeCloseTo(-6.0, 0.2);
+    expect(kDb(100)).toBeCloseTo(-1.17, 0.2);
+    expect(kDb(1000)).toBeCloseTo(0.67, 0.15);
+    expect(kDb(10000)).toBeCloseTo(3.96, 0.15);
+
+    const grid = createLogGrid();
+    // Constant flat gain c dB must evaluate to exact c dB
+    expect(computeKWeightedLoudnessDb(grid, new Float64Array(grid.length).fill(2.5))).toBeCloseTo(2.5, 8);
+    expect(computeKWeightedLoudnessDb(grid, new Float64Array(grid.length).fill(-4.0))).toBeCloseTo(-4.0, 8);
+
+    // +5 dB Bass low-shelf at 105 Hz produces meaningful positive K-weighted loudness shift (> +0.5 dB)
+    const bassShelf = biquadMagnitudeDb({ type: 'LSC', fc: 105, gain: 5.0, q: 0.707 }, grid);
+    const bassShiftK = computeKWeightedLoudnessDb(grid, bassShelf);
+    expect(bassShiftK).toBeGreaterThan(0.5);
+    expect(bassShiftK).toBeLessThan(2.5);
   });
 });
 

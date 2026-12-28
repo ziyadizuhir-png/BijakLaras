@@ -216,6 +216,10 @@ export function SettingsSheet() {
             </button>
           </div>
         </div>
+
+        <p className="text-[11px] leading-snug text-[var(--color-text-muted)] px-1">
+          {ms.settingsSheet.osDspReminder}
+        </p>
       </section>
 
       {/* 2. Active JM-1 Target Inspection & Persisted Custom Override */}

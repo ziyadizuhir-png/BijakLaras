@@ -247,6 +247,10 @@ export function ConfirmPreviewSheet() {
             }}
           />
 
+          <p className="text-[11px] leading-snug text-[var(--color-text-muted)] text-center px-1">
+            {t.confirmSheet.multiTrackSealTip}
+          </p>
+
           <button
             type="button"
             onClick={close}

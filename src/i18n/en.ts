@@ -65,6 +65,7 @@ export const en: AppDictionary = {
   blindAB: {
     title: 'Blind A vs B Test',
     subtitle: 'Listen and pick whichever sounds more natural without seeing the labels.',
+    excerptLabel: 'Test Excerpt',
     tasteIsolationNote:
       'This taste check compares Base vs Layer A only (Peak & Dip is temporarily bypassed).',
     trialProgress: (current: number, total: number) => `Trial ${current}/${total}`,
@@ -121,6 +122,8 @@ export const en: AppDictionary = {
     saveSessionButton: 'Save Session',
     sessionSavedButton: 'Session Saved ✓',
     savedToast: (count: number) => `Session confirmed & saved locally (${count} sessions).`,
+    multiTrackSealTip:
+      'Tip: Verify with 2–3 different tracks and keep your ear tip seal consistent.',
     doneButton: 'Back to Tune',
   },
 
@@ -168,6 +171,7 @@ export const en: AppDictionary = {
     neighborFallbackHint: 'A (−⅙ Oct) · B (Peak) · C (+⅙ Oct)',
     cutPeakButton: 'Cut Peak',
     fillDipButton: 'Fill Dip',
+    peakFirstHint: 'Prioritize cutting peaks first; fill dips only if it clearly helps on music.',
     dipCaution:
       'Avoid filling narrow acoustic nulls — keep only if it clearly helps on music.',
     overlapTitle: 'Filter Overlap Detected',
@@ -223,6 +227,7 @@ export const en: AppDictionary = {
       'AudioWorklet is unavailable in this browser — shelf slopes fall back to native BiquadFilterNode.',
     trackNormLabel: 'Track Loudness Trim',
     trackNormDesc: 'Normalize track digital loudness (~ -19 dBFS RMS) with a -1.0 dBFS peak ceiling.',
+    osDspReminder: 'Tip: Turn off Dolby Atmos, DTS, or phone system EQ before tuning.',
     targetHeading: 'JM-1 Base Target & DF Reference',
     targetDesc:
       'Built-in offline JM-1 targets (-1 tilt, +2 dB bass) for B&K 5128 and IEC-711. Custom .txt imports are saved locally to IndexedDB.',
@@ -286,7 +291,7 @@ export const en: AppDictionary = {
     namePlaceholder: 'Example: Moondrop Blessing 3',
     rigLabel: 'Measurement Rig',
     notesLabel: 'Short Notes (Optional)',
-    notesPlaceholder: 'Example: Silicone M ear tips, stock nozzle',
+    notesPlaceholder: 'Example: SpinFit W1 size M, medium insertion depth',
     frFileLabel: 'FR Data File (.txt / .csv)',
     uploadFrButton: 'Choose FR File (.txt / .csv)',
     pickFileAction: 'Choose',

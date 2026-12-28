@@ -372,6 +372,10 @@ export function MySoundScreen() {
               >
                 {t.mySoundScreen.exportTargetButton}
               </button>
+
+              <p className="text-[11px] leading-snug text-[var(--color-text-muted)] text-center pt-1">
+                {t.confirmSheet.multiTrackSealTip}
+              </p>
             </section>
           </>
         )}

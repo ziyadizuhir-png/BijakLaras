@@ -5,6 +5,7 @@ import {
   computeDampenedTarget,
   computeMySound,
   computeRobustWeightedMean,
+  computeUnbiasedWeightedStdDev,
   computeWeightedMedian,
   createLayerBFilter,
   createLogGrid,
@@ -405,5 +406,35 @@ describe('My Sound aggregation & Confidence Band engine', () => {
     expect(res.meanDelta[idx40]!).toBeGreaterThan(1.7);
     expect(res.meanDelta[idx40]!).toBeLessThan(2.6);
     expect(res.stdDev[idx40]!).toBeGreaterThan(2.0);
+  });
+
+  it('uses Bessel reliability-weight unbiased standard deviation so small-N spread is never underestimated', () => {
+    // 1. Direct helper: N=1 => 0; N=2 equal weights (+2, -2) => sqrt(2/1) * 2 = sqrt(8) ≈ 2.8284 dB (not biased 2.0 dB)
+    expect(computeUnbiasedWeightedStdDev([2.0], [1.0])).toBe(0);
+    expect(computeUnbiasedWeightedStdDev([2.0, -2.0], [1.0, 1.0])).toBeCloseTo(Math.SQRT2 * 2.0, 6);
+
+    // 2. Full computeMySound with 2 equal-weight IEMs separated by 4.0 dB in sub-bass
+    const base = makeBaseTarget('BK-5128');
+    const sA = makeSession({
+      iemId: 'iem-a',
+      sessionId: 'sa',
+      rigType: 'BK-5128',
+      baseTarget: base,
+      layerA: { ...DEFAULT_LAYER_A, bass: 2.0 },
+      confirmedAt: 1,
+    });
+    const sB = makeSession({
+      iemId: 'iem-b',
+      sessionId: 'sb',
+      rigType: 'BK-5128',
+      baseTarget: base,
+      layerA: { ...DEFAULT_LAYER_A, bass: -2.0 },
+      confirmedAt: 2,
+    });
+
+    const res = computeMySound([sA, sB], 'BK-5128', base);
+    // At 20 Hz, deltas are ≈ +2.0 and -2.0 dB -> unbiased stdDev should be ~2.8 dB (> 2.5 dB, not biased 2.0 dB)
+    expect(res.stdDev[0]!).toBeGreaterThan(2.5);
+    expect(res.stdDev[0]!).toBeCloseTo(Math.SQRT2 * 2.0, 0);
   });
 });

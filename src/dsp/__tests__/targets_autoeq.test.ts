@@ -392,5 +392,45 @@ describe('Layer 0 AutoEQ solver with 5 kHz HpTF restraint against real JM-1 base
         expect(Math.abs(combinedResp[i]!)).toBeLessThanOrEqual(2.55);
       }
     }
+    for (const f of filters) {
+      expect(f.fc).toBeLessThanOrEqual(10000);
+    }
+  });
+
+  it('applies zero AutoEQ weight at and above 10 kHz so upper-air coupler resonances are never auto-chased', () => {
+    const freqs = createLogGrid();
+    const target: FRCurve = {
+      freqs,
+      spl: new Float64Array(freqs.length),
+      ppo: 48,
+      rigType: 'BK-5128',
+      normalizedAtHz: 1000,
+      extrapolatedLow: false,
+      extrapolatedHigh: false,
+    };
+
+    // Pure high-frequency coupler spike strictly above 10 kHz (14 kHz, Q=8, +10 dB)
+    const highSpike = cascadeMagnitudeDb(
+      [{ id: 'hf-spike', enabled: true, type: 'PK', fc: 14000, gain: 10.0, q: 8.0 }],
+      freqs,
+    );
+    const rawFR: FRCurve = {
+      freqs,
+      spl: normalizeAtFrequency(freqs, highSpike, 1000),
+      ppo: 48,
+      rigType: 'BK-5128',
+      normalizedAtHz: 1000,
+      extrapolatedLow: false,
+      extrapolatedHigh: false,
+    };
+
+    const filters = fitAutoEQ(rawFR, target);
+    const combinedResp = cascadeMagnitudeDb(filters, freqs);
+    // Because >= 10 kHz carries 0 weight, solver must not place filters above 10 kHz or carve the 14 kHz spike
+    for (const f of filters) {
+      expect(f.fc).toBeLessThanOrEqual(10000);
+    }
+    const at14k = interpolateLogLinear(freqs, combinedResp, new Float64Array([14000])).spl[0]!;
+    expect(Math.abs(at14k)).toBeLessThan(0.5);
   });
 });

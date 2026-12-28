@@ -13,6 +13,8 @@ import { roundTo1Decimal, smoothLogGaussian } from './grid.ts';
 export const DEFAULT_LAYER0_MAX_FILTERS = 8;
 export const AUTOEQ_FULL_FIT_MAX_HZ = 5000;
 export const AUTOEQ_TRANSITION_END_HZ = 5500;
+export const AUTOEQ_HPTF_MID_END_HZ = 8000;
+export const AUTOEQ_HPTF_ZERO_WEIGHT_HZ = 10000;
 export const AUTOEQ_HPTF_SMOOTH_OCTAVES = 0.85;
 export const AUTOEQ_HPTF_MAX_GAIN_DB = 2.5;
 export const AUTOEQ_PRUNE_GAIN_DB = 0.15;
@@ -919,17 +921,22 @@ export function fitAutoEQ(
   const covMaxHz = Math.min(gridMaxHz, rawMaxHz, tgtMaxHz);
   const covEps = 1e-6;
 
-  // Build raw error and clamp extrapolated flanks to boundary measured error before Gaussian smoothing
-  // so unmeasured regions never bleed fabricated error inward into 5.5 kHz–maxMeasuredHz.
+  // Build raw error and clamp flanks outside [covMinHz, min(covMaxHz, 10 kHz)] before Gaussian smoothing
+  // so unmeasured regions and >= 10 kHz coupler spikes never bleed fabricated error downward into 5.5–10 kHz.
   const rawError = new Float64Array(n);
+  const smoothMaxHz = Math.min(covMaxHz, AUTOEQ_HPTF_ZERO_WEIGHT_HZ);
   let firstCoveredIdx = -1;
   let lastCoveredIdx = -1;
+  let lastSmoothIdx = -1;
   for (let i = 0; i < n; i++) {
     rawError[i] = (targetFR.spl[i] ?? 0) - (rawFR.spl[i] ?? 0);
     const f = freqs[i] ?? 20;
     if (f >= covMinHz - covEps && f <= covMaxHz + covEps) {
       if (firstCoveredIdx < 0) firstCoveredIdx = i;
       lastCoveredIdx = i;
+    }
+    if (f >= covMinHz - covEps && f <= smoothMaxHz + covEps) {
+      lastSmoothIdx = i;
     }
   }
 
@@ -939,11 +946,12 @@ export function fitAutoEQ(
 
   const smoothingInput = new Float64Array(rawError);
   const lowBoundaryErr = rawError[firstCoveredIdx] ?? 0;
-  const highBoundaryErr = rawError[lastCoveredIdx] ?? 0;
+  const highSmoothIdx = lastSmoothIdx >= firstCoveredIdx ? lastSmoothIdx : lastCoveredIdx;
+  const highBoundaryErr = rawError[highSmoothIdx] ?? 0;
   for (let i = 0; i < firstCoveredIdx; i++) {
     smoothingInput[i] = lowBoundaryErr;
   }
-  for (let i = lastCoveredIdx + 1; i < n; i++) {
+  for (let i = highSmoothIdx + 1; i < n; i++) {
     smoothingInput[i] = highBoundaryErr;
   }
 
@@ -970,19 +978,33 @@ export function fitAutoEQ(
       const smE = clamp(smoothError[i] ?? 0, -AUTOEQ_HPTF_MAX_GAIN_DB, AUTOEQ_HPTF_MAX_GAIN_DB);
       desiredError[i] = (1 - t) * rawE + t * smE;
       weights[i] = 1.0 - 0.7 * t;
-    } else {
-      // Above 5,500 Hz: follow smoothed broad error only, capped to ±2.5 dB
+    } else if (f <= AUTOEQ_HPTF_MID_END_HZ) {
+      // 5.5 kHz–8 kHz: conservative smoothed broad correction only, capped to ±2.5 dB
+      const t = (f - AUTOEQ_TRANSITION_END_HZ) / (AUTOEQ_HPTF_MID_END_HZ - AUTOEQ_TRANSITION_END_HZ);
       desiredError[i] = clamp(
         smoothError[i] ?? 0,
         -AUTOEQ_HPTF_MAX_GAIN_DB,
         AUTOEQ_HPTF_MAX_GAIN_DB,
       );
-      weights[i] = 0.3;
+      weights[i] = 0.3 - 0.15 * t;
+    } else if (f < AUTOEQ_HPTF_ZERO_WEIGHT_HZ) {
+      // 8 kHz–10 kHz: smooth taper to zero as coupler uncertainty dominates
+      const t = (f - AUTOEQ_HPTF_MID_END_HZ) / (AUTOEQ_HPTF_ZERO_WEIGHT_HZ - AUTOEQ_HPTF_MID_END_HZ);
+      desiredError[i] = clamp(
+        smoothError[i] ?? 0,
+        -AUTOEQ_HPTF_MAX_GAIN_DB,
+        AUTOEQ_HPTF_MAX_GAIN_DB,
+      );
+      weights[i] = 0.15 * (1 - t);
+    } else {
+      // >= 10 kHz: zero AutoEQ weight (leave upper air strictly to manual Air & ear-guided Peak/Dip)
+      desiredError[i] = 0;
+      weights[i] = 0;
     }
   }
 
-  const effectiveMinFc = clamp(covMinHz, 20, 12000);
-  const effectiveMaxFc = clamp(covMaxHz, effectiveMinFc, 12000);
+  const effectiveMinFc = clamp(covMinHz, 20, AUTOEQ_HPTF_ZERO_WEIGHT_HZ);
+  const effectiveMaxFc = clamp(covMaxHz, effectiveMinFc, AUTOEQ_HPTF_ZERO_WEIGHT_HZ);
 
   const boundsForFc = (fc: number, type: FilterType): BandBounds => {
     let minFc = type === 'HSC' ? Math.max(5500, effectiveMinFc) : effectiveMinFc;

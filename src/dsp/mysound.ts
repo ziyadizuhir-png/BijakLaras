@@ -167,6 +167,57 @@ export function computeRobustWeightedMean(
 }
 
 /**
+ * Computes the unbiased weighted sample standard deviation using reliability-weights
+ * Bessel correction:
+ *   s_unbiased = sqrt( (N_eff / (N_eff - 1)) * (sum(w_i * (x_i - mean)^2) / sum(w_i)) )
+ * where N_eff = (sum(w_i))^2 / sum(w_i^2).
+ * Returns 0 when N_eff <= 1 (e.g. a single valid IEM where spread is undefined).
+ */
+export function computeUnbiasedWeightedStdDev(
+  values: ArrayLike<number>,
+  weights: ArrayLike<number>,
+): number {
+  const n = Math.min(values.length, weights.length);
+  let wSum = 0;
+  let wSqSum = 0;
+  let wxSum = 0;
+
+  for (let i = 0; i < n; i++) {
+    const v = values[i] ?? 0;
+    const w = weights[i] ?? 0;
+    if (Number.isFinite(v) && Number.isFinite(w) && w > 0) {
+      wSum += w;
+      wSqSum += w * w;
+      wxSum += w * v;
+    }
+  }
+
+  if (wSum <= 1e-12 || wSqSum <= 1e-12) {
+    return 0;
+  }
+
+  const nEff = (wSum * wSum) / wSqSum;
+  if (nEff <= 1 + 1e-9) {
+    return 0;
+  }
+
+  const mean = wxSum / wSum;
+  let weightedSqDev = 0;
+  for (let i = 0; i < n; i++) {
+    const v = values[i] ?? 0;
+    const w = weights[i] ?? 0;
+    if (Number.isFinite(v) && Number.isFinite(w) && w > 0) {
+      const diff = v - mean;
+      weightedSqDev += w * diff * diff;
+    }
+  }
+
+  const biasedVar = weightedSqDev / wSum;
+  const unbiasedVar = (nEff / (nEff - 1)) * biasedVar;
+  return Math.sqrt(Math.max(0, unbiasedVar));
+}
+
+/**
  * Computes the truthful realized frequency response of a tuned IEM:
  *   EffectiveFR(f) = normalize1kHz(RawFR(f) + H_Layer0(f) + H_LayerA(f))
  * Strictly excludes Layer B Peak & Dip filters and `listeningTrimDb`.
@@ -382,8 +433,8 @@ export function computeMySound(
     const robustCenter = computeRobustWeightedMean(binValues, weights, ROBUST_HUBER_DELTA_DB);
     meanDelta[i] = robustCenter;
 
-    // Keep honest spread (weighted RMS deviation around the sample mean) so outliers still
-    // reflect genuine uncertainty in the Confidence Band instead of being hidden.
+    // Keep honest spread (unbiased Bessel-corrected weighted sample std dev) so small-N
+    // profiles (N = 2..4) do not underestimate genuine uncertainty in the Confidence Band.
     const sampleMean = weightedSum / weightSum;
     let weightedVarSum = 0;
     for (let s = 0; s < validIemCount; s++) {
@@ -391,7 +442,12 @@ export function computeMySound(
       const diff = (binValues[s] ?? 0) - sampleMean;
       weightedVarSum += w * diff * diff;
     }
-    const sigma = Math.sqrt(Math.max(0, weightedVarSum / weightSum));
+    const biasedVar = weightedVarSum / weightSum;
+    const unbiasedVar =
+      effectiveSampleSize > 1 + 1e-9
+        ? (effectiveSampleSize / (effectiveSampleSize - 1)) * biasedVar
+        : 0;
+    const sigma = Math.sqrt(Math.max(0, unbiasedVar));
     stdDev[i] = sigma;
 
     if (

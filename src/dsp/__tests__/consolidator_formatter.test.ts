@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LayerAState, LayerBFilter, PEQFilter } from '../../types/index.ts';
 import {
+  buildPerceptualConsolidationWeights,
   cascadeMagnitudeDb,
   classifyRmseQuality,
   clearConsolidationCache,
@@ -223,6 +224,24 @@ describe('Hybrid <= 10-Band PEQ Consolidator', () => {
     expect(classifyRmseQuality(0.8)).toBe('good');
     expect(classifyRmseQuality(1.5)).toBe('fair');
     expect(classifyRmseQuality(2.4)).toBe('limited');
+  });
+
+  it('applies perceptual frequency weights (1.0 <= 6 kHz, 0.5 at 10 kHz, 0.2 at 20 kHz) to prioritize core bands on constrained hardware', () => {
+    const exactFreqs = new Float64Array([20, 1000, 6000, 10000, 20000]);
+    const exactW = buildPerceptualConsolidationWeights(exactFreqs);
+    expect(exactW[0]).toBeCloseTo(1.0, 10);
+    expect(exactW[1]).toBeCloseTo(1.0, 10);
+    expect(exactW[2]).toBeCloseTo(1.0, 10);
+    expect(exactW[3]).toBeCloseTo(0.5, 10);
+    expect(exactW[4]).toBeCloseTo(0.2, 10);
+
+    const grid = createLogGrid();
+    const w = buildPerceptualConsolidationWeights(grid);
+    expect(w.length).toBe(grid.length);
+    for (let i = 1; i < w.length; i++) {
+      expect(w[i]!).toBeLessThanOrEqual(w[i - 1]! + 1e-12);
+      expect(w[i]!).toBeGreaterThanOrEqual(0.2 - 1e-12);
+    }
   });
 });
 
