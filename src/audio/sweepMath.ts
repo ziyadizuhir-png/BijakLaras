@@ -9,8 +9,17 @@
  * Zero DOM or Web Audio runtime dependencies — directly unit-testable in Vitest.
  */
 
-export type SweepToneMode = 'warble' | 'thirdOctNoise' | 'sine';
+export type SweepToneMode = 'sine' | 'warble' | 'thirdOctNoise';
+export type SweepChannelMode = 'stereo' | 'left' | 'right';
 export type NeighborMode = 'lowerHalfOct' | 'upperHalfOct' | 'ref1k';
+export type NeighborAbcPhase = 'A' | 'B' | 'C' | 'gap';
+
+export interface NeighborAbcFreqs {
+  aHz: number;
+  bHz: number;
+  cHz: number;
+  usedMarkers: boolean;
+}
 
 export const DEFAULT_SWEEP_BASE_DBFS = -28;
 export const DEFAULT_SWEEP_MAX_PEAK_DBFS = -1.0;
@@ -25,12 +34,38 @@ export const SWEEP_MAX_FC = 16000;
 export const SWEEP_DEFAULT_MIN_FC = 4000;
 export const SWEEP_DEFAULT_MAX_FC = 12000;
 
+const SIXTH_OCTAVE_RATIO = Math.pow(2, 1 / 6);
+
 /**
  * Converts a dBFS value to linear amplitude.
  */
 export function dbfsToLinear(dbfs: number): number {
   if (!Number.isFinite(dbfs)) return 0;
   return Math.pow(10, dbfs / 20);
+}
+
+/**
+ * RBJ digital frequency-warped bandwidth-to-Q conversion:
+ *   1 / Q = 2 * sinh((ln(2) / 2) * BW * (w0 / sin(w0)))
+ */
+export function bwOctavesToDigitalQ(
+  fcHz: number,
+  bwOctaves: number,
+  sampleRate: number = 48000,
+): number {
+  if (!Number.isFinite(fcHz) || fcHz <= 0 || !Number.isFinite(bwOctaves) || bwOctaves <= 0) {
+    return 1.0;
+  }
+  const safeSr = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000;
+  const safeFc = Math.min(Math.max(fcHz, 1), safeSr * 0.49);
+  const w0 = (2 * Math.PI * safeFc) / safeSr;
+  const sinW0 = Math.sin(w0);
+  const warp = sinW0 > 1e-12 ? w0 / sinW0 : 1.0;
+  const invQ = 2 * Math.sinh((Math.LN2 / 2) * bwOctaves * warp);
+  if (!Number.isFinite(invQ) || invQ <= 1e-12) {
+    return 100;
+  }
+  return 1 / invQ;
 }
 
 /**
@@ -76,7 +111,53 @@ export function clampSweepOffsetDb(offsetDb: number): number {
 }
 
 /**
- * Computes the local neighbor reference frequency (`Banding Jiran`):
+ * Computes Banding Jiran `A -> B -> C` reference frequencies:
+ *  - A: `0.95 * fLow` (fallback `fc * 2^(-1/6)` when markers are not set)
+ *  - B: `fc` (center peak/dip frequency)
+ *  - C: `1.05 * fHigh` (fallback `fc * 2^(+1/6)` when markers are not set)
+ * All frequencies are clamped cleanly to `[20, 16000]` Hz.
+ */
+export function computeAbcNeighborFreqs(
+  fcHz: number,
+  startHz?: number | null,
+  endHz?: number | null,
+): NeighborAbcFreqs {
+  const clampedFc = Math.min(Math.max(fcHz, SWEEP_MIN_FC), SWEEP_MAX_FC);
+
+  const hasValidBounds =
+    startHz !== undefined &&
+    startHz !== null &&
+    endHz !== undefined &&
+    endHz !== null &&
+    Number.isFinite(startHz) &&
+    Number.isFinite(endHz) &&
+    Math.abs(startHz - endHz) > 1e-6;
+
+  if (hasValidBounds) {
+    const fLow = Math.min(startHz, endHz);
+    const fHigh = Math.max(startHz, endHz);
+    const aHz = Math.min(SWEEP_MAX_FC, Math.max(SWEEP_MIN_FC, fLow * 0.95));
+    const cHz = Math.min(SWEEP_MAX_FC, Math.max(SWEEP_MIN_FC, fHigh * 1.05));
+    return {
+      aHz: Math.round(aHz),
+      bHz: Math.round(clampedFc),
+      cHz: Math.round(cHz),
+      usedMarkers: true,
+    };
+  }
+
+  const aHz = Math.max(SWEEP_MIN_FC, clampedFc / SIXTH_OCTAVE_RATIO);
+  const cHz = Math.min(SWEEP_MAX_FC, clampedFc * SIXTH_OCTAVE_RATIO);
+  return {
+    aHz: Math.round(aHz),
+    bHz: Math.round(clampedFc),
+    cHz: Math.round(cHz),
+    usedMarkers: false,
+  };
+}
+
+/**
+ * Computes the local neighbor reference frequency (legacy ±1/2 octave helper preserved for tests):
  *  - `'lowerHalfOct'`: fc / sqrt(2), clamped to [20, 16000] (flips upper if fc already at 20 Hz floor)
  *  - `'upperHalfOct'`: fc * sqrt(2), clamped to [20, 16000] (flips lower if fc already near 16 kHz ceiling)
  *  - `'ref1k'`: 1000 Hz
@@ -179,7 +260,7 @@ function createSeededNoise(seed: number): () => number {
   };
 }
 
-interface BpfCoeffs {
+export interface BpfCoeffs {
   b0: number;
   b1: number;
   b2: number;
@@ -190,12 +271,12 @@ interface BpfCoeffs {
 /**
  * RBJ constant-0-dB-peak-gain 2nd-order bandpass filter coefficients.
  */
-function computeRbjBandpass(fcHz: number, q: number, sampleRate: number): BpfCoeffs {
+export function computeRbjBandpass(fcHz: number, q: number, sampleRate: number): BpfCoeffs {
   const safeFc = Math.min(Math.max(fcHz, 20), sampleRate * 0.46);
   const w0 = (2 * Math.PI * safeFc) / sampleRate;
   const cosW0 = Math.cos(w0);
   const sinW0 = Math.sin(w0);
-  const alpha = sinW0 / (2 * Math.max(q, 0.25));
+  const alpha = sinW0 / (2 * Math.max(q, 0.1));
   const a0 = 1 + alpha;
 
   return {
@@ -208,9 +289,118 @@ function computeRbjBandpass(fcHz: number, q: number, sampleRate: number): BpfCoe
 }
 
 /**
+ * Exact digital power response |H(e^{j*w})|^2 of a single RBJ bandpass stage at `freqHz`.
+ */
+export function computeRbjBandpassMagSq(
+  coeffs: BpfCoeffs,
+  freqHz: number,
+  sampleRate: number,
+): number {
+  const w = (2 * Math.PI * freqHz) / sampleRate;
+  const cosW = Math.cos(w);
+  const sinW = Math.sin(w);
+  const cos2W = 2 * cosW * cosW - 1;
+  const sin2W = 2 * sinW * cosW;
+
+  const numRe = coeffs.b0 + coeffs.b1 * cosW + coeffs.b2 * cos2W;
+  const numIm = -(coeffs.b1 * sinW + coeffs.b2 * sin2W);
+  const denRe = 1 + coeffs.a1 * cosW + coeffs.a2 * cos2W;
+  const denIm = -(coeffs.a1 * sinW + coeffs.a2 * sin2W);
+
+  const numSq = numRe * numRe + numIm * numIm;
+  const denSq = denRe * denRe + denIm * denIm;
+  return denSq > 1e-30 ? numSq / denSq : 0;
+}
+
+/**
+ * Measures the exact combined -3 dB digital bandwidth (in octaves) of 2 identical
+ * cascaded RBJ bandpass stages with per-stage `qPerStage` centered at `fcHz`.
+ * For 2 cascaded stages, combined power is |H1|^4, so the -3 dB points occur at
+ * |H1|^4 = 0.5 (i.e. |H1|^2 = 1 / sqrt(2), -1.505 dB per stage).
+ */
+export function measureTwoStageBandpassBandwidthOctaves(
+  fcHz: number,
+  qPerStage: number,
+  sampleRate: number,
+): number {
+  const safeFc = Math.min(Math.max(fcHz, 20), sampleRate * 0.46);
+  const coeffs = computeRbjBandpass(safeFc, qPerStage, sampleRate);
+  const halfPowerSingleStage = Math.SQRT1_2; // |H1|^2 = 1/sqrt(2) => |H1|^4 = 0.5 (-3 dB)
+  const nyquist = sampleRate * 0.5;
+
+  // Binary search lower -3 dB frequency in (0, safeFc)
+  let loMin = 1e-3;
+  let loMax = safeFc;
+  for (let iter = 0; iter < 48; iter++) {
+    const mid = 0.5 * (loMin + loMax);
+    if (computeRbjBandpassMagSq(coeffs, mid, sampleRate) < halfPowerSingleStage) {
+      loMin = mid;
+    } else {
+      loMax = mid;
+    }
+  }
+  const fLow = 0.5 * (loMin + loMax);
+
+  // Binary search upper -3 dB frequency in (safeFc, nyquist)
+  let hiMin = safeFc;
+  let hiMax = nyquist - 1e-3;
+  for (let iter = 0; iter < 48; iter++) {
+    const mid = 0.5 * (hiMin + hiMax);
+    if (computeRbjBandpassMagSq(coeffs, mid, sampleRate) > halfPowerSingleStage) {
+      hiMin = mid;
+    } else {
+      hiMax = mid;
+    }
+  }
+  const fHigh = 0.5 * (hiMin + hiMax);
+
+  return Math.log2(fHigh / fLow);
+}
+
+/**
+ * Solves the exact per-stage Q for 2 identical cascaded RBJ bandpass filters so their
+ * combined digital -3 dB bandwidth matches `targetBwOctaves` (e.g. 1/3 octave = 0.3333 oct)
+ * accurately across 2 kHz..16 kHz at 44.1 kHz, 48 kHz, and 96 kHz sample rates.
+ */
+export function solveTwoStageBandpassStageQ(
+  fcHz: number,
+  targetBwOctaves: number = 1 / 3,
+  sampleRate: number = 48000,
+): number {
+  const safeFc = Math.min(Math.max(fcHz, 20), sampleRate * 0.46);
+  // Seed from digital-warped single-stage Q scaled by the 2nd-order cascade factor sqrt(sqrt(2)-1)
+  const q1Digital = bwOctavesToDigitalQ(safeFc, targetBwOctaves, sampleRate);
+  const seed = Math.max(0.2, q1Digital * Math.sqrt(Math.SQRT2 - 1));
+
+  // Bracket target bandwidth (bandwidth decreases monotonically as Q increases)
+  let qLow = Math.max(0.15, seed * 0.4);
+  let qHigh = Math.max(seed * 2.5, qLow + 1.0);
+
+  while (measureTwoStageBandpassBandwidthOctaves(safeFc, qLow, sampleRate) < targetBwOctaves && qLow > 0.1) {
+    qLow *= 0.5;
+  }
+  while (measureTwoStageBandpassBandwidthOctaves(safeFc, qHigh, sampleRate) > targetBwOctaves && qHigh < 200) {
+    qHigh *= 2.0;
+  }
+
+  for (let iter = 0; iter < 40; iter++) {
+    const qMid = 0.5 * (qLow + qHigh);
+    const bw = measureTwoStageBandpassBandwidthOctaves(safeFc, qMid, sampleRate);
+    if (bw > targetBwOctaves) {
+      qLow = qMid;
+    } else {
+      qHigh = qMid;
+    }
+  }
+
+  return 0.5 * (qLow + qHigh);
+}
+
+/**
  * Generates pink-weighted 1/3-octave narrowband noise centered at `fcHz`:
  *   deterministic PRNG -> Paul Kellet pinking filter (-3 dB/oct)
- *   -> 2 cascaded RBJ 2nd-order bandpass stages (effective -3 dB BW ≈ 1/3 octave)
+ *   -> 2 cascaded RBJ 2nd-order bandpass stages calibrated against the exact digital
+ *      combined -3 dB bandwidth (1/3 octave across 44.1 / 48 / 96 kHz)
  *   -> DC removal -> 50 ms raised-cosine fade -> strict -28 dBFS RMS normalization (peak <= -1 dBFS).
  */
 export function generatePinkNarrowbandNoise(
@@ -226,11 +416,8 @@ export function generatePinkNarrowbandNoise(
 
   const nextWhite = createSeededNoise(seed);
 
-  // Single 2nd-order BPF for 1/3 octave has Q ≈ 4.318;
-  // for 2 cascaded identical stages, Q_stage = Q_1 * sqrt(sqrt(2) - 1) ≈ 2.779
-  // yields an effective combined -3 dB bandwidth of ~1/3 octave with clean -24 dB/oct skirts.
-  const qOneThirdOct = 1 / (2 * Math.sinh((Math.LN2 / 2) * (1 / 3)));
-  const qPerStage = qOneThirdOct * Math.sqrt(Math.SQRT2 - 1);
+  // Calibrate exact per-stage Q for 2-stage digital RBJ bandpass cascade = 1/3 octave (-3 dB)
+  const qPerStage = solveTwoStageBandpassStageQ(fcHz, 1 / 3, sampleRate);
   const bpf = computeRbjBandpass(fcHz, qPerStage, sampleRate);
 
   // Paul Kellet pinking filter state

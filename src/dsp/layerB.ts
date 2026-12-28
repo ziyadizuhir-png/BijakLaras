@@ -229,6 +229,154 @@ export function getDoubleBoostHint(
   return null;
 }
 
+export interface StartTopEndInput {
+  startHz: number;
+  topHz: number;
+  endHz: number;
+  kind: LayerBKind;
+  sampleRate?: number;
+}
+
+export interface StartTopEndSuccess {
+  ok: true;
+  kind: LayerBKind;
+  fc: number;
+  fLow: number;
+  fHigh: number;
+  bwOctaves: number;
+  rawEstimatedQ: number;
+  estimatedQ: number;
+  wasQClamped: boolean;
+  defaultGain: number;
+  direction: 'ascending' | 'descending';
+}
+
+export interface StartTopEndError {
+  ok: false;
+  error: string;
+}
+
+export type StartTopEndResult = StartTopEndSuccess | StartTopEndError;
+
+export const STE_MIN_BW_OCTAVES = 0.03;
+export const STE_MAX_BW_OCTAVES = 2.0;
+
+/**
+ * RBJ digital frequency-warped bandwidth-to-Q conversion:
+ *   1 / Q = 2 * sinh((ln(2) / 2) * BW * (w0 / sin(w0)))
+ *
+ * Uses the true operating `sampleRate` so high-frequency filters near Nyquist
+ * preserve accurate digital bandwidth. Pure TypeScript.
+ */
+export function bwOctavesToDigitalQ(
+  fcHz: number,
+  bwOctaves: number,
+  sampleRate: number = 48000,
+): number {
+  if (!Number.isFinite(fcHz) || fcHz <= 0 || !Number.isFinite(bwOctaves) || bwOctaves <= 0) {
+    return 1.0;
+  }
+  const safeSr = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000;
+  const safeFc = Math.min(Math.max(fcHz, 1), safeSr * 0.49);
+  const w0 = (2 * Math.PI * safeFc) / safeSr;
+  const sinW0 = Math.sin(w0);
+  const warp = sinW0 > 1e-12 ? w0 / sinW0 : 1.0;
+  const invQ = 2 * Math.sinh((Math.LN2 / 2) * bwOctaves * warp);
+  if (!Number.isFinite(invQ) || invQ <= 1e-12) {
+    return 100;
+  }
+  return 1 / invQ;
+}
+
+/**
+ * Evaluates a guided 3-point `Mula -> Puncak -> Tamat` (`Start -> Top -> End`) sweep marking.
+ *  - Supports both ascending (`Start < Top < End`) and descending (`Start > Top > End`) sweeps.
+ *  - Strictly rejects overlapping markers, `Top` outside `(fLow, fHigh)`, or impossible bandwidths.
+ *  - Computes an honest `Anggaran Q` using RBJ digital bandwidth warping at `sampleRate`,
+ *    clamped to safe asymmetric Peak (`3.0..10.0`, `-3.0 dB`) or Dip (`2.0..5.0`, `+2.0 dB`) bounds.
+ */
+export function evaluateStartTopEndMarkers(input: StartTopEndInput): StartTopEndResult {
+  const { startHz, topHz, endHz, kind, sampleRate = 48000 } = input;
+
+  if (!Number.isFinite(startHz) || !Number.isFinite(topHz) || !Number.isFinite(endHz)) {
+    return {
+      ok: false,
+      error: 'Sila tandakan ketiga-tiga titik Mula, Puncak, dan Tamat yang sah.',
+    };
+  }
+
+  if (
+    startHz < LAYER_B_MIN_FC ||
+    startHz > LAYER_B_MAX_FC ||
+    topHz < LAYER_B_MIN_FC ||
+    topHz > LAYER_B_MAX_FC ||
+    endHz < LAYER_B_MIN_FC ||
+    endHz > LAYER_B_MAX_FC
+  ) {
+    return {
+      ok: false,
+      error: `Semua tanda mestilah dalam julat ${LAYER_B_MIN_FC}–${LAYER_B_MAX_FC} Hz.`,
+    };
+  }
+
+  const eps = 1e-6;
+  if (
+    Math.abs(startHz - endHz) <= eps ||
+    Math.abs(topHz - startHz) <= eps ||
+    Math.abs(topHz - endHz) <= eps
+  ) {
+    return {
+      ok: false,
+      error: 'Tanda Mula, Puncak, dan Tamat tidak boleh bertindih pada frekuensi yang sama.',
+    };
+  }
+
+  const direction: 'ascending' | 'descending' = startHz < endHz ? 'ascending' : 'descending';
+  const fLow = Math.min(startHz, endHz);
+  const fHigh = Math.max(startHz, endHz);
+
+  if (!(topHz > fLow && topHz < fHigh)) {
+    return {
+      ok: false,
+      error: 'Puncak mestilah berada di antara tanda Mula dan Tamat.',
+    };
+  }
+
+  const bwOctaves = Math.log2(fHigh / fLow);
+  if (!Number.isFinite(bwOctaves) || bwOctaves < STE_MIN_BW_OCTAVES) {
+    return {
+      ok: false,
+      error: 'Jarak Mula dan Tamat terlalu sempit untuk mengira Anggaran Q yang stabil.',
+    };
+  }
+  if (bwOctaves > STE_MAX_BW_OCTAVES) {
+    return {
+      ok: false,
+      error: 'Jarak Mula dan Tamat terlalu lebar (> 2 oktaf). Gunakan tab Laras untuk tona lebar.',
+    };
+  }
+
+  const bounds = LAYER_B_BOUNDS[kind];
+  const rawEstimatedQ = bwOctavesToDigitalQ(topHz, bwOctaves, sampleRate);
+  const clampedQ = clamp(rawEstimatedQ, bounds.minQ, bounds.maxQ);
+  const roundedQ = Math.round(clampedQ * 10) / 10;
+  const wasQClamped = Math.abs(rawEstimatedQ - clampedQ) > 1e-6;
+
+  return {
+    ok: true,
+    kind,
+    fc: Math.round(topHz),
+    fLow: Math.round(fLow),
+    fHigh: Math.round(fHigh),
+    bwOctaves,
+    rawEstimatedQ,
+    estimatedQ: roundedQ,
+    wasQClamped,
+    defaultGain: bounds.defaultGain,
+    direction,
+  };
+}
+
 /**
  * Returns soft guidance when active Layer B count exceeds 4, and full-slot notice at 10.
  */

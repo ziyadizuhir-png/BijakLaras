@@ -53,13 +53,14 @@ import {
   BijakLarasSweepGenerator,
   clampSweepOffsetDb,
   clearSmartLoopCache,
+  computeAbcNeighborFreqs,
   masterDbToSlider,
   sliderToMasterDb,
   type AudioEngineStatus,
   type AuditionMode,
   type LoadedTrackMeta,
-  type NeighborMode,
   type SmartLoopWindows,
+  type SweepChannelMode,
   type SweepGeneratorState,
   type SweepToneMode,
 } from '../audio/index.ts';
@@ -190,6 +191,7 @@ const INITIAL_ENGINE_STATUS: AudioEngineStatus = {
   auditionMode: 'tuned',
   layerBBypassed: false,
   preview10Band: false,
+  refinementHeadroomLocked: false,
   preampFullDb: 0,
   preamp10BandDb: 0,
   abMatchDb: 0,
@@ -203,10 +205,11 @@ const INITIAL_ENGINE_STATUS: AudioEngineStatus = {
 const INITIAL_SWEEP_STATE: SweepGeneratorState = {
   isPlaying: false,
   fcHz: 7800,
-  toneMode: 'warble',
+  toneMode: 'sine',
+  channelMode: 'stereo',
   neighborActive: false,
-  neighborMode: 'lowerHalfOct',
-  neighborPhase: 'target',
+  neighborPhase: 'B',
+  abcFreqs: computeAbcNeighborFreqs(7800),
   activeHz: 7800,
 };
 
@@ -754,8 +757,10 @@ export interface AppStoreContextValue {
   stopSweep: () => void;
   setSweepFrequency: (fcHz: number) => void;
   setSweepToneMode: (mode: SweepToneMode) => void;
+  setSweepChannelMode: (mode: SweepChannelMode) => void;
   setSweepNeighborActive: (active: boolean) => void;
-  setSweepNeighborMode: (mode: NeighborMode) => void;
+  setSweepNeighborBounds: (startHz: number | null, endHz: number | null) => void;
+  setRefinementHeadroomLock: (locked: boolean) => void;
   saveConfirmedSession: (input: SaveSessionInput) => Promise<SessionRecord | null>;
   exportBackup: () => Promise<void>;
   applyBackupRestore: (
@@ -1161,8 +1166,17 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const setActiveSheet = useCallback(
     (sheet: ActiveSheet) => {
+      if (sheet === 'peakDip' && state.activeSheet !== 'peakDip') {
+        // Safety: always reset sweep level offset to 0 dB whenever a new Peak & Dip session begins
+        engineRef.current?.resetSweepTrimOffset();
+        dispatch({ type: 'SET_SWEEP_OFFSET_DB', offsetDb: 0 });
+      }
       if (state.activeSheet === 'peakDip' && sheet !== 'peakDip') {
         sweepGenRef.current?.stop();
+        if (engineRef.current) {
+          engineRef.current.setRefinementHeadroomLock(false);
+          dispatch({ type: 'SYNC_ENGINE_STATUS', status: engineRef.current.getStatus() });
+        }
         dispatch({ type: 'SET_LAYER_B_BYPASSED', bypassed: false });
       }
       if (state.activeSheet === 'confirm' && sheet !== 'confirm') {
@@ -1214,6 +1228,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         // Error already surfaced via reportStorageError; allow switching after reporting
       }
       sweepGenRef.current?.stop();
+      engineRef.current?.setRefinementHeadroomLock(false);
 
       const record = state.iems.find((i) => i.id === iemId);
       if (!record) return;
@@ -1695,12 +1710,23 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     sweepGenRef.current?.setToneMode(mode);
   }, []);
 
+  const setSweepChannelMode = useCallback((mode: SweepChannelMode) => {
+    sweepGenRef.current?.setChannelMode(mode);
+  }, []);
+
   const setSweepNeighborActive = useCallback((active: boolean) => {
     sweepGenRef.current?.setNeighborActive(active);
   }, []);
 
-  const setSweepNeighborMode = useCallback((mode: NeighborMode) => {
-    sweepGenRef.current?.setNeighborMode(mode);
+  const setSweepNeighborBounds = useCallback((startHz: number | null, endHz: number | null) => {
+    sweepGenRef.current?.setNeighborBounds(startHz, endHz);
+  }, []);
+
+  const setRefinementHeadroomLock = useCallback((locked: boolean) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setRefinementHeadroomLock(locked);
+    dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
   }, []);
 
   const setActiveTab = useCallback((tab: AppTab) => {
@@ -2008,8 +2034,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       stopSweep,
       setSweepFrequency,
       setSweepToneMode,
+      setSweepChannelMode,
       setSweepNeighborActive,
-      setSweepNeighborMode,
+      setSweepNeighborBounds,
+      setRefinementHeadroomLock,
       saveConfirmedSession,
       exportBackup,
       applyBackupRestore,
@@ -2066,8 +2094,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       stopSweep,
       setSweepFrequency,
       setSweepToneMode,
+      setSweepChannelMode,
       setSweepNeighborActive,
-      setSweepNeighborMode,
+      setSweepNeighborBounds,
+      setRefinementHeadroomLock,
       saveConfirmedSession,
       exportBackup,
       applyBackupRestore,

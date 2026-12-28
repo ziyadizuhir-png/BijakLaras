@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   biquadMagnitudeDb,
+  bwOctavesToDigitalQ,
   cascadeMagnitudeDb,
   clampLayerA,
   computeLayerAResponse,
   createLayerBFilter,
   createLogGrid,
   DEFAULT_LAYER_A,
+  evaluateStartTopEndMarkers,
   getDoubleBoostHint,
   getLayerBCountNotice,
   hasAnyStaleLayerBFilter,
@@ -183,5 +185,115 @@ describe('Layer B asymmetric Peak & Dip rules', () => {
     // Only when f1 is also reviewed does the list become non-stale
     const f1Reviewed = { ...f1, tunedAtLayerA: shiftedA };
     expect(hasAnyStaleLayerBFilter([f1Reviewed, f2Reviewed], shiftedA)).toBe(false);
+  });
+
+  it('validates ascending and descending Start -> Top -> End markers and computes safe RBJ digital Anggaran Q', () => {
+    // Ascending sweep: 7200 -> 7800 -> 8500 Hz
+    const asc = evaluateStartTopEndMarkers({
+      startHz: 7200,
+      topHz: 7800,
+      endHz: 8500,
+      kind: 'peak',
+      sampleRate: 48000,
+    });
+    expect(asc.ok).toBe(true);
+    if (asc.ok) {
+      expect(asc.direction).toBe('ascending');
+      expect(asc.fLow).toBe(7200);
+      expect(asc.fHigh).toBe(8500);
+      expect(asc.fc).toBe(7800);
+      expect(asc.defaultGain).toBe(-3.0);
+      expect(asc.estimatedQ).toBeGreaterThanOrEqual(3.0);
+      expect(asc.estimatedQ).toBeLessThanOrEqual(10.0);
+
+      // Verify exact RBJ digital bandwidth formula: 1 / Q = 2 * sinh((ln(2)/2) * BW * (w0/sin(w0)))
+      const bw = Math.log2(8500 / 7200);
+      expect(asc.rawEstimatedQ).toBeCloseTo(bwOctavesToDigitalQ(7800, bw, 48000), 6);
+    }
+
+    // Descending sweep: 8500 -> 7800 -> 7200 Hz auto-sorts to identical bounds & Q
+    const desc = evaluateStartTopEndMarkers({
+      startHz: 8500,
+      topHz: 7800,
+      endHz: 7200,
+      kind: 'peak',
+      sampleRate: 48000,
+    });
+    expect(desc.ok).toBe(true);
+    if (asc.ok && desc.ok) {
+      expect(desc.direction).toBe('descending');
+      expect(desc.fLow).toBe(asc.fLow);
+      expect(desc.fHigh).toBe(asc.fHigh);
+      expect(desc.estimatedQ).toBe(asc.estimatedQ);
+    }
+
+    // Clamping to asymmetric Dip bounds [2.0, 5.0] with +2.0 dB default gain
+    const narrowDip = evaluateStartTopEndMarkers({
+      startHz: 7600,
+      topHz: 7800,
+      endHz: 8000,
+      kind: 'dip',
+      sampleRate: 48000,
+    });
+    expect(narrowDip.ok).toBe(true);
+    if (narrowDip.ok) {
+      expect(narrowDip.defaultGain).toBe(2.0);
+      expect(narrowDip.estimatedQ).toBe(5.0);
+      expect(narrowDip.wasQClamped).toBe(true);
+    }
+
+    // Clamping ultra-narrow Peak to max Q 10.0
+    const ultraNarrowPeak = evaluateStartTopEndMarkers({
+      startHz: 7700,
+      topHz: 7800,
+      endHz: 7900,
+      kind: 'peak',
+      sampleRate: 48000,
+    });
+    expect(ultraNarrowPeak.ok).toBe(true);
+    if (ultraNarrowPeak.ok) {
+      expect(ultraNarrowPeak.estimatedQ).toBe(10.0);
+      expect(ultraNarrowPeak.wasQClamped).toBe(true);
+    }
+
+    // Reject Top outside [Start, End]
+    const topOutside = evaluateStartTopEndMarkers({
+      startHz: 7200,
+      topHz: 9000,
+      endHz: 8500,
+      kind: 'peak',
+    });
+    expect(topOutside.ok).toBe(false);
+
+    // Reject overlapping markers
+    const overlap = evaluateStartTopEndMarkers({
+      startHz: 7800,
+      topHz: 7800,
+      endHz: 8400,
+      kind: 'peak',
+    });
+    expect(overlap.ok).toBe(false);
+
+    // Reject impossible wide (> 2 octaves) or impossibly narrow (< 0.03 octaves) bandwidths
+    const tooWide = evaluateStartTopEndMarkers({
+      startHz: 1000,
+      topHz: 3000,
+      endHz: 8000,
+      kind: 'peak',
+    });
+    expect(tooWide.ok).toBe(false);
+
+    const tooNarrow = evaluateStartTopEndMarkers({
+      startHz: 8000,
+      topHz: 8050,
+      endHz: 8100,
+      kind: 'peak',
+    });
+    expect(tooNarrow.ok).toBe(false);
+
+    // Digital warping increases effective Q difference at high frequencies vs sample rate
+    const q44 = bwOctavesToDigitalQ(12000, 0.25, 44100);
+    const q96 = bwOctavesToDigitalQ(12000, 0.25, 96000);
+    expect(q44).toBeLessThan(q96);
   });
 });

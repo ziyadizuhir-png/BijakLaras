@@ -36,6 +36,7 @@ import {
   DEFAULT_MAX_HZ,
   DEFAULT_MIN_HZ,
   DEFAULT_PPO,
+  layerAToFilters,
 } from '../dsp/index.ts';
 import {
   analyzeTrackLoudness,
@@ -87,6 +88,7 @@ export interface AudioEngineStatus {
   auditionMode: AuditionMode;
   layerBBypassed: boolean;
   preview10Band: boolean;
+  refinementHeadroomLocked: boolean;
   preampFullDb: number;
   preamp10BandDb: number;
   abMatchDb: number;
@@ -106,16 +108,17 @@ interface FilterRackHandle {
 
 const PARAM_TAU_SEC = 0.02;
 const CROSSFADE_SEC = 0.022;
-const SWEEP_FADE_SEC = 0.05;
-const CEILING_LINEAR = Math.pow(10, -0.5 / 20); // ~0.944 (-0.5 dBFS)
+const SWEEP_FADE_SEC = 0.025;
+const CEILING_LINEAR = Math.pow(10, -0.5 / 20); // ~0.944 (-0.5 dBFS music clip guard)
+const SWEEP_CEILING_LINEAR = Math.pow(10, -3.0 / 20); // ~0.708 (-3.0 dBFS dedicated test-tone ceiling)
 
-function createClipGuardCurve(): Float32Array<ArrayBuffer> {
+function createClipGuardCurve(ceilingLinear: number = CEILING_LINEAR): Float32Array<ArrayBuffer> {
   const samples = 4096;
   const curve = new Float32Array(new ArrayBuffer(samples * Float32Array.BYTES_PER_ELEMENT));
   for (let i = 0; i < samples; i++) {
     const x = (i * 2) / (samples - 1) - 1;
-    // Bit-transparent linear below -0.5 dBFS, hard ceiling clamp above -0.5 dBFS
-    curve[i] = Math.max(-CEILING_LINEAR, Math.min(CEILING_LINEAR, x));
+    // Bit-transparent linear below ceiling, hard clamp above ceiling
+    curve[i] = Math.max(-ceilingLinear, Math.min(ceilingLinear, x));
   }
   return curve;
 }
@@ -205,6 +208,7 @@ export class BijakLarasAudioEngine {
   private sweepInputGain: GainNode | null = null;
   private sweepTrimGain: GainNode | null = null;
   private sweepGateGain: GainNode | null = null;
+  private sweepSafetyCeiling: WaveShaperNode | null = null;
   private preEqSum: GainNode | null = null;
 
   // Branch A: Enjin Penuh (Layer 0 + Layer A -> Layer B)
@@ -253,10 +257,14 @@ export class BijakLarasAudioEngine {
   private layerBBypassed = false;
   private preview10Band = false;
   private consolidationMode: ConsolidationMode = 'full';
+  private refinementHeadroomLocked = false;
+  private lockedBranchAPreampDb: number | null = null;
+  private lockedAbMatchDb: number | null = null;
   private lastSnapshot: RoutingSnapshot | null = null;
   private lastConsolidationSig: string | null = null;
   private lastConsolidationResult: ConsolidationResult | null = null;
   private routingApplyCount = 0;
+  private consolidationComputeCount = 0;
 
   /**
    * Lazily constructs the AudioContext + shared EQ audio graph and resumes it
@@ -342,6 +350,11 @@ export class BijakLarasAudioEngine {
     this.sweepGateGain = ctx.createGain();
     this.sweepGateGain.gain.value = 1;
 
+    // Dedicated test-tone safety ceiling (-3.0 dBFS), independent of the downstream music limiter
+    this.sweepSafetyCeiling = ctx.createWaveShaper();
+    this.sweepSafetyCeiling.curve = createClipGuardCurve(SWEEP_CEILING_LINEAR);
+    this.sweepSafetyCeiling.oversample = 'none';
+
     this.preEqSum = ctx.createGain();
     this.preEqSum.gain.value = 1;
 
@@ -349,7 +362,8 @@ export class BijakLarasAudioEngine {
     this.trackTrimGain.connect(this.preEqSum);
     this.sweepInputGain.connect(this.sweepTrimGain);
     this.sweepTrimGain.connect(this.sweepGateGain);
-    this.sweepGateGain.connect(this.preEqSum);
+    this.sweepGateGain.connect(this.sweepSafetyCeiling);
+    this.sweepSafetyCeiling.connect(this.preEqSum);
 
     // Branch A: Enjin Penuh (Layer 0 + Layer A -> Layer B)
     this.branchAPreamp = ctx.createGain();
@@ -664,6 +678,39 @@ export class BijakLarasAudioEngine {
     return this.routingApplyCount;
   }
 
+  public getConsolidationComputeCount(): number {
+    return this.consolidationComputeCount;
+  }
+
+  public isRefinementHeadroomLocked(): boolean {
+    return this.refinementHeadroomLocked;
+  }
+
+  /**
+   * Locks a static temporary headroom/preamp & A/B match reference during Peak/Dip refinement:
+   *  - Prevents Layer B gain edits from shifting auto-preamp or A/B loudness match mid-audition.
+   *  - Forces direct live Branch A audition (bypassing 10-band consolidated preview).
+   *  - Defers auto-preamp & 10-band consolidation recalculation until unlocked (`locked = false`).
+   */
+  public setRefinementHeadroomLock(locked: boolean): void {
+    if (this.refinementHeadroomLocked === locked) return;
+
+    if (locked) {
+      if (!this.lastSnapshot) {
+        this.applyRoutingToGraph();
+      }
+      this.lockedBranchAPreampDb = this.lastSnapshot?.branches.fullEngine.preampDb ?? 0;
+      this.lockedAbMatchDb = this.lastSnapshot?.active.abMatchDb ?? 0;
+      this.refinementHeadroomLocked = true;
+      this.applyRoutingToGraph();
+    } else {
+      this.refinementHeadroomLocked = false;
+      this.lockedBranchAPreampDb = null;
+      this.lockedAbMatchDb = null;
+      this.applyRoutingToGraph();
+    }
+  }
+
   /**
    * Sets Master Volume from a normalized [0, 1] slider (0 = mute, 1 = 0 dB).
    * Strictly controls only `masterVolumeGain` after A/B match and before the limiter.
@@ -680,7 +727,7 @@ export class BijakLarasAudioEngine {
   }
 
   /**
-   * Returns the post-EQ shared input bus node for Phase 3 Peak & Dip sweep/warble/noise generators.
+   * Returns the post-EQ shared input bus node for Peak & Dip sweep/warble/noise generators.
    * Ensures ensureContext() has been called first.
    */
   public getSweepInputNode(): GainNode {
@@ -701,19 +748,91 @@ export class BijakLarasAudioEngine {
   }
 
   /**
-   * Smooth 50ms fade-in/out helper on the sweep bus gate for Phase 3 tone starts/stops.
+   * Resets sweep level offset safely back to 0 dB whenever a new Peak & Dip session starts.
    */
-  public setSweepGateOpen(open: boolean): void {
+  public resetSweepTrimOffset(): void {
+    this.setSweepTrimOffsetDb(0);
+  }
+
+  /**
+   * Smooth 25ms fade-in/out helper on the sweep bus gate for tone starts/stops.
+   */
+  public setSweepGateOpen(open: boolean, fadeSec: number = SWEEP_FADE_SEC): void {
     if (!this.ctx || !this.sweepGateGain) return;
     const now = this.ctx.currentTime;
+    const dur = Math.max(0.005, fadeSec);
     this.sweepGateGain.gain.cancelScheduledValues(now);
     this.sweepGateGain.gain.setValueAtTime(this.sweepGateGain.gain.value, now);
-    this.sweepGateGain.gain.linearRampToValueAtTime(open ? 1 : 0, now + SWEEP_FADE_SEC);
+    this.sweepGateGain.gain.linearRampToValueAtTime(open ? 1 : 0, now + dur);
   }
 
   private applyRoutingToGraph(): void {
     this.routingApplyCount++;
     const sampleRate = this.ctx?.sampleRate ?? 48000;
+
+    // Headroom-locked refinement path:
+    //  - Keep static preamp & A/B loudness match frozen so ear comparisons are not fooled
+    //  - Audition Layer B directly on Branch A (never 10-band consolidated preview)
+    //  - Defer heavy consolidation & auto-preamp recalculation until confirmation/unlock
+    if (this.refinementHeadroomLocked) {
+      if (
+        !this.ctx ||
+        !this.branchAPreamp ||
+        !this.branchATonalRack ||
+        !this.branchALayerBRack ||
+        !this.branchACrossfade ||
+        !this.branchBCrossfade ||
+        !this.abLoudnessMatchGain
+      ) {
+        return;
+      }
+
+      const now = this.ctx.currentTime;
+      const activeLayer0 = this.eqState.layer0Filters.filter(
+        (f) => f.enabled && Math.abs(f.gain) > 1e-9,
+      );
+      const activeLayerA = layerAToFilters(this.eqState.layerA);
+      const activeLayerB = this.eqState.layerBFilters.filter(
+        (f) => f.enabled && Math.abs(f.gain) > 1e-9,
+      );
+
+      let branchATonalFilters: PEQFilter[] = [];
+      let branchALayerBFilters: PEQFilter[] = [];
+
+      if (this.auditionMode === 'raw') {
+        branchATonalFilters = [];
+        branchALayerBFilters = [];
+      } else if (this.auditionMode === 'jm1Base') {
+        branchATonalFilters = activeLayer0;
+        branchALayerBFilters = [];
+      } else if (this.layerBBypassed) {
+        branchATonalFilters = [...activeLayer0, ...activeLayerA];
+        branchALayerBFilters = [];
+      } else {
+        branchATonalFilters = [...activeLayer0, ...activeLayerA];
+        branchALayerBFilters = activeLayerB;
+      }
+
+      const lockedPreampDb = this.lockedBranchAPreampDb ?? 0;
+      const lockedMatchDb = this.lockedAbMatchDb ?? 0;
+
+      this.branchAPreamp.gain.setTargetAtTime(dbToLinear(lockedPreampDb), now, PARAM_TAU_SEC);
+      this.branchATonalRack.setFilters(branchATonalFilters, sampleRate);
+      this.branchALayerBRack.setFilters(branchALayerBFilters, sampleRate);
+
+      // Force Branch A live rack while refining
+      this.branchACrossfade.gain.cancelScheduledValues(now);
+      this.branchACrossfade.gain.setValueAtTime(this.branchACrossfade.gain.value, now);
+      this.branchACrossfade.gain.linearRampToValueAtTime(1, now + CROSSFADE_SEC);
+
+      this.branchBCrossfade.gain.cancelScheduledValues(now);
+      this.branchBCrossfade.gain.setValueAtTime(this.branchBCrossfade.gain.value, now);
+      this.branchBCrossfade.gain.linearRampToValueAtTime(0, now + CROSSFADE_SEC);
+
+      this.abLoudnessMatchGain.gain.setTargetAtTime(dbToLinear(lockedMatchDb), now, PARAM_TAU_SEC);
+      return;
+    }
+
     const consolidationInput = {
       layer0Filters: this.eqState.layer0Filters,
       layerA: this.eqState.layerA,
@@ -726,6 +845,7 @@ export class BijakLarasAudioEngine {
     let cachedConsolidation = this.lastConsolidationResult;
     if (!cachedConsolidation || this.lastConsolidationSig !== sig) {
       cachedConsolidation = consolidatePEQ(consolidationInput);
+      this.consolidationComputeCount++;
       this.lastConsolidationSig = sig;
       this.lastConsolidationResult = cachedConsolidation;
     }
@@ -843,17 +963,30 @@ export class BijakLarasAudioEngine {
 
   public getStatus(): AudioEngineStatus {
     const snap = this.lastSnapshot;
+    const activeBranch: ActiveBranchKey = this.refinementHeadroomLocked
+      ? this.layerBBypassed
+        ? 'layerBBypass'
+        : 'fullEngine'
+      : (snap?.activeBranch ?? 'fullEngine');
+
     return {
       initialized: this.ctx !== null,
       sampleRate: this.ctx?.sampleRate ?? 48000,
       usingWorklet: this.usingWorklet,
-      activeBranch: snap?.activeBranch ?? 'fullEngine',
+      activeBranch,
       auditionMode: this.auditionMode,
       layerBBypassed: this.layerBBypassed,
-      preview10Band: this.preview10Band,
-      preampFullDb: snap?.branches.fullEngine.preampDb ?? 0,
+      preview10Band: this.refinementHeadroomLocked ? false : this.preview10Band,
+      refinementHeadroomLocked: this.refinementHeadroomLocked,
+      preampFullDb:
+        this.refinementHeadroomLocked && this.lockedBranchAPreampDb !== null
+          ? this.lockedBranchAPreampDb
+          : (snap?.branches.fullEngine.preampDb ?? 0),
       preamp10BandDb: snap?.branches.preview10Band.preampDb ?? 0,
-      abMatchDb: snap?.active.abMatchDb ?? 0,
+      abMatchDb:
+        this.refinementHeadroomLocked && this.lockedAbMatchDb !== null
+          ? this.lockedAbMatchDb
+          : (snap?.active.abMatchDb ?? 0),
       isPlaying: this.isPlaying,
       currentTimeSec: this.getCurrentTimeSec(),
       durationSec: this.audioBuffer?.duration ?? 0,

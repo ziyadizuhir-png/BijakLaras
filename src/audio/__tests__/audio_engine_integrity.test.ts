@@ -125,4 +125,54 @@ describe('Phase 1 Audio Engine Integrity: Decode Cancellation, Atomic Routing & 
     expect(engine.getRoutingApplyCount()).toBe(4);
     expect(getConsolidationCacheStats().misses).toBe(1);
   });
+
+  it('locks static headroom/preamp, forces live Branch A, and defers consolidation during Peak/Dip refinement', () => {
+    clearConsolidationCache();
+    const engine = new BijakLarasAudioEngine();
+    const freqs = createLogGrid();
+    const baseEq = {
+      layer0Filters: [],
+      layerA: { ...DEFAULT_LAYER_A, bass: 2.0 },
+      layerBFilters: [createLayerBFilter('dip', 8500, 0, { id: 'd1', gain: 1.5, q: 3.0 })],
+      freqs,
+    };
+
+    engine.updateRouting({
+      eqState: baseEq,
+      auditionMode: 'tuned',
+      layerBBypassed: false,
+      preview10Band: true,
+      consolidationMode: 'full',
+    });
+
+    const initialPreamp = engine.getStatus().preampFullDb;
+    const initialMatch = engine.getStatus().abMatchDb;
+    const computesBeforeLock = engine.getConsolidationComputeCount();
+    expect(engine.getStatus().activeBranch).toBe('preview10Band');
+
+    // Lock headroom for live Peak/Dip refinement
+    engine.setRefinementHeadroomLock(true);
+    expect(engine.isRefinementHeadroomLocked()).toBe(true);
+    expect(engine.getStatus().refinementHeadroomLocked).toBe(true);
+    expect(engine.getStatus().activeBranch).toBe('fullEngine'); // Forced direct Branch A
+    expect(engine.getStatus().preview10Band).toBe(false);
+
+    // Drag Layer B Dip boost up to +4.0 dB while locked
+    const boostedEq = {
+      ...baseEq,
+      layerBFilters: [createLayerBFilter('dip', 8500, 0, { id: 'd1', gain: 4.0, q: 3.0 })],
+    };
+    engine.setEqState(boostedEq);
+
+    // Preamp & A/B match stay strictly frozen and consolidation is deferred while locked
+    expect(engine.getStatus().preampFullDb).toBe(initialPreamp);
+    expect(engine.getStatus().abMatchDb).toBe(initialMatch);
+    expect(engine.getConsolidationComputeCount()).toBe(computesBeforeLock);
+
+    // Confirming / unlocking immediately recalculates true auto-preamp & 10-band consolidation
+    engine.setRefinementHeadroomLock(false);
+    expect(engine.isRefinementHeadroomLocked()).toBe(false);
+    expect(engine.getConsolidationComputeCount()).toBe(computesBeforeLock + 1);
+    expect(engine.getStatus().preampFullDb).toBeLessThan(initialPreamp);
+  });
 });
