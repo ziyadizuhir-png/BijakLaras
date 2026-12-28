@@ -15,6 +15,7 @@ import type {
 } from '../types/index.ts';
 import { cascadeMagnitudeDb, DEFAULT_SAMPLE_RATE } from './biquad.ts';
 import { computeLayerAResponse } from './layerA.ts';
+import { APP_VERSION_LABEL } from '../version.ts';
 
 export interface MySoundExportMeta {
   targetName?: string;
@@ -77,9 +78,9 @@ export function buildMySoundTargetTxt(
 ): string {
   const isoDate = new Date(meta.exportedAt).toISOString().slice(0, 10);
   const lines: string[] = [
-    '# Bijak Laras — Sasaran My Sound (48 PPO, 1000 Hz = 0.0 dB)',
+    `# Bijak Laras ${APP_VERSION_LABEL} — Sasaran My Sound (48 PPO, 1000 Hz = 0.0 dB)`,
     `# Rig: ${result.rigType}`,
-    `# IEM Unik: ${result.iemCount}`,
+    `# IEM Sah: ${result.iemCount} (N_eff: ${result.effectiveSampleSize.toFixed(1)})`,
     `# Tarikh Eksport: ${isoDate}`,
   ];
 

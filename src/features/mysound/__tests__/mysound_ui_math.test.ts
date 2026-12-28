@@ -68,6 +68,10 @@ describe('My Sound Bahasa Melayu summary & baseline mismatch detection', () => {
     return {
       rigType: 'BK-5128',
       iemCount,
+      effectiveSampleSize: iemCount,
+      totalWeight: iemCount,
+      verifiedIemCount: iemCount,
+      profileStatus: iemCount >= 3 ? 'high_confidence' : iemCount >= 2 ? 'verified' : 'provisional',
       freqs,
       baseTarget,
       meanDelta,

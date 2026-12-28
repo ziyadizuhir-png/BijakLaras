@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { LayerAState, LayerBFilter, PEQFilter } from '../../types/index.ts';
 import {
   cascadeMagnitudeDb,
+  classifyRmseQuality,
   clearConsolidationCache,
   consolidatePEQ,
   createLayerBFilter,
   createLogGrid,
   DEFAULT_LAYER_A,
+  EXPORT_HARDWARE_PRESETS,
   formatAutoEqPEQ,
   formatWaveletGraphicEQ,
   getConsolidationCacheStats,
@@ -186,6 +188,41 @@ describe('Hybrid <= 10-Band PEQ Consolidator', () => {
     // Changing sampleRate must trigger a fresh miss
     consolidatePEQ({ ...input, sampleRate: 44100 });
     expect(getConsolidationCacheStats().misses).toBe(2);
+  });
+
+  it('optimizes TWS 5-Band PK hardware constraint directly into <= 5 PK-only filters within Gain/Q bounds', () => {
+    clearConsolidationCache();
+    const freqs = createLogGrid();
+    const layer0 = make8BandLayer0();
+    const layerA = { bass: 3.5, tilt: -1.5, vocal: 2.0, air: 2.5 };
+    const layerB = [createLayerBFilter('peak', 8200, 0, { id: 'pk-1', gain: -4.0, q: 9.5 })];
+
+    const twsConstraints = EXPORT_HARDWARE_PRESETS.tws5pk;
+    const res = consolidatePEQ({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      mode: 'full',
+      constraints: twsConstraints,
+    });
+
+    expect(res.maxBands).toBe(5);
+    expect(res.bandCount).toBeLessThanOrEqual(5);
+    expect(res.filters.length).toBeLessThanOrEqual(5);
+
+    for (const f of res.filters) {
+      expect(f.type).toBe('PK');
+      expect(f.gain).toBeGreaterThanOrEqual(twsConstraints.minGain - 1e-6);
+      expect(f.gain).toBeLessThanOrEqual(twsConstraints.maxGain + 1e-6);
+      expect(f.q).toBeGreaterThanOrEqual(twsConstraints.minQ - 1e-6);
+      expect(f.q).toBeLessThanOrEqual(twsConstraints.maxQ + 1e-6);
+    }
+
+    expect(classifyRmseQuality(0.3)).toBe('accurate');
+    expect(classifyRmseQuality(0.8)).toBe('good');
+    expect(classifyRmseQuality(1.5)).toBe('fair');
+    expect(classifyRmseQuality(2.4)).toBe('limited');
   });
 });
 

@@ -252,6 +252,7 @@ export function toIEMSessionSnapshot(record: SessionRecord): IEMSessionSnapshot 
       ...(f.tunedAtLayerA ? { tunedAtLayerA: { ...f.tunedAtLayerA } } : {}),
     })),
     listeningTrimDb: record.listeningTrimDb,
+    ...(record.startingMode ? { startingMode: record.startingMode } : {}),
     qualityWeight: record.qualityWeight,
     blindVerified: record.blindVerified,
     confirmedAt: record.confirmedAt,

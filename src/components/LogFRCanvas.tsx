@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { ConfidenceLevel, MySoundResult } from '../types/index.ts';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 import {
   CHART_X_TICKS,
   computeYBounds,
@@ -45,12 +45,6 @@ function confidenceColor(level: ConfidenceLevel): string {
   return 'rgba(255, 159, 10, 0.55)';
 }
 
-function confidenceLabel(level: ConfidenceLevel): string {
-  if (level === 'high') return ms.mySoundScreen.confidenceHigh;
-  if (level === 'medium') return ms.mySoundScreen.confidenceMedium;
-  return ms.mySoundScreen.confidenceLow;
-}
-
 /**
  * Lightweight High-DPI Canvas 2D Log-Frequency (20 Hz–20 kHz) renderer for My Sound.
  * Shown ONLY inside My Sound / Reveal views (NEVER on Tab 1: Laras).
@@ -61,6 +55,12 @@ export function LogFRCanvas({
   rawIemSpl = null,
   tunedIemSpl = null,
 }: LogFRCanvasProps) {
+  const { t: ms } = useI18n();
+  const confidenceLabel = (level: ConfidenceLevel): string => {
+    if (level === 'high') return ms.mySoundScreen.confidenceHigh;
+    if (level === 'medium') return ms.mySoundScreen.confidenceMedium;
+    return ms.mySoundScreen.confidenceLow;
+  };
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState<{ width: number; height: number }>({ width: 320, height: 224 });

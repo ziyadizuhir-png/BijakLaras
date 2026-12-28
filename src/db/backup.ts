@@ -23,12 +23,14 @@ import {
 } from './serialization.ts';
 import { SETTING_KEYS } from './repositories.ts';
 import { computeTargetChecksum } from './targetHash.ts';
+import { APP_VERSION } from '../version.ts';
 
 export const BACKUP_APP_ID = 'bijak-laras' as const;
 export const BACKUP_SCHEMA_VERSION = 1 as const;
 
 export interface BijakLarasBackup {
   app: 'bijak-laras';
+  appVersion?: string;
   schemaVersion: 1;
   exportedAt: number;
   data: {
@@ -73,6 +75,7 @@ export async function exportBackupPayload(
 
   return {
     app: BACKUP_APP_ID,
+    appVersion: APP_VERSION,
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportedAt: Date.now(),
     data: {

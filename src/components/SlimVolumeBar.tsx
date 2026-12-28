@@ -1,5 +1,5 @@
 import { useCallback, useRef, type KeyboardEvent, type PointerEvent } from 'react';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 
 export interface SlimVolumeBarProps {
   /** Normalized [0, 1] volume position (0 = mute, 1 = 0 dB). */
@@ -13,6 +13,7 @@ export interface SlimVolumeBarProps {
  * and inside the Peak & Dip sheet so users never confuse it with the Bass slider.
  */
 export function SlimVolumeBar({ value, onChange }: SlimVolumeBarProps) {
+  const { t } = useI18n();
   const railRef = useRef<HTMLDivElement | null>(null);
   const lastNonZeroRef = useRef<number>(value > 0 ? value : 0.8);
 
@@ -75,7 +76,7 @@ export function SlimVolumeBar({ value, onChange }: SlimVolumeBarProps) {
       <button
         type="button"
         onClick={toggleMute}
-        aria-label={isMuted ? ms.laras.unmuteAria : ms.laras.muteAria}
+        aria-label={isMuted ? t.laras.unmuteAria : t.laras.muteAria}
         className="h-7 w-7 flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition shrink-0"
       >
         {isMuted ? (
@@ -111,7 +112,7 @@ export function SlimVolumeBar({ value, onChange }: SlimVolumeBarProps) {
         ref={railRef}
         role="slider"
         tabIndex={0}
-        aria-label={ms.laras.masterVolumeAria}
+        aria-label={t.laras.masterVolumeAria}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(clamped * 100)}

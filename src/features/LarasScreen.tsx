@@ -1,9 +1,11 @@
 import { useCallback, useRef, type ChangeEvent, type PointerEvent } from 'react';
 import { LAYER_A_BOUNDS } from '../dsp/index.ts';
 import { useAppStore, type LoopPreset } from '../store/appStore.tsx';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 import { SlimVolumeBar } from '../components/SlimVolumeBar.tsx';
 import { ThumbSlider } from '../components/ThumbSlider.tsx';
+
+const LOOP_SHIFT_STEP_SEC = 4;
 
 /**
  * Main "Laras" tuning screen.
@@ -11,14 +13,6 @@ import { ThumbSlider } from '../components/ThumbSlider.tsx';
  *   - ZERO FR graphs
  *   - ZERO dB readouts (including on the SlimVolumeBar)
  *   - ZERO Hz / Q / PEQ tables or technical Layer 0/A/B switches
- *
- * Layout:
- *   - Top ~35% passive zone: local track picker, play/pause, slim seek bar
- *     (with subtle Smart Loop range highlight), visually subordinate SlimVolumeBar,
- *     and live FFT Smart Loop pills (Penuh / Bass / Vokal / Treble).
- *   - Bottom ~65% active thumb zone: 4 fixed tactile sliders (Bass, Tona, Vokal, Air),
- *     subtle "Semak Peak & Dip" link (with tiny amber stale dot if Layer A shifted >= 1 dB),
- *     and full-width primary "Sahkan Bunyi" CTA.
  */
 export function LarasScreen() {
   const {
@@ -28,10 +22,12 @@ export function LarasScreen() {
     setMasterVolumeNorm,
     setActiveSheet,
     selectLoopPreset,
+    shiftActiveLoopWindow,
     loadAudioFile,
     togglePlayPause,
     seekTrack,
   } = useAppStore();
+  const { t } = useI18n();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const seekRailRef = useRef<HTMLDivElement | null>(null);
@@ -86,10 +82,10 @@ export function LarasScreen() {
     : 0;
 
   const loopPills: Array<{ id: LoopPreset; label: string }> = [
-    { id: 'full', label: ms.laras.loopPresets.full },
-    { id: 'bass', label: ms.laras.loopPresets.bass },
-    { id: 'vocal', label: ms.laras.loopPresets.vocal },
-    { id: 'treble', label: ms.laras.loopPresets.treble },
+    { id: 'full', label: t.laras.loopPresets.full },
+    { id: 'bass', label: t.laras.loopPresets.bass },
+    { id: 'vocal', label: t.laras.loopPresets.vocal },
+    { id: 'treble', label: t.laras.loopPresets.treble },
   ];
 
   return (
@@ -114,15 +110,15 @@ export function LarasScreen() {
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13px] font-medium text-[var(--color-text-primary)] truncate">
-                {state.track ? state.track.name : ms.laras.noTrackTitle}
+                {state.track ? state.track.name : t.laras.noTrackTitle}
               </span>
               <span className="shrink-0 text-[11px] font-medium text-[var(--color-accent)]">
-                {state.track ? ms.laras.changeTrack : ms.laras.loadTrack}
+                {state.track ? t.laras.changeTrack : t.laras.loadTrack}
               </span>
             </div>
             {!state.track && (
               <p className="mt-0.5 text-[11px] text-[var(--color-text-muted)] truncate">
-                {ms.laras.noTrackHint}
+                {t.laras.noTrackHint}
               </p>
             )}
           </button>
@@ -136,7 +132,7 @@ export function LarasScreen() {
               }
               void togglePlayPause();
             }}
-            aria-label={state.isPlaying ? ms.laras.pauseAria : ms.laras.playAria}
+            aria-label={state.isPlaying ? t.laras.pauseAria : t.laras.playAria}
             className={`h-11 w-11 shrink-0 rounded-full flex items-center justify-center transition active:scale-95 ${
               state.track
                 ? 'bg-[var(--color-text-primary)] text-[var(--color-canvas)]'
@@ -161,7 +157,7 @@ export function LarasScreen() {
           ref={seekRailRef}
           role="slider"
           tabIndex={state.track ? 0 : -1}
-          aria-label={ms.laras.seekAria}
+          aria-label={t.laras.seekAria}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(progressPct)}
@@ -190,8 +186,18 @@ export function LarasScreen() {
         {/* Visually Subordinate Slim Master Volume Bar (Zero dB Readouts) */}
         <SlimVolumeBar value={state.masterVolumeNorm} onChange={setMasterVolumeNorm} />
 
-        {/* Live Local FFT Smart Loop Pill Row */}
+        {/* Live Local FFT Smart Loop Pill Row + Subtle Manual Shift Controls when sub-window active */}
         <div className="flex items-center gap-1.5 pt-0.5">
+          {activeWin && (
+            <button
+              type="button"
+              onClick={() => shiftActiveLoopWindow(-LOOP_SHIFT_STEP_SEC)}
+              aria-label={t.laras.smartLoopShiftBackAria}
+              className="h-6 w-6 shrink-0 rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
+            >
+              ‹
+            </button>
+          )}
           {loopPills.map((pill) => {
             const isActive = state.activeLoopPreset === pill.id;
             const ready = state.track !== null && (!state.loopAnalyzing || pill.id === 'full');
@@ -212,6 +218,16 @@ export function LarasScreen() {
               </button>
             );
           })}
+          {activeWin && (
+            <button
+              type="button"
+              onClick={() => shiftActiveLoopWindow(LOOP_SHIFT_STEP_SEC)}
+              aria-label={t.laras.smartLoopShiftForwardAria}
+              className="h-6 w-6 shrink-0 rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
+            >
+              ›
+            </button>
+          )}
         </div>
       </section>
 
@@ -219,36 +235,36 @@ export function LarasScreen() {
       <section className="flex-1 min-h-0 flex flex-col justify-between pt-3">
         <div className="flex-1 flex flex-col justify-evenly gap-1">
           <ThumbSlider
-            label={ms.laras.sliders.bass.label}
-            lowLabel={ms.laras.sliders.bass.low}
-            highLabel={ms.laras.sliders.bass.high}
+            label={t.laras.sliders.bass.label}
+            lowLabel={t.laras.sliders.bass.low}
+            highLabel={t.laras.sliders.bass.high}
             value={state.layerA.bass}
             min={LAYER_A_BOUNDS.bass.min}
             max={LAYER_A_BOUNDS.bass.max}
             onChange={(v) => setLayerAField('bass', v)}
           />
           <ThumbSlider
-            label={ms.laras.sliders.tilt.label}
-            lowLabel={ms.laras.sliders.tilt.low}
-            highLabel={ms.laras.sliders.tilt.high}
+            label={t.laras.sliders.tilt.label}
+            lowLabel={t.laras.sliders.tilt.low}
+            highLabel={t.laras.sliders.tilt.high}
             value={state.layerA.tilt}
             min={LAYER_A_BOUNDS.tilt.min}
             max={LAYER_A_BOUNDS.tilt.max}
             onChange={(v) => setLayerAField('tilt', v)}
           />
           <ThumbSlider
-            label={ms.laras.sliders.vocal.label}
-            lowLabel={ms.laras.sliders.vocal.low}
-            highLabel={ms.laras.sliders.vocal.high}
+            label={t.laras.sliders.vocal.label}
+            lowLabel={t.laras.sliders.vocal.low}
+            highLabel={t.laras.sliders.vocal.high}
             value={state.layerA.vocal}
             min={LAYER_A_BOUNDS.vocal.min}
             max={LAYER_A_BOUNDS.vocal.max}
             onChange={(v) => setLayerAField('vocal', v)}
           />
           <ThumbSlider
-            label={ms.laras.sliders.air.label}
-            lowLabel={ms.laras.sliders.air.low}
-            highLabel={ms.laras.sliders.air.high}
+            label={t.laras.sliders.air.label}
+            lowLabel={t.laras.sliders.air.low}
+            highLabel={t.laras.sliders.air.high}
             value={state.layerA.air}
             min={LAYER_A_BOUNDS.air.min}
             max={LAYER_A_BOUNDS.air.max}
@@ -264,14 +280,14 @@ export function LarasScreen() {
               onClick={() => setActiveSheet('peakDip')}
               className="inline-flex items-center gap-1.5 py-1.5 px-3 text-[13px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition"
             >
-              <span>{ms.laras.checkPeakDip}</span>
+              <span>{t.laras.checkPeakDip}</span>
               {layerBStale && (
                 <span className="inline-flex items-center gap-1 text-[11px] text-[var(--color-caution)]">
                   <span
                     className="h-1.5 w-1.5 rounded-full bg-[var(--color-caution)]"
                     aria-hidden="true"
                   />
-                  {ms.laras.peakDipStaleHint}
+                  {t.laras.peakDipStaleHint}
                 </span>
               )}
             </button>
@@ -282,7 +298,7 @@ export function LarasScreen() {
             onClick={() => setActiveSheet('confirm')}
             className="w-full h-12 rounded-2xl bg-[var(--color-accent)] text-white text-[15px] font-semibold tracking-[-0.01em] active:scale-[0.99] transition shadow-[0_4px_20px_rgba(10,132,255,0.28)]"
           >
-            {ms.laras.confirmSound}
+            {t.laras.confirmSound}
           </button>
         </div>
       </section>

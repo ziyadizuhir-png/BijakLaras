@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { IEMRecord } from '../db/index.ts';
 import { useAppStore, type NewIemWizardPreset } from '../store/appStore.tsx';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 import { AddEditIEMSheet } from './AddEditIEMSheet.tsx';
 import { IEMDetailSheet } from './IEMDetailSheet.tsx';
 
@@ -17,6 +17,7 @@ export function IEMScreen() {
     newIemWizardPreset,
     clearNewIemWizardPreset,
   } = useAppStore();
+  const { t: ms } = useI18n();
 
   const [addEditOpen, setAddEditOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<IEMRecord | null>(null);

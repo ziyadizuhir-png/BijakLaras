@@ -55,6 +55,7 @@ import {
   clearSmartLoopCache,
   computeAbcNeighborFreqs,
   masterDbToSlider,
+  shiftLoopWindow,
   sliderToMasterDb,
   type AudioEngineStatus,
   type AuditionMode,
@@ -748,6 +749,8 @@ export interface AppStoreContextValue {
   setSweepOffsetDb: (offsetDb: number) => void;
   setTrackNormalizeEnabled: (enabled: boolean) => void;
   selectLoopPreset: (preset: LoopPreset) => void;
+  shiftActiveLoopWindow: (deltaSec: number) => void;
+  flushPendingWrites: () => Promise<void>;
   loadAudioFile: (file: File) => Promise<void>;
   togglePlayPause: () => Promise<void>;
   ensureMusicPlaying: () => Promise<void>;
@@ -1681,6 +1684,27 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     [state.track, state.loopAnalyzing, state.loopWindows, showToast],
   );
 
+  const shiftActiveLoopWindow = useCallback(
+    (deltaSec: number) => {
+      const engine = engineRef.current;
+      if (!state.track || !engine || !state.loopWindows || state.activeLoopPreset === 'full') {
+        return;
+      }
+      const preset = state.activeLoopPreset;
+      const currentWin = state.loopWindows[preset];
+      if (!currentWin) return;
+      const shifted = shiftLoopWindow(currentWin, deltaSec, state.track.durationSec);
+      const nextWindows: SmartLoopWindows = {
+        ...state.loopWindows,
+        [preset]: shifted,
+      };
+      dispatch({ type: 'SET_LOOP_WINDOWS', windows: nextWindows, analyzing: false });
+      engine.setLoopWindow(shifted.startSec, shifted.endSec);
+      dispatch({ type: 'SET_CURRENT_TIME', sec: engine.getCurrentTimeSec() });
+    },
+    [state.track, state.loopWindows, state.activeLoopPreset],
+  );
+
   const startSweep = useCallback(
     async (fcHz?: number, toneMode?: SweepToneMode) => {
       const engine = engineRef.current;
@@ -2025,6 +2049,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setSweepOffsetDb,
       setTrackNormalizeEnabled,
       selectLoopPreset,
+      shiftActiveLoopWindow,
+      flushPendingWrites,
       loadAudioFile,
       togglePlayPause,
       ensureMusicPlaying,
@@ -2085,6 +2111,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setSweepOffsetDb,
       setTrackNormalizeEnabled,
       selectLoopPreset,
+      shiftActiveLoopWindow,
+      flushPendingWrites,
       loadAudioFile,
       togglePlayPause,
       ensureMusicPlaying,

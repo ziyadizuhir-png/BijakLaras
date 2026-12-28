@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useAppStore } from '../store/appStore.tsx';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 import { BottomNav } from './BottomNav.tsx';
 import { PwaPromptBanner } from './PwaPromptBanner.tsx';
 
@@ -17,23 +17,19 @@ export function AppShell({ children }: AppShellProps) {
     setActiveSheet,
     clearError,
   } = useAppStore();
+  const { locale, toggleLocale, t } = useI18n();
 
-  const iemTitle = state.activeIem.name.trim() || ms.header.selectIem;
-  const activeRigLabel = ms.rigs[state.activeIem.rigType];
+  const iemTitle = state.activeIem.name.trim() || t.header.selectIem;
+  const activeRigLabel = t.rigs[state.activeIem.rigType];
 
-  // Honest status pill:
-  // - My Sound when FR + real target are active and started from My Sound AutoEQ
-  // - Asas JM-1 when FR + real target (non-placeholder) are active
-  // - Perlu Target [Rig] when active rig is still a placeholder (e.g. OTHER)
-  // - EQ Terus when target is ready offline but no IEM FR has been uploaded yet
   const isMySoundStart = isJm1BaseActive && state.activeIem.startingMode === 'mySound';
   const badgeText = isMySoundStart
-    ? ms.header.badgeMySoundBase
+    ? t.header.badgeMySoundBase
     : isJm1BaseActive
-      ? ms.header.badgeJm1Base
+      ? t.header.badgeJm1Base
       : activeTargetRef.isPlaceholder
-        ? ms.header.badgeNeedsTarget(activeRigLabel)
-        : ms.header.badgeDirectEq;
+        ? t.header.badgeNeedsTarget(activeRigLabel)
+        : t.header.badgeDirectEq;
 
   const badgeClass = isMySoundStart
     ? 'text-[var(--color-accent)] bg-[var(--color-accent)]/12 border-[var(--color-accent)]/25'
@@ -48,7 +44,7 @@ export function AppShell({ children }: AppShellProps) {
       <div className="relative h-[100dvh] w-full max-w-[480px] overflow-hidden flex flex-col bg-[var(--color-canvas)] text-[var(--color-text-primary)] sm:border-x sm:border-[var(--color-border-hairline)]">
         {/* Minimalist Top Bar */}
         <header
-          className="shrink-0 flex items-center justify-between px-5 pb-2.5"
+          className="shrink-0 flex items-center justify-between px-5 pb-2.5 gap-2"
           style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
         >
           <button
@@ -66,23 +62,34 @@ export function AppShell({ children }: AppShellProps) {
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveSheet('settings')}
-            aria-label={ms.header.settingsAria}
-            className="h-9 w-9 -mr-1.5 rounded-full flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition shrink-0"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.65" />
-              <path
-                d="M19.4 15A1.65 1.65 0 0 0 19.73 16.82L19.79 16.88A2 2 0 1 1 16.96 19.71L16.9 19.65A1.65 1.65 0 0 0 15.08 19.32A1.65 1.65 0 0 0 14.08 20.83V21A2 2 0 1 1 10.08 21V20.91A1.65 1.65 0 0 0 9 19.4A1.65 1.65 0 0 0 7.18 19.73L7.12 19.79A2 2 0 1 1 4.29 16.96L4.35 16.9A1.65 1.65 0 0 0 4.68 15.08A1.65 1.65 0 0 0 3.17 14.08H3A2 2 0 1 1 3 10.08H3.09A1.65 1.65 0 0 0 4.6 9A1.65 1.65 0 0 0 4.27 7.18L4.21 7.12A2 2 0 1 1 7.04 4.29L7.1 4.35A1.65 1.65 0 0 0 8.92 4.68H9A1.65 1.65 0 0 0 10 3.17V3A2 2 0 1 1 14 3V3.09A1.65 1.65 0 0 0 15 4.6A1.65 1.65 0 0 0 16.82 4.27L16.88 4.21A2 2 0 1 1 19.71 7.04L19.65 7.1A1.65 1.65 0 0 0 19.32 8.92V9A1.65 1.65 0 0 0 20.83 10H21A2 2 0 1 1 21 14H20.91A1.65 1.65 0 0 0 19.4 15Z"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={toggleLocale}
+              aria-label={t.pwa.languageLabel}
+              className="h-7 px-2 rounded-full border border-[var(--color-border-hairline)] bg-[var(--color-surface-1)] text-[10px] font-semibold tracking-wide text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition"
+            >
+              {locale === 'ms' ? 'BM' : 'EN'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSheet('settings')}
+              aria-label={t.header.settingsAria}
+              className="h-9 w-9 -mr-1.5 rounded-full flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition shrink-0"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.65" />
+                <path
+                  d="M19.4 15A1.65 1.65 0 0 0 19.73 16.82L19.79 16.88A2 2 0 1 1 16.96 19.71L16.9 19.65A1.65 1.65 0 0 0 15.08 19.32A1.65 1.65 0 0 0 14.08 20.83V21A2 2 0 1 1 10.08 21V20.91A1.65 1.65 0 0 0 9 19.4A1.65 1.65 0 0 0 7.18 19.73L7.12 19.79A2 2 0 1 1 4.29 16.96L4.35 16.9A1.65 1.65 0 0 0 4.68 15.08A1.65 1.65 0 0 0 3.17 14.08H3A2 2 0 1 1 3 10.08H3.09A1.65 1.65 0 0 0 4.6 9A1.65 1.65 0 0 0 4.27 7.18L4.21 7.12A2 2 0 1 1 7.04 4.29L7.1 4.35A1.65 1.65 0 0 0 8.92 4.68H9A1.65 1.65 0 0 0 10 3.17V3A2 2 0 1 1 14 3V3.09A1.65 1.65 0 0 0 15 4.6A1.65 1.65 0 0 0 16.82 4.27L16.88 4.21A2 2 0 1 1 19.71 7.04L19.65 7.1A1.65 1.65 0 0 0 19.32 8.92V9A1.65 1.65 0 0 0 20.83 10H21A2 2 0 1 1 21 14H20.91A1.65 1.65 0 0 0 19.4 15Z"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
         </header>
 
         {/* Calm non-blocking IndexedDB fallback notice if private browsing blocks storage */}

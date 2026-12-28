@@ -412,3 +412,121 @@ export function analyzeSmartLoops(
   const mono = downmixToMono(channels);
   return analyzeSmartLoopsFromMono(mono, sampleRate, options);
 }
+
+/**
+ * Computes a lightweight audio content fingerprint from start/mid/end PCM samples,
+ * duration/sample count, sample rate, and channel count (never relies on filename).
+ */
+export function computeAudioContentFingerprint(
+  channels: readonly Float32Array[],
+  sampleRate: number,
+): string {
+  const chCount = channels.length;
+  const len = channels[0]?.length ?? 0;
+  let hash = 0x811c9dc5;
+
+  const mixInt = (val: number) => {
+    hash ^= val & 0xff;
+    hash = Math.imul(hash, 0x01000193);
+    hash ^= (val >>> 8) & 0xff;
+    hash = Math.imul(hash, 0x01000193);
+    hash ^= (val >>> 16) & 0xff;
+    hash = Math.imul(hash, 0x01000193);
+    hash ^= (val >>> 24) & 0xff;
+    hash = Math.imul(hash, 0x01000193);
+  };
+
+  mixInt(Math.round(sampleRate));
+  mixInt(chCount);
+  mixInt(len);
+
+  if (len > 0 && chCount > 0) {
+    const sampleCount = 32;
+    const probeStarts = [
+      0,
+      Math.max(0, Math.floor(len * 0.5) - Math.floor(sampleCount / 2)),
+      Math.max(0, len - sampleCount),
+    ];
+    const maxCh = Math.min(2, chCount);
+    for (let ch = 0; ch < maxCh; ch++) {
+      const buf = channels[ch]!;
+      for (const start of probeStarts) {
+        const end = Math.min(buf.length, start + sampleCount);
+        for (let i = start; i < end; i++) {
+          const q = Math.round((buf[i] ?? 0) * 32767);
+          mixInt(q);
+        }
+      }
+    }
+  }
+
+  return `fp-${Math.round(sampleRate)}-${chCount}-${len}-${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * Extracts a stereo/multi-channel loop segment `[startSec, endSec)` and applies a short
+ * raised-cosine crossfade across both channels at the wrap seam so looping repeats
+ * cleanly with zero click or stereo discontinuity.
+ */
+export function buildCrossfadedStereoLoop(
+  channels: readonly Float32Array[],
+  sampleRate: number,
+  startSec: number,
+  endSec: number,
+  crossfadeMs: number = 18,
+): Float32Array[] {
+  if (channels.length === 0 || sampleRate <= 0) {
+    return [];
+  }
+  const srcLen = channels[0]!.length;
+  const startIdx = Math.max(0, Math.min(srcLen - 1, Math.round(startSec * sampleRate)));
+  const endIdx = Math.max(startIdx + 1, Math.min(srcLen, Math.round(endSec * sampleRate)));
+  const segLen = endIdx - startIdx;
+
+  const requestedXfade = Math.round((sampleRate * crossfadeMs) / 1000);
+  const xfade = Math.min(Math.floor(segLen / 4), Math.max(0, requestedXfade));
+
+  // If segment is too short for crossfade, return clean sliced copy
+  if (xfade <= 2) {
+    return channels.map((ch) => ch.slice(startIdx, endIdx));
+  }
+
+  const outLen = segLen - xfade;
+  return channels.map((ch) => {
+    const out = new Float32Array(outLen);
+    // Seam wrap: blend tail [endIdx - xfade .. endIdx) fading out into head [startIdx .. startIdx + xfade) fading in
+    for (let i = 0; i < xfade; i++) {
+      const t = i / (xfade - 1);
+      const wIn = 0.5 * (1 - Math.cos(Math.PI * t));
+      const wOut = 1 - wIn;
+      const headSample = ch[startIdx + i] ?? 0;
+      const tailSample = ch[startIdx + outLen + i] ?? 0;
+      out[i] = headSample * wIn + tailSample * wOut;
+    }
+    for (let i = xfade; i < outLen; i++) {
+      out[i] = ch[startIdx + i] ?? 0;
+    }
+    return out;
+  });
+}
+
+/**
+ * Shifts a loop window forward or backward by `deltaSec` while preserving its duration
+ * and clamping cleanly within `[0, durationSec]`.
+ */
+export function shiftLoopWindow(
+  window: LoopWindow,
+  deltaSec: number,
+  durationSec: number,
+): LoopWindow {
+  if (durationSec <= 0) {
+    return { startSec: 0, endSec: 0 };
+  }
+  const span = Math.min(durationSec, Math.max(1, window.endSec - window.startSec));
+  const maxStart = Math.max(0, durationSec - span);
+  const nextStart = Math.max(0, Math.min(maxStart, window.startSec + deltaSec));
+  return {
+    startSec: nextStart,
+    endSec: Math.min(durationSec, nextStart + span),
+  };
+}

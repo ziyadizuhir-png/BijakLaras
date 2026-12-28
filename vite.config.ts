@@ -2,10 +2,16 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import pkg from './package.json' with { type: 'json' };
+
+const appVersion = pkg.version;
 
 export default defineConfig({
   // GitHub Pages project site: https://ziyadizuhir-png.github.io/BijakLaras/
   base: '/BijakLaras/',
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -48,6 +54,7 @@ export default defineConfig({
       workbox: {
         // includeAssets (icon.svg, apple-touch-icon.png), manifest.icons (pwa-*.png),
         // and manifest.webmanifest are automatically added to the precache manifest by VitePWA.
+        cacheId: `bijak-laras-v${appVersion}`,
         globPatterns: ['**/*.{js,css,html,ico,txt}'],
         cleanupOutdatedCaches: true,
         clientsClaim: false,

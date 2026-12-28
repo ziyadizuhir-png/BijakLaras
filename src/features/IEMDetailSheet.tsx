@@ -3,7 +3,7 @@ import type { ConsolidationMode } from '../types/index.ts';
 import { getTargetReferenceForRig } from '../dsp/index.ts';
 import { computeTargetChecksum, type IEMRecord, type SessionRecord } from '../db/index.ts';
 import { useAppStore } from '../store/appStore.tsx';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 import { BottomSheet } from '../components/BottomSheet.tsx';
 import { PersonalPEQCard } from '../components/PersonalPEQCard.tsx';
 
@@ -34,7 +34,7 @@ function fmtSigned(v: number): string {
 }
 
 /**
- * Per-IEM inspector, full <=10-band Personal PEQ Card (Salin / AutoEq .txt / Wavelet .txt),
+ * Per-IEM inspector, full Personal PEQ Card (Salin / AutoEq .txt / Wavelet .txt),
  * and confirmed session history bottom sheet.
  */
 export function IEMDetailSheet({
@@ -53,6 +53,7 @@ export function IEMDetailSheet({
     setPreview10Band,
     setAuditionMode,
   } = useAppStore();
+  const { t: ms } = useI18n();
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [peqSource, setPeqSource] = useState<'draft' | 'confirmed'>('draft');
   const [localMode, setLocalMode] = useState<ConsolidationMode>('full');

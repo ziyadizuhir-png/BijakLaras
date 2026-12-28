@@ -50,6 +50,7 @@ import {
   type RoutingSnapshot,
 } from './math.ts';
 import { clampSweepOffsetDb } from './sweepMath.ts';
+import { buildCrossfadedStereoLoop } from './smartLoopMath.ts';
 import {
   buildWorkletSlotCoeffs,
   RBJ_WORKLET_MAX_SLOTS,
@@ -516,7 +517,12 @@ export class BijakLarasAudioEngine {
 
     const duration = this.audioBuffer.duration;
     let startAt = this.playOffsetSec;
-    if (this.loopEndSec !== null && this.loopEndSec > this.loopStartSec) {
+    const isSubWindowLoop =
+      this.loopEndSec !== null &&
+      this.loopEndSec > this.loopStartSec &&
+      (this.loopStartSec > 0.01 || this.loopEndSec < duration - 0.01);
+
+    if (isSubWindowLoop && this.loopEndSec !== null) {
       if (startAt < this.loopStartSec || startAt >= this.loopEndSec) {
         startAt = this.loopStartSec;
       }
@@ -525,15 +531,51 @@ export class BijakLarasAudioEngine {
     }
 
     const source = ctx.createBufferSource();
-    source.buffer = this.audioBuffer;
     source.loop = true;
 
-    if (this.loopEndSec !== null && this.loopEndSec > this.loopStartSec) {
-      source.loopStart = this.loopStartSec;
-      source.loopEnd = Math.min(this.loopEndSec, duration);
+    let bufferStartOffset = startAt;
+    if (isSubWindowLoop && this.loopEndSec !== null && typeof ctx.createBuffer === 'function') {
+      const channels: Float32Array[] = [];
+      for (let ch = 0; ch < this.audioBuffer.numberOfChannels; ch++) {
+        channels.push(this.audioBuffer.getChannelData(ch));
+      }
+      const xfadeChannels = buildCrossfadedStereoLoop(
+        channels,
+        this.audioBuffer.sampleRate,
+        this.loopStartSec,
+        Math.min(this.loopEndSec, duration),
+        18,
+      );
+      if (xfadeChannels.length > 0 && xfadeChannels[0]!.length > 0) {
+        const loopBuf = ctx.createBuffer(
+          xfadeChannels.length,
+          xfadeChannels[0]!.length,
+          this.audioBuffer.sampleRate,
+        );
+        for (let ch = 0; ch < xfadeChannels.length; ch++) {
+          loopBuf.getChannelData(ch).set(xfadeChannels[ch]!);
+        }
+        source.buffer = loopBuf;
+        source.loopStart = 0;
+        source.loopEnd = loopBuf.duration;
+        bufferStartOffset = Math.max(
+          0,
+          Math.min(loopBuf.duration - 0.001, startAt - this.loopStartSec),
+        );
+      } else {
+        source.buffer = this.audioBuffer;
+        source.loopStart = this.loopStartSec;
+        source.loopEnd = Math.min(this.loopEndSec, duration);
+      }
     } else {
-      source.loopStart = 0;
-      source.loopEnd = duration;
+      source.buffer = this.audioBuffer;
+      if (this.loopEndSec !== null && this.loopEndSec > this.loopStartSec) {
+        source.loopStart = this.loopStartSec;
+        source.loopEnd = Math.min(this.loopEndSec, duration);
+      } else {
+        source.loopStart = 0;
+        source.loopEnd = duration;
+      }
     }
 
     // Short ~18ms fade-in prevents clicks when jumping into a Smart Loop window or seeking
@@ -555,7 +597,7 @@ export class BijakLarasAudioEngine {
         // Ignore already disconnected node
       }
     };
-    source.start(now, startAt);
+    source.start(now, bufferStartOffset);
 
     this.sourceNode = source;
     this.playOffsetSec = startAt;
@@ -580,9 +622,8 @@ export class BijakLarasAudioEngine {
   }
 
   /**
-   * Configures a seamless loop window (Smart Loop; null = full track loop).
-   * If playhead is already inside the new window, updates bounds in-place;
-   * otherwise jumps cleanly to `startSec` with a short 18 ms fade-in to avoid clicks.
+   * Configures a seamless stereo-crossfaded loop window (Smart Loop; null = full track loop).
+   * Always rebuilds the crossfaded loop slice cleanly with a short 18 ms fade-in while playing.
    */
   public setLoopWindow(startSec: number, endSec: number | null): void {
     const duration = this.audioBuffer?.duration ?? 0;
@@ -599,13 +640,8 @@ export class BijakLarasAudioEngine {
     const insideWindow = currentPos >= this.loopStartSec && currentPos < effectiveEnd;
 
     if (this.isPlaying) {
-      if (insideWindow && this.sourceNode) {
-        this.sourceNode.loopStart = this.loopStartSec;
-        this.sourceNode.loopEnd = effectiveEnd;
-      } else {
-        this.playOffsetSec = this.loopStartSec;
-        void this.play(0.018);
-      }
+      this.playOffsetSec = insideWindow ? currentPos : this.loopStartSec;
+      void this.play(0.018);
     } else if (!insideWindow) {
       this.playOffsetSec = this.loopStartSec;
     }

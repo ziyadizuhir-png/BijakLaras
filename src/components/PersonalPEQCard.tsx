@@ -3,6 +3,8 @@ import type {
   ConfirmedPEQSnapshot,
   ConsolidationMode,
   ConsolidationResult,
+  ExportHardwareConstraints,
+  ExportPresetId,
   LayerAState,
   LayerBFilter,
   PEQFilter,
@@ -10,15 +12,18 @@ import type {
 import {
   buildPeqFilename,
   buildWaveletFilename,
+  classifyRmseQuality,
   computeModeResponseForWavelet,
   consolidatePEQ,
   DEFAULT_SAMPLE_RATE,
+  EXPORT_HARDWARE_PRESETS,
   formatAutoEqPEQ,
   formatWaveletGraphicEQ,
   MAX_PEQ_BANDS,
+  type RmseQualityTier,
 } from '../dsp/index.ts';
 import { copyTextToClipboard, downloadTextFile } from '../utils/fileExport.ts';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 
 export interface PersonalPEQCardProps {
   iemId: string;
@@ -39,11 +44,25 @@ export interface PersonalPEQCardProps {
   frozenSnapshot?: ConfirmedPEQSnapshot;
 }
 
+function rmseBadgeClass(tier: RmseQualityTier): string {
+  if (tier === 'accurate') {
+    return 'bg-[var(--color-verified)]/15 text-[var(--color-verified)] border-[var(--color-verified)]/30';
+  }
+  if (tier === 'good') {
+    return 'bg-[var(--color-accent)]/15 text-[var(--color-accent)] border-[var(--color-accent)]/30';
+  }
+  if (tier === 'fair') {
+    return 'bg-white/[0.08] text-[var(--color-text-primary)] border-[var(--color-border-hairline)]';
+  }
+  return 'bg-[var(--color-caution)]/15 text-[var(--color-caution)] border-[var(--color-caution)]/35';
+}
+
 /**
- * Full Jobs-era dark OLED Personal PEQ Card (hard max 10 bands):
+ * Full Jobs-era dark OLED Hardware-Aware Personal PEQ Card:
+ *  - Export-only hardware profile selector: Standard 10-Band | TWS 5-Band PK | Custom
  *  - Conditional `Penuh` | `Laras` | `Peak/Dip` switcher (rendered ONLY when active Layer B exists)
  *  - Live `Enjin Penuh` vs `Pratonton PEQ 10-Band` toggle when viewing the active IEM
- *  - Compact tabular-nums filter table preserving Layer B Peak/Dip tags verbatim
+ *  - Honest RMSE quality badge + 1-line Wavelet pre-consolidation note
  *  - 1-tap Salin PEQ, Muat Turun AutoEq .txt, and Eksport Wavelet 127-band GraphicEQ .txt
  *
  * STRICT: NEVER displayed on Tab 1: Laras; NEVER includes Master Volume or listeningTrimDb.
@@ -64,7 +83,29 @@ export function PersonalPEQCard({
   sourceLabel,
   frozenSnapshot,
 }: PersonalPEQCardProps) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+
+  // Hardware-aware export constraints (lives strictly inside the Export card)
+  const [presetId, setPresetId] = useState<ExportPresetId>('standard10');
+  const [customBands, setCustomBands] = useState<number>(5);
+  const [customAllowShelves, setCustomAllowShelves] = useState<boolean>(false);
+  const [customMaxGain, setCustomMaxGain] = useState<number>(12);
+  const [customMaxQ, setCustomMaxQ] = useState<number>(8);
+
+  const hardwareConstraints = useMemo<ExportHardwareConstraints>(() => {
+    if (presetId === 'standard10') return EXPORT_HARDWARE_PRESETS.standard10;
+    if (presetId === 'tws5pk') return EXPORT_HARDWARE_PRESETS.tws5pk;
+    return {
+      presetId: 'custom',
+      maxBands: customBands,
+      allowShelves: customAllowShelves,
+      minGain: -customMaxGain,
+      maxGain: customMaxGain,
+      minQ: 0.5,
+      maxQ: customMaxQ,
+    };
+  }, [presetId, customBands, customAllowShelves, customMaxGain, customMaxQ]);
 
   const activeLayerB = useMemo(
     () => layerBFilters.filter((f) => f.enabled && Math.abs(f.gain) > 1e-9),
@@ -81,8 +122,11 @@ export function PersonalPEQCard({
     return map;
   }, [layerBFilters]);
 
+  // Frozen snapshot applies only for Standard 10-Band matching mode; hardware-constrained exports optimize fresh
   const usingFrozenSnapshot =
-    frozenSnapshot !== undefined && frozenSnapshot.mode === effectiveMode;
+    presetId === 'standard10' &&
+    frozenSnapshot !== undefined &&
+    frozenSnapshot.mode === effectiveMode;
 
   const result = useMemo<ConsolidationResult>(() => {
     if (usingFrozenSnapshot && frozenSnapshot) {
@@ -121,6 +165,7 @@ export function PersonalPEQCard({
       freqs,
       mode: effectiveMode,
       sampleRate: frozenSnapshot?.sampleRate ?? sampleRate,
+      constraints: hardwareConstraints,
     });
   }, [
     usingFrozenSnapshot,
@@ -132,9 +177,19 @@ export function PersonalPEQCard({
     freqs,
     effectiveMode,
     sampleRate,
+    hardwareConstraints,
   ]);
 
   const peqText = useMemo(() => formatAutoEqPEQ(result), [result]);
+  const rmseTier = classifyRmseQuality(result.rmseDb);
+  const rmseLabel =
+    rmseTier === 'accurate'
+      ? t.peqCard.rmseAccurate
+      : rmseTier === 'good'
+        ? t.peqCard.rmseGood
+        : rmseTier === 'fair'
+          ? t.peqCard.rmseFair
+          : t.peqCard.rmseLimited;
 
   const handleCopy = async () => {
     const ok = await copyTextToClipboard(peqText);
@@ -164,12 +219,18 @@ export function PersonalPEQCard({
   };
 
   const modeOptions: Array<{ id: ConsolidationMode; label: string }> = [
-    { id: 'full', label: ms.peqCard.modeFull },
-    { id: 'tasteOnly', label: ms.peqCard.modeTaste },
-    { id: 'sweepOnly', label: ms.peqCard.modeSweep },
+    { id: 'full', label: t.peqCard.modeFull },
+    { id: 'tasteOnly', label: t.peqCard.modeTaste },
+    { id: 'sweepOnly', label: t.peqCard.modeSweep },
   ];
 
-  const isExhausted = result.bandCount === 10 && result.tonalSlotsExhausted;
+  const hardwarePresets: Array<{ id: ExportPresetId; label: string }> = [
+    { id: 'standard10', label: t.peqCard.presetStandard10 },
+    { id: 'tws5pk', label: t.peqCard.presetTws5Pk },
+    { id: 'custom', label: t.peqCard.presetCustom },
+  ];
+
+  const isExhausted = result.bandCount === result.maxBands && result.tonalSlotsExhausted;
 
   return (
     <section className="rounded-2xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-3">
@@ -178,7 +239,7 @@ export function PersonalPEQCard({
         <div className="space-y-0.5">
           <div className="flex items-center gap-2">
             <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--color-text-primary)]">
-              {ms.peqCard.title}
+              {t.peqCard.title}
             </h3>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums border ${
@@ -187,7 +248,7 @@ export function PersonalPEQCard({
                   : 'border-[var(--color-border-hairline)] bg-[var(--color-surface-1)] text-[var(--color-text-primary)]'
               }`}
             >
-              {ms.confirmSheet.bandsValue(result.bandCount, result.maxBands)}
+              {t.confirmSheet.bandsValue(result.bandCount, result.maxBands)}
             </span>
           </div>
           {sourceLabel && (
@@ -207,11 +268,126 @@ export function PersonalPEQCard({
           </div>
           {!compact && (
             <div className="text-[10px] text-[var(--color-text-muted)]">
-              {ms.peqCard.preampNote}
+              {t.peqCard.preampNote}
             </div>
           )}
         </div>
       </div>
+
+      {/* Hardware Profile Constraints (Export Card ONLY — never on Laras) */}
+      {!compact && (
+        <div className="space-y-2">
+          <span className="block text-[11px] font-medium text-[var(--color-text-muted)]">
+            {t.peqCard.hardwareProfileLabel}
+          </span>
+          <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
+            {hardwarePresets.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setPresetId(p.id)}
+                className={`py-1.5 px-1 rounded-lg text-[11px] font-medium transition truncate ${
+                  presetId === p.id
+                    ? 'bg-[var(--color-surface-2)] text-[var(--color-text-primary)] border border-white/[0.12]'
+                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          {presetId === 'custom' && (
+            <div className="rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-3 space-y-2.5 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--color-text-muted)]">{t.peqCard.customBandsLabel}</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={1}
+                    max={10}
+                    step={1}
+                    value={customBands}
+                    onChange={(e) => setCustomBands(Number(e.target.value))}
+                    className="w-24 accent-[var(--color-accent)]"
+                  />
+                  <span className="w-6 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
+                    {customBands}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--color-text-muted)]">
+                  {t.peqCard.customFilterTypesLabel}
+                </span>
+                <div className="inline-flex p-0.5 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
+                  <button
+                    type="button"
+                    onClick={() => setCustomAllowShelves(false)}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-medium ${
+                      !customAllowShelves
+                        ? 'bg-[var(--color-accent)] text-white'
+                        : 'text-[var(--color-text-muted)]'
+                    }`}
+                  >
+                    {t.peqCard.customPkOnly}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCustomAllowShelves(true)}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-medium ${
+                      customAllowShelves
+                        ? 'bg-[var(--color-accent)] text-white'
+                        : 'text-[var(--color-text-muted)]'
+                    }`}
+                  >
+                    {t.peqCard.customPkShelf}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--color-text-muted)]">
+                  {t.peqCard.customGainRangeLabel}
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={3}
+                    max={15}
+                    step={1}
+                    value={customMaxGain}
+                    onChange={(e) => setCustomMaxGain(Number(e.target.value))}
+                    className="w-24 accent-[var(--color-accent)]"
+                  />
+                  <span className="w-10 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
+                    ±{customMaxGain}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--color-text-muted)]">{t.peqCard.customQRangeLabel}</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={2}
+                    max={12}
+                    step={1}
+                    value={customMaxQ}
+                    onChange={(e) => setCustomMaxQ(Number(e.target.value))}
+                    className="w-24 accent-[var(--color-accent)]"
+                  />
+                  <span className="w-10 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
+                    ≤{customMaxQ}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Conditional Mode Switcher (ONLY when active Layer B filters exist) */}
       {hasLayerB && (
@@ -245,7 +421,7 @@ export function PersonalPEQCard({
                 : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
             }`}
           >
-            {ms.confirmSheet.branchFull}
+            {t.confirmSheet.branchFull}
           </button>
           <button
             type="button"
@@ -256,13 +432,13 @@ export function PersonalPEQCard({
                 : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
             }`}
           >
-            {ms.confirmSheet.branch10Band}
+            {t.confirmSheet.branch10Band}
           </button>
         </div>
       ) : (
         !compact && (
           <p className="text-[11px] text-[var(--color-text-muted)]">
-            {ms.peqCard.loadToPreviewHint}
+            {t.peqCard.loadToPreviewHint}
           </p>
         )
       )}
@@ -270,26 +446,26 @@ export function PersonalPEQCard({
       {/* Contextual Notices */}
       {result.headroomWarning && (
         <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3 py-2 text-[11px] leading-snug text-[var(--color-caution)]">
-          {ms.confirmSheet.headroomWarning}
+          {t.confirmSheet.headroomWarning}
         </div>
       )}
 
       {effectiveMode === 'sweepOnly' && result.dialedOnTunedCurve && (
         <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
-          {ms.peqCard.sweepOnTunedNote}
+          {t.peqCard.sweepOnTunedNote}
         </p>
       )}
 
       {result.tonalSlotsExhausted && (
         <p className="text-[11px] leading-snug text-[var(--color-caution)]">
-          {ms.peakDipSheet.tonalSlotsExhaustedNote}
+          {t.peakDipSheet.tonalSlotsExhaustedNote}
         </p>
       )}
 
       {/* Compact Filter Table */}
       {result.filters.length === 0 ? (
         <p className="rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-3 py-2.5 text-[12px] text-[var(--color-text-muted)] text-center">
-          {ms.peqCard.flatNotice}
+          {t.peqCard.flatNotice}
         </p>
       ) : (
         <div className="rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] overflow-hidden">
@@ -297,10 +473,10 @@ export function PersonalPEQCard({
             <thead>
               <tr className="border-b border-[var(--color-border-hairline)] text-[10px] uppercase tracking-wider text-[var(--color-text-muted)]">
                 <th className="py-1.5 pl-2.5 pr-1 font-medium">#</th>
-                <th className="py-1.5 px-1 font-medium">{ms.peqCard.colType}</th>
-                <th className="py-1.5 px-1 font-medium text-right">{ms.peqCard.colFc}</th>
-                <th className="py-1.5 px-1 font-medium text-right">{ms.peqCard.colGain}</th>
-                <th className="py-1.5 pl-1 pr-2.5 font-medium text-right">{ms.peqCard.colQ}</th>
+                <th className="py-1.5 px-1 font-medium">{t.peqCard.colType}</th>
+                <th className="py-1.5 px-1 font-medium text-right">{t.peqCard.colFc}</th>
+                <th className="py-1.5 px-1 font-medium text-right">{t.peqCard.colGain}</th>
+                <th className="py-1.5 pl-1 pr-2.5 font-medium text-right">{t.peqCard.colQ}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--color-border-hairline)] text-[12px]">
@@ -316,12 +492,12 @@ export function PersonalPEQCard({
                         <span>{f.type}</span>
                         {layerBKind === 'peak' && (
                           <span className="rounded px-1 py-[1px] text-[9px] font-semibold bg-[var(--color-caution)]/15 text-[var(--color-caution)]">
-                            {ms.peakDipSheet.peakTag}
+                            {t.peakDipSheet.peakTag}
                           </span>
                         )}
                         {layerBKind === 'dip' && (
                           <span className="rounded px-1 py-[1px] text-[9px] font-semibold bg-[var(--color-accent)]/15 text-[var(--color-accent)]">
-                            {ms.peakDipSheet.dipTag}
+                            {t.peakDipSheet.dipTag}
                           </span>
                         )}
                       </span>
@@ -343,15 +519,29 @@ export function PersonalPEQCard({
         </div>
       )}
 
-      {/* Subtle Fit RMSE & Immutable Snapshot Metadata Footer */}
-      {effectiveMode !== 'sweepOnly' && result.tonalBudget > 0 && result.bandCount > 0 && (
-        <div className="text-[10px] text-[var(--color-text-muted)] tabular-nums text-right">
-          {ms.peqCard.fitAccuracy(result.rmseDb, result.maxErrorDb)}
+      {/* Honest RMSE Quality Indicator & Snapshot Metadata */}
+      {effectiveMode !== 'sweepOnly' && result.bandCount > 0 && (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums">
+            <span
+              className={`rounded-full border px-2 py-0.5 font-semibold ${rmseBadgeClass(rmseTier)}`}
+            >
+              {rmseLabel}
+            </span>
+            <span className="text-[var(--color-text-muted)]">
+              {t.peqCard.fitAccuracy(result.rmseDb, result.maxErrorDb)}
+            </span>
+          </div>
+          {rmseTier === 'limited' && (
+            <p className="text-[11px] leading-snug text-[var(--color-caution)]">
+              {t.peqCard.rmseLimitedHint}
+            </p>
+          )}
         </div>
       )}
       {usingFrozenSnapshot && frozenSnapshot && (
         <div className="text-[10px] text-[var(--color-text-muted)] tabular-nums text-right">
-          {ms.peqCard.snapshotMeta(frozenSnapshot.sampleRate, frozenSnapshot.solverVersion)}
+          {t.peqCard.snapshotMeta(frozenSnapshot.sampleRate, frozenSnapshot.solverVersion)}
         </div>
       )}
 
@@ -367,7 +557,7 @@ export function PersonalPEQCard({
                 : 'bg-[var(--color-accent)] text-white'
             }`}
           >
-            {copied ? ms.peqCard.copiedDone : ms.peqCard.copyPeq}
+            {copied ? t.peqCard.copiedDone : t.peqCard.copyPeq}
           </button>
 
           <button
@@ -375,7 +565,7 @@ export function PersonalPEQCard({
             onClick={handleDownloadPeq}
             className="min-h-[44px] rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[13px] font-semibold text-[var(--color-text-primary)] hover:bg-white/[0.06] active:scale-[0.98] transition"
           >
-            {ms.peqCard.downloadPeq}
+            {t.peqCard.downloadPeq}
           </button>
         </div>
 
@@ -384,8 +574,14 @@ export function PersonalPEQCard({
           onClick={handleDownloadWavelet}
           className="w-full min-h-[40px] rounded-xl bg-transparent border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-white/[0.04] transition"
         >
-          {ms.peqCard.exportWavelet}
+          {t.peqCard.exportWavelet}
         </button>
+
+        {!compact && (
+          <p className="text-[10px] leading-snug text-[var(--color-text-muted)]">
+            {t.peqCard.waveletDiffNote}
+          </p>
+        )}
       </div>
     </section>
   );

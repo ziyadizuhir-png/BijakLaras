@@ -6,7 +6,7 @@ import {
 } from '../dsp/index.ts';
 import { deserializeFRCurve, type IEMRecord } from '../db/index.ts';
 import { useAppStore, type NewIemWizardPreset } from '../store/appStore.tsx';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 import { BottomSheet } from '../components/BottomSheet.tsx';
 
 export interface AddEditIEMSheetProps {
@@ -22,7 +22,7 @@ const RIG_OPTIONS: RigType[] = ['BK-5128', 'IEC-711', 'OTHER'];
 
 /**
  * Create / Edit / Re-import FR bottom sheet for the IEM collection.
- * Supports New IEM AutoEQ toward rig-isolated dampened My Sound (Phase 5).
+ * Supports New IEM AutoEQ toward rig-isolated dampened My Sound.
  */
 export function AddEditIEMSheet({
   open,
@@ -33,6 +33,7 @@ export function AddEditIEMSheet({
   onSaved,
 }: AddEditIEMSheetProps) {
   const { getMySoundForRig, saveIemRecord } = useAppStore();
+  const { t: ms } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [name, setName] = useState('');

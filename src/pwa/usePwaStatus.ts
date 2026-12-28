@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useAppStore } from '../store/appStore.tsx';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -54,7 +54,8 @@ function detectIosSafari(): boolean {
 }
 
 export function PwaStatusProvider({ children }: { children: ReactNode }) {
-  const { showToast } = useAppStore();
+  const { showToast, flushPendingWrites } = useAppStore();
+  const { t } = useI18n();
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
   const offlineToastShownRef = useRef(false);
 
@@ -87,10 +88,10 @@ export function PwaStatusProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (offlineReady && !offlineToastShownRef.current) {
       offlineToastShownRef.current = true;
-      showToast(ms.pwa.offlineReadyToast);
+      showToast(t.pwa.offlineReadyToast);
       setOfflineReady(false);
     }
-  }, [offlineReady, setOfflineReady, showToast]);
+  }, [offlineReady, setOfflineReady, showToast, t.pwa.offlineReadyToast]);
 
   // Listen for beforeinstallprompt and appinstalled events
   useEffect(() => {
@@ -143,9 +144,15 @@ export function PwaStatusProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Safe PWA update: flush all pending IndexedDB draft/trim writes BEFORE skipWaiting & reload
   const updateServiceWorker = useCallback(async () => {
+    try {
+      await flushPendingWrites();
+    } catch {
+      // Storage error already surfaced via store banner; proceed only after flush attempt settles
+    }
     await registerUpdateSw(true);
-  }, [registerUpdateSw]);
+  }, [flushPendingWrites, registerUpdateSw]);
 
   const dismissUpdate = useCallback(() => {
     setNeedRefresh(false);
@@ -154,21 +161,21 @@ export function PwaStatusProvider({ children }: { children: ReactNode }) {
   const checkForUpdates = useCallback(async () => {
     const reg = registrationRef.current;
     if (!reg) {
-      showToast(ms.pwa.upToDateToast);
+      showToast(t.pwa.upToDateToast);
       return;
     }
     setCheckingUpdate(true);
     try {
       await reg.update();
       if (!reg.waiting && !needRefresh) {
-        showToast(ms.pwa.upToDateToast);
+        showToast(t.pwa.upToDateToast);
       }
     } catch {
-      showToast(ms.pwa.upToDateToast);
+      showToast(t.pwa.upToDateToast);
     } finally {
       setCheckingUpdate(false);
     }
-  }, [needRefresh, showToast]);
+  }, [needRefresh, showToast, t.pwa.upToDateToast]);
 
   const triggerInstall = useCallback(async () => {
     if (!installPromptEvent) return;
@@ -185,11 +192,11 @@ export function PwaStatusProvider({ children }: { children: ReactNode }) {
     try {
       const granted = await storage.persist();
       setStoragePersisted(Boolean(granted));
-      showToast(granted ? ms.pwa.storageGrantedToast : ms.pwa.storageDeniedToast);
+      showToast(granted ? t.pwa.storageGrantedToast : t.pwa.storageDeniedToast);
     } catch {
-      showToast(ms.pwa.storageDeniedToast);
+      showToast(t.pwa.storageDeniedToast);
     }
-  }, [showToast]);
+  }, [showToast, t.pwa.storageGrantedToast, t.pwa.storageDeniedToast]);
 
   const value = useMemo<PwaStatusValue>(
     () => ({

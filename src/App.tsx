@@ -1,3 +1,4 @@
+import { I18nProvider } from './i18n/index.tsx';
 import { AppStoreProvider, useAppStore } from './store/appStore.tsx';
 import { PwaStatusProvider } from './pwa/usePwaStatus.ts';
 import { AppShell } from './components/AppShell.tsx';
@@ -37,10 +38,12 @@ function BijakLarasContent() {
 
 export default function App() {
   return (
-    <AppStoreProvider>
-      <PwaStatusProvider>
-        <BijakLarasContent />
-      </PwaStatusProvider>
-    </AppStoreProvider>
+    <I18nProvider>
+      <AppStoreProvider>
+        <PwaStatusProvider>
+          <BijakLarasContent />
+        </PwaStatusProvider>
+      </AppStoreProvider>
+    </I18nProvider>
   );
 }

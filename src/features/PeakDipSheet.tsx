@@ -18,7 +18,7 @@ import {
   type SweepToneMode,
 } from '../audio/index.ts';
 import { useAppStore } from '../store/appStore.tsx';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 import { BottomSheet } from '../components/BottomSheet.tsx';
 import { SlimVolumeBar } from '../components/SlimVolumeBar.tsx';
 import { PersonalPEQCard } from '../components/PersonalPEQCard.tsx';
@@ -77,6 +77,7 @@ export function PeakDipSheet() {
     setAuditionMode,
     ensureMusicPlaying,
   } = useAppStore();
+  const { t: ms } = useI18n();
 
   const [fullRange, setFullRange] = useState(false);
   const [showOptions, setShowOptions] = useState(false);

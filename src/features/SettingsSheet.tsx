@@ -8,14 +8,15 @@ import {
 } from '../db/index.ts';
 import { useAppStore } from '../store/appStore.tsx';
 import { usePwaStatus } from '../pwa/usePwaStatus.ts';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
+import { APP_VERSION_LABEL } from '../version.ts';
 import { BottomSheet } from '../components/BottomSheet.tsx';
 
 const RIG_OPTIONS: RigType[] = ['BK-5128', 'IEC-711', 'OTHER'];
 
-function formatDateShort(ts: number): string {
+function formatDateShort(ts: number, locale: 'ms' | 'en'): string {
   try {
-    return new Date(ts).toLocaleDateString('ms-MY', {
+    return new Date(ts).toLocaleDateString(locale === 'en' ? 'en-US' : 'ms-MY', {
       day: 'numeric',
       month: 'short',
       year: 'numeric',
@@ -30,7 +31,7 @@ function formatDateShort(ts: number): string {
  *  - Audio engine telemetry & Track Loudness Trim toggle
  *  - Active JM-1 / DF target inspection per rig (with persisted IndexedDB custom targets & checksum)
  *  - Versioned JSON Backup & Restore (preview -> Gabung Data vs Ganti Semua)
- *  - Aplikasi & Offline (PWA install, update check, persistent storage status)
+ *  - Aplikasi & Offline (Language BM/EN, App Version v1.0.1, PWA install, update check, persistent storage)
  *  - Double-confirmed Reset Semua Data
  */
 export function SettingsSheet() {
@@ -46,6 +47,7 @@ export function SettingsSheet() {
   } = useAppStore();
 
   const pwa = usePwaStatus();
+  const { locale, setLocale, t: ms } = useI18n();
 
   const [selectedRig, setSelectedRig] = useState<RigType>(state.activeIem.rigType);
   const [importKind, setImportKind] = useState<TargetKind>('final_base_target');
@@ -381,7 +383,7 @@ export function SettingsSheet() {
                 {ms.settingsSheet.backupPreviewTitle}
               </span>
               <span className="text-[11px] tabular-nums text-[var(--color-text-muted)]">
-                {formatDateShort(pendingBackup.summary.exportedAt)}
+                {formatDateShort(pendingBackup.summary.exportedAt, locale)}
               </span>
             </div>
             <p className="text-[12px] tabular-nums text-[var(--color-text-muted)]">
@@ -431,13 +433,48 @@ export function SettingsSheet() {
         )}
       </section>
 
-      {/* 4. Aplikasi & Offline (PWA Install, Update Check, Storage Persistence) */}
+      {/* 4. Aplikasi & Offline (Language, Version, PWA Install, Update Check, Storage Persistence) */}
       <section className="space-y-2.5 pt-2 border-t border-[var(--color-border-hairline)]">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
           {ms.pwa.sectionHeading}
         </h2>
 
         <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] divide-y divide-[var(--color-border-hairline)]">
+          <div className="flex items-center justify-between px-3.5 py-2.5 text-[13px]">
+            <span className="text-[var(--color-text-muted)]">{ms.pwa.languageLabel}</span>
+            <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
+              <button
+                type="button"
+                onClick={() => setLocale('ms')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
+                  locale === 'ms'
+                    ? 'bg-[var(--color-accent)] text-white'
+                    : 'text-[var(--color-text-muted)]'
+                }`}
+              >
+                BM
+              </button>
+              <button
+                type="button"
+                onClick={() => setLocale('en')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
+                  locale === 'en'
+                    ? 'bg-[var(--color-accent)] text-white'
+                    : 'text-[var(--color-text-muted)]'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between px-3.5 py-2.5 text-[13px]">
+            <span className="text-[var(--color-text-muted)]">{ms.pwa.versionLabel}</span>
+            <span className="font-mono text-[12px] font-semibold tabular-nums text-[var(--color-text-primary)]">
+              {APP_VERSION_LABEL}
+            </span>
+          </div>
+
           <div className="flex items-center justify-between px-3.5 py-2.5 text-[13px]">
             <span className="text-[var(--color-text-muted)]">{ms.pwa.statusLabel}</span>
             <span

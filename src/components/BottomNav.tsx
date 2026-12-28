@@ -1,5 +1,5 @@
 import type { AppTab } from '../store/appStore.tsx';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 
 export interface BottomNavProps {
   activeTab: AppTab;
@@ -7,10 +7,11 @@ export interface BottomNavProps {
 }
 
 export function BottomNav({ activeTab, onSelect }: BottomNavProps) {
+  const { t } = useI18n();
   const items: Array<{ id: AppTab; label: string; icon: (active: boolean) => React.ReactNode }> = [
     {
       id: 'laras',
-      label: ms.tabs.laras,
+      label: t.tabs.laras,
       icon: () => (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
@@ -27,7 +28,7 @@ export function BottomNav({ activeTab, onSelect }: BottomNavProps) {
     },
     {
       id: 'iem',
-      label: ms.tabs.iem,
+      label: t.tabs.iem,
       icon: () => (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
@@ -43,7 +44,7 @@ export function BottomNav({ activeTab, onSelect }: BottomNavProps) {
     },
     {
       id: 'mysound',
-      label: ms.tabs.mysound,
+      label: t.tabs.mysound,
       icon: () => (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path

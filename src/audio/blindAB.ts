@@ -1,27 +1,35 @@
 /**
- * Randomized 3-Trial Blind A/B Verification Gate logic (pure TypeScript).
+ * Randomized 3–4 Trial Blind A/B Verification Gate logic (pure TypeScript).
  *
- * Rules from AGENT.md:
- *  - Each trial randomly maps Pilihan A and Pilihan B to `tuned` vs `baseline` (`jm1Base` if Layer 0 active, else `raw`).
- *  - Consistently choosing `tuned` (>= 2/3) -> `tuned_preferred` (`qualityWeight = 1.0`, `blindVerified = true`).
- *  - Consistently choosing `baseline` (>= 2/3) -> `baseline_preferred` (`qualityWeight = 1.0`, `blindVerified = true`),
- *    offering the user a choice to save pure neutral (`Layer A = 0`) without mutating Layer A unless accepted.
- *  - Skipping -> `skipped` (`qualityWeight = 0.5`, `blindVerified = false`).
+ * Scientific honesty guarantees (v1.0.1):
+ *  1. Music MUST be loaded and both Slot A & Slot B MUST be auditioned before confirming a trial.
+ *  2. Empty / 0-completed-trial evaluation returns `blindVerified: false` and `qualityWeight: 0`.
+ *  3. Taste comparison strictly isolates Layer B (`layerBBypassed: true`), comparing
+ *     `Layer 0` (or `raw`) against `Layer 0 + Layer A` ONLY.
+ *  4. If Baseline wins and the user still insists on saving Tuned, `resolveBlindABSaveMetadata`
+ *     forces `blindVerified: false` with low `qualityWeight` (0.25) — never transferring verified status.
+ *  5. Supports an explicit `"Tiada Beza" / "No Difference"` (`'tie'`) option so users never guess randomly.
  */
 
 import type { AuditionMode } from './math.ts';
 
 export type BlindABRole = 'tuned' | 'baseline';
 export type BlindABSlot = 'A' | 'B';
-export type BlindABOutcome = 'tuned_preferred' | 'baseline_preferred' | 'skipped';
+export type BlindABChoice = BlindABSlot | 'tie';
+export type BlindABChosenRole = BlindABRole | 'tie';
+export type BlindABOutcome =
+  | 'tuned_preferred'
+  | 'baseline_preferred'
+  | 'inconclusive'
+  | 'skipped';
 
 export interface BlindABTrial {
   index: number;
   baselineMode: 'jm1Base' | 'raw';
   slotA: BlindABRole;
   slotB: BlindABRole;
-  chosenSlot: BlindABSlot | null;
-  chosenRole: BlindABRole | null;
+  chosenSlot: BlindABChoice | null;
+  chosenRole: BlindABChosenRole | null;
 }
 
 export interface BlindABEvaluation {
@@ -30,21 +38,57 @@ export interface BlindABEvaluation {
   blindVerified: boolean;
   tunedWins: number;
   baselineWins: number;
+  tieCount: number;
   completedTrials: number;
+  totalTrials: number;
+}
+
+export interface BlindABSlotRouting {
+  auditionMode: AuditionMode;
+  /** Strictly true during Blind A/B taste gate so Layer B Peak & Dip never skews tonal preference. */
+  layerBBypassed: true;
+  preview10Band: false;
+}
+
+export interface BlindABConfirmGuardInput {
+  hasTrack: boolean;
+  auditionedA: boolean;
+  auditionedB: boolean;
+  selectedChoice: BlindABChoice | null;
+}
+
+export const LOSING_TUNED_SAVE_WEIGHT = 0.25;
+export const INCONCLUSIVE_SAVE_WEIGHT = 0.35;
+export const SKIPPED_SAVE_WEIGHT = 0.5;
+
+/**
+ * Pure guard enforcing that a Blind A/B trial can ONLY be confirmed when:
+ *  - a local track is loaded (`hasTrack === true`),
+ *  - both Slot A and Slot B have actually been auditioned (`auditionedA && auditionedB`), and
+ *  - a choice ('A', 'B', or 'tie') has been selected.
+ */
+export function canConfirmBlindABTrial(input: BlindABConfirmGuardInput): boolean {
+  return (
+    input.hasTrack &&
+    input.auditionedA &&
+    input.auditionedB &&
+    input.selectedChoice !== null
+  );
 }
 
 /**
- * Creates a randomized 3-trial Blind A/B session.
+ * Creates a randomized 3-trial (or 4-trial) Blind A/B session.
  */
 export function createBlindABSession(
   hasLayer0: boolean,
   rng: () => number = Math.random,
   trialCount: number = 3,
 ): BlindABTrial[] {
+  const safeCount = Math.max(1, Math.min(4, Math.round(trialCount)));
   const baselineMode: 'jm1Base' | 'raw' = hasLayer0 ? 'jm1Base' : 'raw';
   const trials: BlindABTrial[] = [];
 
-  for (let i = 0; i < trialCount; i++) {
+  for (let i = 0; i < safeCount; i++) {
     const aIsTuned = rng() < 0.5;
     trials.push({
       index: i,
@@ -68,19 +112,33 @@ export function getTrialSlotAuditionMode(trial: BlindABTrial, slot: BlindABSlot)
 }
 
 /**
- * Immutably records the user's chosen slot ('A' or 'B') for a trial index.
+ * Returns the complete engine routing for a Blind A/B taste-check slot.
+ * Strictly forces `layerBBypassed: true` and `preview10Band: false` so Layer B sibilance cuts
+ * NEVER contaminate Layer A tonal taste verification.
+ */
+export function getBlindABSlotRouting(trial: BlindABTrial, slot: BlindABSlot): BlindABSlotRouting {
+  return {
+    auditionMode: getTrialSlotAuditionMode(trial, slot),
+    layerBBypassed: true,
+    preview10Band: false,
+  };
+}
+
+/**
+ * Immutably records the user's chosen option ('A', 'B', or 'tie' = No Difference) for a trial index.
  */
 export function recordBlindABChoice(
   trials: readonly BlindABTrial[],
   trialIndex: number,
-  slot: BlindABSlot,
+  choice: BlindABChoice,
 ): BlindABTrial[] {
   return trials.map((trial, idx) => {
     if (idx !== trialIndex) return trial;
-    const chosenRole = slot === 'A' ? trial.slotA : trial.slotB;
+    const chosenRole: BlindABChosenRole =
+      choice === 'tie' ? 'tie' : choice === 'A' ? trial.slotA : trial.slotB;
     return {
       ...trial,
-      chosenSlot: slot,
+      chosenSlot: choice,
       chosenRole,
     };
   });
@@ -88,13 +146,18 @@ export function recordBlindABChoice(
 
 /**
  * Evaluates completed (or skipped) Blind A/B trials to determine qualityWeight and verification status.
+ *  - Empty / 0 completed trials (when not skipped): `blindVerified: false`, `qualityWeight: 0`.
+ *  - Skipped: `blindVerified: false`, `qualityWeight: 0.5`.
+ *  - Strict majority (>= ceil(n/2) and > opponent): `tuned_preferred` or `baseline_preferred` (`blindVerified: true`, `1.0`).
+ *  - Ties / split decisions: `inconclusive` (`blindVerified: false`, `0.35`).
  */
 export function evaluateBlindAB(
   trials: readonly BlindABTrial[],
-  skipped: boolean,
+  skipped: boolean = false,
 ): BlindABEvaluation {
   let tunedWins = 0;
   let baselineWins = 0;
+  let tieCount = 0;
   let completedTrials = 0;
 
   for (let i = 0; i < trials.length; i++) {
@@ -105,38 +168,109 @@ export function evaluateBlindAB(
     } else if (t.chosenRole === 'baseline') {
       baselineWins++;
       completedTrials++;
+    } else if (t.chosenRole === 'tie') {
+      tieCount++;
+      completedTrials++;
     }
   }
+
+  const totalTrials = trials.length;
 
   if (skipped) {
     return {
       outcome: 'skipped',
-      qualityWeight: 0.5,
+      qualityWeight: SKIPPED_SAVE_WEIGHT,
       blindVerified: false,
       tunedWins,
       baselineWins,
+      tieCount,
       completedTrials,
+      totalTrials,
     };
   }
 
-  const majority = Math.ceil(trials.length / 2);
-  if (tunedWins >= majority) {
+  // Bug fix #2: empty / 0 completed trials can NEVER be verified or carry positive weight
+  if (totalTrials === 0 || completedTrials === 0) {
+    return {
+      outcome: 'inconclusive',
+      qualityWeight: 0,
+      blindVerified: false,
+      tunedWins,
+      baselineWins,
+      tieCount,
+      completedTrials: 0,
+      totalTrials,
+    };
+  }
+
+  const majority = Math.floor(totalTrials / 2) + 1;
+
+  if (tunedWins >= majority && tunedWins > baselineWins) {
     return {
       outcome: 'tuned_preferred',
       qualityWeight: 1.0,
       blindVerified: true,
       tunedWins,
       baselineWins,
+      tieCount,
       completedTrials,
+      totalTrials,
+    };
+  }
+
+  if (baselineWins >= majority && baselineWins > tunedWins) {
+    return {
+      outcome: 'baseline_preferred',
+      qualityWeight: 1.0,
+      blindVerified: true,
+      tunedWins,
+      baselineWins,
+      tieCount,
+      completedTrials,
+      totalTrials,
     };
   }
 
   return {
-    outcome: 'baseline_preferred',
-    qualityWeight: 1.0,
-    blindVerified: true,
+    outcome: 'inconclusive',
+    qualityWeight: INCONCLUSIVE_SAVE_WEIGHT,
+    blindVerified: false,
     tunedWins,
     baselineWins,
+    tieCount,
     completedTrials,
+    totalTrials,
+  };
+}
+
+/**
+ * Resolves the final persisted `blindVerified` and `qualityWeight` based on whether the user
+ * actually saved the winning curve or overrode a losing Blind A/B result.
+ *
+ * Bug fix #4: If Baseline won (`baseline_preferred`) but the user still chooses to save
+ * their Tuned curve (`saveAsNeutral === false`), we allow saving but strictly mark
+ * `blindVerified: false` with low `qualityWeight` (0.25) so a losing curve is NEVER verified.
+ */
+export function resolveBlindABSaveMetadata(
+  evaluation: BlindABEvaluation,
+  saveAsNeutral: boolean,
+): { blindVerified: boolean; qualityWeight: number } {
+  if (evaluation.outcome === 'baseline_preferred' && !saveAsNeutral) {
+    return {
+      blindVerified: false,
+      qualityWeight: LOSING_TUNED_SAVE_WEIGHT,
+    };
+  }
+
+  if (evaluation.outcome === 'tuned_preferred' && saveAsNeutral) {
+    return {
+      blindVerified: false,
+      qualityWeight: LOSING_TUNED_SAVE_WEIGHT,
+    };
+  }
+
+  return {
+    blindVerified: evaluation.blindVerified,
+    qualityWeight: evaluation.qualityWeight,
   };
 }

@@ -87,12 +87,30 @@ export interface TargetModifier {
   bassShelfQ: number;
 }
 
+export type ExportPresetId = 'standard10' | 'tws5pk' | 'custom';
+
+export interface ExportHardwareConstraints {
+  presetId: ExportPresetId;
+  /** Maximum PEQ filters allowed by target hardware (1..10). */
+  maxBands: number;
+  /** Whether low/high shelf filters (LSC/HSC) are supported; false = PK only. */
+  allowShelves: boolean;
+  /** Minimum gain in dB (e.g. -12). */
+  minGain: number;
+  /** Maximum gain in dB (e.g. +10 or +12). */
+  maxGain: number;
+  /** Minimum Q factor (e.g. 0.5). */
+  minQ: number;
+  /** Maximum Q factor (e.g. 10.0). */
+  maxQ: number;
+}
+
 export interface ConsolidationResult {
   mode: ConsolidationMode;
   filters: PEQFilter[];
   preampDb: number;
   bandCount: number;
-  maxBands: 10;
+  maxBands: number;
   reservedLayerBCount: number;
   tonalBudget: number;
   tonalSlotsExhausted: boolean;
@@ -137,6 +155,8 @@ export interface IEMSessionSnapshot {
   listeningTrimDb?: number;
   /** Immutable consolidated PEQ snapshot saved at session confirmation time. */
   peqSnapshot?: ConfirmedPEQSnapshot;
+  /** Starting AutoEQ baseline mode used when tuning this session (guards against circular learning). */
+  startingMode?: 'jm1' | 'mySound' | 'my_sound';
   qualityWeight: number;
   blindVerified: boolean;
   confirmedAt: number;
@@ -144,9 +164,22 @@ export interface IEMSessionSnapshot {
 
 export type ConfidenceLevel = 'high' | 'medium' | 'low';
 
+export type MySoundProfileStatus = 'provisional' | 'verified' | 'high_confidence';
+
 export interface MySoundResult {
   rigType: RigType;
+  /** Number of unique IEMs with positive effective weight (w_i > 0). */
   iemCount: number;
+  /** Total deduplicated sessions in this rig (including zero-weight sessions). */
+  totalDeduplicatedCount?: number;
+  /** Effective sample size N_eff = (sum(w_i))^2 / sum(w_i^2) over sessions with w_i > 0. */
+  effectiveSampleSize: number;
+  /** Sum of effective weights across valid sessions (w_i > 0). */
+  totalWeight: number;
+  /** Number of independently blind-verified unique IEMs contributing to this profile. */
+  verifiedIemCount: number;
+  /** Honest overall profile status based on N_eff, verified count, and controlled variance. */
+  profileStatus: MySoundProfileStatus;
   freqs: Float64Array;
   baseTarget: Float64Array;
   meanDelta: Float64Array;

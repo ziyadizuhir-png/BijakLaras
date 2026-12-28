@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_LAYER_A } from '../dsp/index.ts';
-import type { AuditionMode, BlindABEvaluation } from '../audio/index.ts';
+import {
+  resolveBlindABSaveMetadata,
+  type AuditionMode,
+  type BlindABEvaluation,
+} from '../audio/index.ts';
 import { useAppStore } from '../store/appStore.tsx';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 import { BottomSheet } from '../components/BottomSheet.tsx';
 import { BlindABGate } from '../components/BlindABGate.tsx';
 import { PersonalPEQCard } from '../components/PersonalPEQCard.tsx';
 
 /**
  * Two-step Sahkan Bunyi flow:
- *   Step 1: Randomized 3-trial Blind A/B Gate (default, skippable with weight 0.5)
- *   Step 2: Reveal & Confirm Result with verification badge, Simpan Sesi,
+ *   Step 1: Randomized 3-trial Blind A/B Gate (music required, Layer B isolated, No Difference supported)
+ *   Step 2: Reveal & Confirm Result with honest verification metadata (losing Tuned save is NEVER verified),
  *           Asal / Asas JM-1 (or Asas My Sound) / Talaan compare switcher,
- *           and full <=10-band PersonalPEQCard (Salin / AutoEq .txt / Wavelet .txt).
+ *           and full Hardware-Aware PersonalPEQCard (Salin / AutoEq .txt / Wavelet .txt).
  */
 export function ConfirmPreviewSheet() {
   const {
@@ -27,6 +31,7 @@ export function ConfirmPreviewSheet() {
     saveConfirmedSession,
     openNewIemWizard,
   } = useAppStore();
+  const { t } = useI18n();
 
   const open = state.activeSheet === 'confirm';
   const [evaluation, setEvaluation] = useState<BlindABEvaluation | null>(null);
@@ -47,20 +52,21 @@ export function ConfirmPreviewSheet() {
   const hasLoadedFR = state.activeIem.rawFR !== null;
   const isMySoundStart = state.activeIem.startingMode === 'mySound';
   const auditionOptions: Array<{ id: AuditionMode; label: string; disabled?: boolean }> = [
-    { id: 'raw', label: ms.confirmSheet.modeRaw },
+    { id: 'raw', label: t.confirmSheet.modeRaw },
     {
       id: 'jm1Base',
-      label: isMySoundStart ? ms.confirmSheet.modeMySoundBase : ms.confirmSheet.modeJm1,
+      label: isMySoundStart ? t.confirmSheet.modeMySoundBase : t.confirmSheet.modeJm1,
       disabled: !hasLayer0Active,
     },
-    { id: 'tuned', label: ms.confirmSheet.modeTuned },
+    { id: 'tuned', label: t.confirmSheet.modeTuned },
   ];
 
   const handleSave = async (asNeutral: boolean) => {
     if (!evaluation || !hasLoadedFR) return;
+    const resolved = resolveBlindABSaveMetadata(evaluation, asNeutral);
     const saved = await saveConfirmedSession({
-      qualityWeight: evaluation.qualityWeight,
-      blindVerified: evaluation.blindVerified,
+      qualityWeight: resolved.qualityWeight,
+      blindVerified: resolved.blindVerified,
       saveAsNeutral: asNeutral,
     });
     if (saved) {
@@ -73,15 +79,15 @@ export function ConfirmPreviewSheet() {
   return (
     <BottomSheet
       open={open}
-      title={evaluation ? ms.confirmSheet.revealTitle : ms.blindAB.title}
-      closeAriaLabel={ms.confirmSheet.closeAria}
+      title={evaluation ? t.confirmSheet.revealTitle : t.blindAB.title}
+      closeAriaLabel={t.confirmSheet.closeAria}
       onClose={close}
     >
       {!evaluation ? (
         <BlindABGate
           onComplete={(evalResult) => {
             setEvaluation(evalResult);
-            setSaveAsNeutralChoice(false);
+            setSaveAsNeutralChoice(evalResult.outcome === 'baseline_preferred');
           }}
         />
       ) : (
@@ -90,14 +96,14 @@ export function ConfirmPreviewSheet() {
           {evaluation.outcome === 'tuned_preferred' && (
             <div className="rounded-xl bg-[var(--color-verified)]/12 border border-[var(--color-verified)]/30 px-3.5 py-2.5 flex items-center gap-2.5 text-[12px] font-medium text-[var(--color-verified)]">
               <span className="h-2 w-2 rounded-full bg-[var(--color-verified)] shrink-0" />
-              <span>{ms.blindAB.outcomeTuned(evaluation.tunedWins, 3)}</span>
+              <span>{t.blindAB.outcomeTuned(evaluation.tunedWins, evaluation.totalTrials || 3)}</span>
             </div>
           )}
 
           {evaluation.outcome === 'baseline_preferred' && (
             <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
               <p className="text-[12px] leading-relaxed text-[var(--color-text-primary)]">
-                {ms.blindAB.outcomeBaseline(evaluation.baselineWins, 3)}
+                {t.blindAB.outcomeBaseline(evaluation.baselineWins, evaluation.totalTrials || 3)}
               </p>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
@@ -110,27 +116,38 @@ export function ConfirmPreviewSheet() {
                   }`}
                 >
                   {isMySoundStart
-                    ? ms.blindAB.keepMySoundBaseButton
-                    : ms.blindAB.saveNeutralButton}
+                    ? t.blindAB.keepMySoundBaseButton
+                    : t.blindAB.saveNeutralButton}
                 </button>
                 <button
                   type="button"
                   onClick={() => setSaveAsNeutralChoice(false)}
                   className={`py-2 px-2 rounded-lg text-[11px] font-semibold border transition ${
                     !saveAsNeutralChoice
-                      ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-accent)]'
+                      ? 'bg-[var(--color-caution)]/15 border-[var(--color-caution)] text-[var(--color-caution)]'
                       : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
                   }`}
                 >
-                  {ms.blindAB.keepTunedButton}
+                  {t.blindAB.keepTunedButton}
                 </button>
               </div>
+              {!saveAsNeutralChoice && (
+                <p className="text-[11px] leading-snug text-[var(--color-caution)]">
+                  {t.blindAB.losingTunedWarning}
+                </p>
+              )}
+            </div>
+          )}
+
+          {evaluation.outcome === 'inconclusive' && (
+            <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 text-[12px] text-[var(--color-text-muted)]">
+              {t.blindAB.outcomeInconclusive(evaluation.tieCount, evaluation.totalTrials || 3)}
             </div>
           )}
 
           {evaluation.outcome === 'skipped' && (
             <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 text-[12px] text-[var(--color-text-muted)]">
-              {ms.blindAB.outcomeSkipped}
+              {t.blindAB.outcomeSkipped}
             </div>
           )}
 
@@ -148,14 +165,14 @@ export function ConfirmPreviewSheet() {
                 }`}
               >
                 {sessionSaved
-                  ? ms.confirmSheet.sessionSavedButton
-                  : ms.confirmSheet.saveSessionButton}
+                  ? t.confirmSheet.sessionSavedButton
+                  : t.confirmSheet.saveSessionButton}
               </button>
             </div>
           ) : (
             <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
               <p className="text-[12px] leading-relaxed text-[var(--color-text-muted)]">
-                {ms.confirmSheet.noFrSaveNotice}
+                {t.confirmSheet.noFrSaveNotice}
               </p>
               <button
                 type="button"
@@ -165,7 +182,7 @@ export function ConfirmPreviewSheet() {
                 }}
                 className="w-full h-10 rounded-xl bg-[var(--color-accent)]/15 border border-[var(--color-accent)]/35 text-[12px] font-semibold text-[var(--color-accent)] hover:bg-[var(--color-accent)]/25 transition"
               >
-                {ms.confirmSheet.addIemFrButton}
+                {t.confirmSheet.addIemFrButton}
               </button>
             </div>
           )}
@@ -173,7 +190,7 @@ export function ConfirmPreviewSheet() {
           {/* Live Audition Mode Switcher: Asal | Asas JM-1 (or Asas My Sound) | Talaan */}
           <div className="space-y-2">
             <span className="block text-xs font-medium text-[var(--color-text-muted)]">
-              {ms.confirmSheet.auditionLabel}
+              {t.confirmSheet.auditionLabel}
             </span>
             <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
               {auditionOptions.map((opt) => {
@@ -199,10 +216,10 @@ export function ConfirmPreviewSheet() {
             </div>
           </div>
 
-          {/* Full Personal PEQ Card (available even on IEM #1 before My Sound exists) */}
+          {/* Full Hardware-Aware Personal PEQ Card */}
           <PersonalPEQCard
             iemId={state.activeIem.id ?? 'active'}
-            iemName={state.activeIem.name.trim() || 'IEM Aktif'}
+            iemName={state.activeIem.name.trim() || 'IEM'}
             isActiveIem={true}
             layer0Filters={layer0Filters}
             layerA={previewLayerA}
@@ -223,7 +240,7 @@ export function ConfirmPreviewSheet() {
             onClick={close}
             className="w-full h-10 rounded-xl bg-[var(--color-surface-2)] text-[13px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition"
           >
-            {ms.confirmSheet.doneButton}
+            {t.confirmSheet.doneButton}
           </button>
         </div>
       )}

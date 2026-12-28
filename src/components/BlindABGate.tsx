@@ -1,74 +1,100 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  canConfirmBlindABTrial,
   createBlindABSession,
   evaluateBlindAB,
-  getTrialSlotAuditionMode,
+  getBlindABSlotRouting,
   recordBlindABChoice,
+  type BlindABChoice,
   type BlindABEvaluation,
   type BlindABSlot,
   type BlindABTrial,
 } from '../audio/index.ts';
 import { useAppStore } from '../store/appStore.tsx';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 
 export interface BlindABGateProps {
   onComplete: (evaluation: BlindABEvaluation) => void;
 }
 
 /**
- * Randomized 3-Trial Blind A/B Verification Gate.
- * Strictly masks `Talaan` vs `Asas JM-1` / `Asas My Sound` / `Asal` behind identical
- * Pilihan A / Pilihan B buttons and switches live through the loudness-matched Web Audio bus.
- * Each trial starts by immediately engaging its freshly randomized Pilihan A so no audio state
- * from the previous trial can leak the identity of the new trial's slots.
+ * Randomized 3-Trial Blind A/B Verification Gate (v1.0.1):
+ *  1. Requires a loaded local track AND active audition of BOTH Slot A and Slot B before Confirm.
+ *  2. Strictly isolates Layer B (`layerBBypassed = true`) during comparison so only
+ *     Base (`Layer 0` / `raw`) vs `Layer 0 + Layer A` tonal taste is evaluated.
+ *  3. Provides an honest "Tiada Beza" / "No Difference" option so users never guess randomly.
  */
 export function BlindABGate({ onComplete }: BlindABGateProps) {
   const {
     state,
     hasLayer0Active,
     setAuditionMode,
+    setLayerBBypassed,
     setPreview10Band,
     ensureMusicPlaying,
   } = useAppStore();
+  const { t } = useI18n();
 
   const [trials, setTrials] = useState<BlindABTrial[]>(() =>
     createBlindABSession(hasLayer0Active),
   );
   const [trialIndex, setTrialIndex] = useState<number>(0);
-  const [selectedSlot, setSelectedSlot] = useState<BlindABSlot | null>('A');
-  const [auditioned, setAuditioned] = useState<{ A: boolean; B: boolean }>({ A: true, B: false });
+  const [selectedChoice, setSelectedChoice] = useState<BlindABChoice | null>(null);
+  const [auditioned, setAuditioned] = useState<{ A: boolean; B: boolean }>({
+    A: false,
+    B: false,
+  });
+
+  // Preserve & restore previous Layer B bypass state cleanly on exit
+  const prevLayerBBypassedRef = useRef<boolean>(state.layerBBypassed);
+
+  useEffect(() => {
+    setLayerBBypassed(true);
+    return () => {
+      setLayerBBypassed(prevLayerBBypassedRef.current);
+    };
+  }, [setLayerBBypassed]);
 
   const currentTrial = trials[trialIndex];
   const totalTrials = trials.length;
+  const hasTrack = state.track !== null;
 
-  // Immediately engage each trial's freshly randomized Pilihan A on Branch A to prevent cross-trial leaks
+  // Immediately engage each trial's freshly randomized Pilihan A on Branch A (with Layer B bypassed)
   useEffect(() => {
     if (!currentTrial) return;
-    setPreview10Band(false);
-    setAuditionMode(getTrialSlotAuditionMode(currentTrial, 'A'));
-    setSelectedSlot('A');
-    setAuditioned({ A: true, B: false });
-  }, [currentTrial, setPreview10Band, setAuditionMode]);
+    const routing = getBlindABSlotRouting(currentTrial, 'A');
+    setPreview10Band(routing.preview10Band);
+    setLayerBBypassed(routing.layerBBypassed);
+    setAuditionMode(routing.auditionMode);
+    setSelectedChoice(hasTrack && state.isPlaying ? 'A' : null);
+    setAuditioned({ A: hasTrack && state.isPlaying, B: false });
+  }, [currentTrial, hasTrack, state.isPlaying, setPreview10Band, setLayerBBypassed, setAuditionMode]);
 
   const handleSelectSlot = async (slot: BlindABSlot) => {
-    if (!currentTrial) return;
-    setSelectedSlot(slot);
-    setAuditioned((prev) => ({ ...prev, [slot]: true }));
-    // Ensure Branch A runs cleanly during blind comparison against baseline
-    setPreview10Band(false);
-    const targetMode = getTrialSlotAuditionMode(currentTrial, slot);
-    setAuditionMode(targetMode);
-    if (state.track && !state.isPlaying) {
+    if (!currentTrial || !hasTrack) return;
+    const routing = getBlindABSlotRouting(currentTrial, slot);
+    setPreview10Band(routing.preview10Band);
+    setLayerBBypassed(routing.layerBBypassed);
+    setAuditionMode(routing.auditionMode);
+
+    if (!state.isPlaying) {
       await ensureMusicPlaying();
     }
+
+    setSelectedChoice(slot);
+    setAuditioned((prev) => ({ ...prev, [slot]: true }));
   };
 
-  const canConfirm =
-    selectedSlot !== null && (!state.track || (auditioned.A && auditioned.B));
+  const canConfirm = canConfirmBlindABTrial({
+    hasTrack,
+    auditionedA: auditioned.A,
+    auditionedB: auditioned.B,
+    selectedChoice,
+  });
 
   const handleConfirmPick = () => {
-    if (!canConfirm || !selectedSlot || !currentTrial) return;
-    const updated = recordBlindABChoice(trials, trialIndex, selectedSlot);
+    if (!canConfirm || !selectedChoice || !currentTrial) return;
+    const updated = recordBlindABChoice(trials, trialIndex, selectedChoice);
     setTrials(updated);
 
     if (trialIndex + 1 < totalTrials) {
@@ -76,6 +102,7 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
     } else {
       const evaluation = evaluateBlindAB(updated, false);
       setAuditionMode('tuned');
+      setLayerBBypassed(prevLayerBBypassedRef.current);
       onComplete(evaluation);
     }
   };
@@ -83,6 +110,7 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
   const handleSkip = () => {
     const evaluation = evaluateBlindAB(trials, true);
     setAuditionMode('tuned');
+    setLayerBBypassed(prevLayerBBypassedRef.current);
     onComplete(evaluation);
   };
 
@@ -91,12 +119,12 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
       {/* Trial Progress Dots */}
       <div className="flex items-center justify-between">
         <p className="text-[13px] leading-relaxed text-[var(--color-text-muted)]">
-          {ms.blindAB.subtitle}
+          {t.blindAB.subtitle}
         </p>
         <div className="shrink-0 flex items-center gap-1.5 pl-3">
-          {trials.map((t, idx) => (
+          {trials.map((tr, idx) => (
             <span
-              key={t.index}
+              key={tr.index}
               aria-hidden="true"
               className={`h-2 w-2 rounded-full transition-colors ${
                 idx < trialIndex
@@ -110,37 +138,49 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
         </div>
       </div>
 
+      {state.layerB.some((f) => f.enabled) && (
+        <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
+          {t.blindAB.tasteIsolationNote}
+        </p>
+      )}
+
       <div className="text-center text-[11px] font-medium uppercase tracking-wider text-[var(--color-text-muted)]">
-        {ms.blindAB.trialProgress(trialIndex + 1, totalTrials)}
+        {t.blindAB.trialProgress(trialIndex + 1, totalTrials)}
       </div>
 
-      {!state.track && (
-        <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 text-[12px] text-[var(--color-text-muted)]">
-          {ms.blindAB.noTrackWarning}
+      {!hasTrack && (
+        <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[12px] text-[var(--color-caution)]">
+          {t.blindAB.noTrackWarning}
         </div>
       )}
 
       {/* Masked Equal-Styling Pilihan A & Pilihan B Buttons */}
       <div className="grid grid-cols-2 gap-3">
         {(['A', 'B'] as const).map((slot) => {
-          const isSelected = selectedSlot === slot;
+          const isSelected = selectedChoice === slot;
+          const wasHeard = auditioned[slot];
           return (
             <button
               key={slot}
               type="button"
+              disabled={!hasTrack}
               onClick={() => void handleSelectSlot(slot)}
-              className={`h-24 rounded-2xl border flex flex-col items-center justify-center gap-1.5 transition active:scale-[0.98] ${
+              className={`h-24 rounded-2xl border flex flex-col items-center justify-center gap-1.5 transition active:scale-[0.98] disabled:opacity-40 ${
                 isSelected
                   ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-text-primary)]'
                   : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)] hover:border-white/20'
               }`}
             >
               <span className="text-[18px] font-semibold tracking-[-0.02em]">
-                {slot === 'A' ? ms.blindAB.optionA : ms.blindAB.optionB}
+                {slot === 'A' ? t.blindAB.optionA : t.blindAB.optionB}
               </span>
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  isSelected ? 'bg-[var(--color-accent)]' : 'bg-white/20'
+                  isSelected
+                    ? 'bg-[var(--color-accent)]'
+                    : wasHeard
+                      ? 'bg-[var(--color-verified)]/70'
+                      : 'bg-white/20'
                 }`}
                 aria-hidden="true"
               />
@@ -149,9 +189,23 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
         })}
       </div>
 
-      {state.track && !(auditioned.A && auditioned.B) && (
+      {/* Honest "No Difference" Option (prevents forced random guessing) */}
+      <button
+        type="button"
+        disabled={!hasTrack || !(auditioned.A && auditioned.B)}
+        onClick={() => setSelectedChoice('tie')}
+        className={`w-full h-10 rounded-xl border text-[13px] font-medium transition disabled:opacity-35 ${
+          selectedChoice === 'tie'
+            ? 'bg-[var(--color-surface-1)] border-[var(--color-accent)] text-[var(--color-accent)]'
+            : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+        }`}
+      >
+        {t.blindAB.noDifference}
+      </button>
+
+      {hasTrack && !(auditioned.A && auditioned.B) && (
         <p className="text-center text-[12px] text-[var(--color-text-muted)]">
-          {ms.blindAB.listenBothHint}
+          {t.blindAB.listenBothHint}
         </p>
       )}
 
@@ -162,17 +216,17 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
         onClick={handleConfirmPick}
         className="w-full h-12 rounded-2xl bg-[var(--color-accent)] text-white text-[15px] font-semibold disabled:opacity-35 active:scale-[0.99] transition"
       >
-        {ms.blindAB.confirmPick}
+        {t.blindAB.confirmPick}
       </button>
 
-      {/* Subtle Skip Action (qualityWeight = 0.5) */}
+      {/* Subtle Skip Action (qualityWeight = 0.5, blindVerified = false) */}
       <div className="flex justify-center pt-1">
         <button
           type="button"
           onClick={handleSkip}
           className="py-1.5 px-3 text-[12px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition"
         >
-          {ms.blindAB.skipButton}
+          {t.blindAB.skipButton}
         </button>
       </div>
     </div>

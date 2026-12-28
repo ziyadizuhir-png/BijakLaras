@@ -251,4 +251,95 @@ describe('My Sound aggregation & Confidence Band engine', () => {
     // Low confidence with N >= 2 dampens delta to ~25%
     expect(Math.abs(airDeltaDamp - 0.25 * airDeltaFull)).toBeLessThan(0.15);
   });
+
+  it('excludes zero-weight sessions [1.0, 0.0, 0.0] from iemCount, N_eff, and high confidence', () => {
+    const base = makeBaseTarget('BK-5128');
+
+    const s1 = makeSession({
+      iemId: 'iem-1',
+      sessionId: 's1',
+      rigType: 'BK-5128',
+      baseTarget: base,
+      layerA: { ...DEFAULT_LAYER_A, bass: 3.0 },
+      qualityWeight: 1.0,
+      confirmedAt: 1,
+    });
+    const s2 = makeSession({
+      iemId: 'iem-2',
+      sessionId: 's2',
+      rigType: 'BK-5128',
+      baseTarget: base,
+      layerA: { ...DEFAULT_LAYER_A, bass: 3.0 },
+      qualityWeight: 0.0,
+      confirmedAt: 2,
+    });
+    const s3 = makeSession({
+      iemId: 'iem-3',
+      sessionId: 's3',
+      rigType: 'BK-5128',
+      baseTarget: base,
+      layerA: { ...DEFAULT_LAYER_A, bass: 3.0 },
+      qualityWeight: 0.0,
+      confirmedAt: 3,
+    });
+
+    const res = computeMySound([s1, s2, s3], 'BK-5128', base);
+
+    expect(res.iemCount).toBe(1);
+    expect(res.effectiveSampleSize).toBeCloseTo(1.0, 6);
+    expect(res.profileStatus).toBe('provisional');
+    expect(res.confidence.some((c) => c === 'high')).toBe(false);
+  });
+
+  it('prevents circular preference learning from unverified or verbatim startingMode=my_sound sessions', () => {
+    const base = makeBaseTarget('BK-5128');
+
+    // 1 genuine blind-verified JM-1 anchor session
+    const anchor = makeSession({
+      iemId: 'iem-anchor',
+      sessionId: 's-anchor',
+      rigType: 'BK-5128',
+      baseTarget: base,
+      layerA: { ...DEFAULT_LAYER_A, bass: 2.5 },
+      qualityWeight: 1.0,
+      confirmedAt: 100,
+    });
+
+    // 2 circular sessions seeded from `my_sound` WITHOUT independent verification / deviation
+    const circular1: IEMSessionSnapshot = {
+      ...makeSession({
+        iemId: 'iem-circ-1',
+        sessionId: 's-circ-1',
+        rigType: 'BK-5128',
+        baseTarget: base,
+        layerA: { ...DEFAULT_LAYER_A },
+        qualityWeight: 0.5,
+        confirmedAt: 200,
+      }),
+      startingMode: 'my_sound',
+      blindVerified: false,
+    };
+
+    const circular2: IEMSessionSnapshot = {
+      ...makeSession({
+        iemId: 'iem-circ-2',
+        sessionId: 's-circ-2',
+        rigType: 'BK-5128',
+        baseTarget: base,
+        layerA: { ...DEFAULT_LAYER_A, bass: 0.1 }, // accepted virtually verbatim (< 0.5 dB)
+        qualityWeight: 1.0,
+        confirmedAt: 300,
+      }),
+      startingMode: 'my_sound',
+      blindVerified: true,
+    };
+
+    const res = computeMySound([anchor, circular1, circular2], 'BK-5128', base);
+
+    // Circular sessions must NOT inflate verifiedIemCount or unlock High Confidence
+    expect(res.verifiedIemCount).toBe(1);
+    expect(res.profileStatus).not.toBe('high_confidence');
+    expect(res.confidence.some((c) => c === 'high')).toBe(false);
+    expect(res.effectiveSampleSize).toBeLessThan(2.5);
+  });
 });

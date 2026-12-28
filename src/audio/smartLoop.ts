@@ -1,48 +1,101 @@
 /**
- * Browser integration helper for local FFT Smart Loop analysis with in-memory caching.
- * Runs 100% on-device on decoded AudioBuffers (zero cloud uploads).
+ * Browser integration helper for local FFT Smart Loop analysis:
+ *  - Uses audio content fingerprint (start/mid/end PCM samples + duration) as cache key.
+ *  - Runs FFT analysis in a dedicated Web Worker so UI stays responsive at 60 fps,
+ *    with automatic main-thread fallback if Worker is unavailable.
  */
 
 import {
-  analyzeSmartLoops,
+  analyzeSmartLoopsFromMono,
+  computeAudioContentFingerprint,
+  downmixToMono,
   type SmartLoopAnalysisResult,
   type SmartLoopOptions,
 } from './smartLoopMath.ts';
+import type {
+  SmartLoopWorkerError,
+  SmartLoopWorkerRequest,
+  SmartLoopWorkerResponse,
+} from './smartLoopWorker.ts';
 
 const MAX_CACHE_ENTRIES = 8;
 const smartLoopCache = new Map<string, SmartLoopAnalysisResult>();
 
-function makeTrackSignature(buffer: AudioBuffer, trackName: string): string {
-  return `${trackName}|${buffer.sampleRate}|${buffer.length}|${buffer.numberOfChannels}`;
+function runWorkerAnalysis(
+  mono: Float32Array,
+  sampleRate: number,
+  options: SmartLoopOptions,
+): Promise<SmartLoopAnalysisResult> {
+  return new Promise<SmartLoopAnalysisResult>((resolve, reject) => {
+    const worker = new Worker(new URL('./smartLoopWorker.ts', import.meta.url), {
+      type: 'module',
+    });
+
+    const cleanup = () => {
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.terminate();
+    };
+
+    worker.onmessage = (event: MessageEvent<SmartLoopWorkerResponse | SmartLoopWorkerError>) => {
+      const msg = event.data;
+      cleanup();
+      if (msg && msg.ok) {
+        resolve(msg.result);
+      } else {
+        reject(new Error(msg?.error ?? 'Smart Loop worker failed'));
+      }
+    };
+
+    worker.onerror = (err) => {
+      cleanup();
+      reject(new Error(err.message || 'Smart Loop worker error'));
+    };
+
+    // Copy mono into a transferable buffer so the caller's AudioBuffer remains untouched
+    const transferableMono = new Float32Array(mono);
+    const req: SmartLoopWorkerRequest = {
+      mono: transferableMono,
+      sampleRate,
+      options,
+    };
+    worker.postMessage(req, [transferableMono.buffer]);
+  });
 }
 
 /**
- * Analyzes an AudioBuffer once per track signature (cached in memory) and returns
+ * Analyzes an AudioBuffer once per audio content fingerprint (cached in memory) and returns
  * seamless ~12-second loop windows for 'full', 'bass', 'vocal', and 'treble'.
- * Yields a macrotask tick before heavy FFT work so UI interaction stays responsive.
  */
 export async function analyzeAudioBufferSmartLoops(
   buffer: AudioBuffer,
-  trackName: string,
+  _trackName: string,
   options: SmartLoopOptions = {},
 ): Promise<SmartLoopAnalysisResult> {
-  const sig = makeTrackSignature(buffer, trackName);
-  const cached = smartLoopCache.get(sig);
-  if (cached) {
-    return cached;
-  }
-
-  // Yield briefly so file-load state paints cleanly before FFT analysis
-  await new Promise<void>((resolve) => {
-    window.setTimeout(resolve, 0);
-  });
-
   const channels: Float32Array[] = [];
   for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
     channels.push(buffer.getChannelData(ch));
   }
 
-  const result = analyzeSmartLoops(channels, buffer.sampleRate, options);
+  const fingerprint = computeAudioContentFingerprint(channels, buffer.sampleRate);
+  const cached = smartLoopCache.get(fingerprint);
+  if (cached) {
+    return cached;
+  }
+
+  const mono = downmixToMono(channels);
+  let result: SmartLoopAnalysisResult;
+
+  if (typeof Worker !== 'undefined') {
+    try {
+      result = await runWorkerAnalysis(mono, buffer.sampleRate, options);
+    } catch {
+      // Graceful fallback if worker instantiation is blocked by environment/CSP
+      result = analyzeSmartLoopsFromMono(mono, buffer.sampleRate, options);
+    }
+  } else {
+    result = analyzeSmartLoopsFromMono(mono, buffer.sampleRate, options);
+  }
 
   if (smartLoopCache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = smartLoopCache.keys().next().value;
@@ -50,7 +103,7 @@ export async function analyzeAudioBufferSmartLoops(
       smartLoopCache.delete(oldestKey);
     }
   }
-  smartLoopCache.set(sig, result);
+  smartLoopCache.set(fingerprint, result);
 
   return result;
 }

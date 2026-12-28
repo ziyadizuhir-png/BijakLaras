@@ -46,6 +46,8 @@ export const ms = {
     },
     smartLoopNeedTrackToast: 'Muat naik lagu lokal dahulu untuk gunakan Smart Loop.',
     smartLoopAnalyzingToast: 'Menganalisis segmen Smart Loop FFT...',
+    smartLoopShiftBackAria: 'Anjak segmen loop ke belakang',
+    smartLoopShiftForwardAria: 'Anjak segmen loop ke hadapan',
     sliders: {
       bass: { label: 'Bass', low: 'Ringan', high: 'Padat' },
       tilt: { label: 'Tona', low: 'Hangat', high: 'Terang' },
@@ -61,24 +63,31 @@ export const ms = {
   blindAB: {
     title: 'Ujian Buta A vs B',
     subtitle: 'Dengar dan pilih bunyi yang lebih semula jadi tanpa mengetahui labelnya.',
+    tasteIsolationNote:
+      'Ujian cita rasa ini membandingkan Asas vs Laras sahaja (Peak & Dip dimatikan sementara).',
     trialProgress: (current: number, total: number) => `Pusingan ${current}/${total}`,
     optionA: 'Pilihan A',
     optionB: 'Pilihan B',
+    noDifference: 'Tiada Beza',
     confirmPick: 'Pilih Ini',
     pickHint: 'Ketik Pilihan A atau Pilihan B untuk dengar secara langsung dahulu.',
-    listenBothHint: 'Ketik Pilihan B juga untuk bandingkan kedua-duanya sebelum memilih.',
+    listenBothHint: 'Dengar kedua-dua Pilihan A dan Pilihan B semasa lagu dimainkan sebelum memilih.',
     noTrackWarning:
-      'Tiada lagu sedang dimuatkan — muat naik lagu di tab Laras atau langkau ujian buta.',
+      'Tiada lagu dimuatkan — muat naik lagu di tab Laras untuk ujian buta, atau langkau ujian.',
     startMusicButton: 'Mainkan Lagu Untuk Banding',
     skipButton: 'Langkau ujian buta',
     outcomeTuned: (wins: number, total: number) =>
-      `Talaan anda dipilih ${wins}/${total} kali — keyakinan tinggi.`,
+      `Talaan anda dipilih ${wins}/${total} kali — disahkan ujian buta.`,
     outcomeBaseline: (wins: number, total: number) =>
-      `Rujukan asal dipilih ${wins}/${total} kali — mungkin asas neutral sudah paling selesa.`,
+      `Rujukan asal dipilih ${wins}/${total} kali — asas neutral mungkin lebih selesa.`,
+    outcomeInconclusive: (ties: number, total: number) =>
+      `Tiada pemenang jelas (${ties}/${total} tiada beza) — disimpan tanpa status disahkan.`,
     outcomeSkipped: 'Disimpan tanpa ujian buta · pemberat 0.5',
+    losingTunedWarning:
+      'Jika anda tetap simpan Talaan walaupun rujukan asal menang, sesi ini akan ditanda Tidak Disahkan (pemberat rendah).',
     saveNeutralButton: 'Simpan Sebagai Neutral (Layer A = 0)',
     keepMySoundBaseButton: 'Kekalkan Asas My Sound',
-    keepTunedButton: 'Kekalkan Talaan Semasa',
+    keepTunedButton: 'Simpan Talaan (Tidak Disahkan)',
   },
 
   confirmSheet: {
@@ -317,8 +326,12 @@ export const ms = {
     goToLarasButton: 'Pergi ke Laras',
     dedupeBadge: (uniqueIems: number, totalSessions: number) =>
       totalSessions > uniqueIems
-        ? `${uniqueIems} IEM unik · ${totalSessions} sesi direkod`
-        : `${uniqueIems} IEM unik`,
+        ? `${uniqueIems} IEM sah · ${totalSessions} sesi direkod`
+        : `${uniqueIems} IEM sah`,
+    statusProvisional: 'Sementara',
+    statusVerified: 'Disahkan',
+    statusHighConfidence: 'Keyakinan Tinggi',
+    nEffBadge: (nEff: number) => `N_eff ${nEff.toFixed(1)}`,
     mismatchBanner: (mismatch: number, total: number) =>
       `${mismatch} daripada ${total} sesi menggunakan versi target yang berbeza daripada target aktif semasa.`,
     viewDelta: 'Delta vs JM-1',
@@ -342,6 +355,16 @@ export const ms = {
     modeFull: 'Penuh',
     modeTaste: 'Laras',
     modeSweep: 'Peak/Dip',
+    hardwareProfileLabel: 'Profil Perkakasan',
+    presetStandard10: 'Standard 10-Band',
+    presetTws5Pk: 'TWS 5-Band PK',
+    presetCustom: 'Tersuai',
+    customBandsLabel: 'Maks Band',
+    customFilterTypesLabel: 'Jenis Penapis',
+    customPkOnly: 'PK Sahaja',
+    customPkShelf: 'PK + Shelf',
+    customGainRangeLabel: 'Had Gain (dB)',
+    customQRangeLabel: 'Had Q',
     loadToPreviewHint: 'Muatkan IEM ini untuk pratonton bunyi',
     sweepOnTunedNote: 'Diuji di atas EQ talaan — mod Penuh ialah padanan tepat.',
     flatNotice: 'Respons rata — tiada filter diperlukan (Preamp: 0.0 dB).',
@@ -350,7 +373,15 @@ export const ms = {
     colGain: 'Gain',
     colQ: 'Q',
     fitAccuracy: (rmse: number, maxErr: number) =>
-      `Ralat padanan RMSE ${rmse.toFixed(2)} dB · Maks ${maxErr.toFixed(2)} dB`,
+      `RMSE ${rmse.toFixed(2)} dB · Maks ${maxErr.toFixed(2)} dB`,
+    rmseAccurate: 'Tepat',
+    rmseGood: 'Baik',
+    rmseFair: 'Sederhana',
+    rmseLimited: 'Terhad',
+    rmseLimitedHint:
+      'Ralat padanan > 2.0 dB — pertimbangkan buang penapis Peak/Dip kurang penting untuk beri lebih slot tona.',
+    waveletDiffNote:
+      'Eksport Wavelet menggunakan respons penuh sebelum konsolidasi band, jadi ia boleh sedikit berbeza daripada PEQ 10-band/5-band.',
     snapshotMeta: (sampleRate: number, solverVersion: string) =>
       `Snapshot muktamad · ${sampleRate} Hz · ${solverVersion}`,
     copyPeq: 'Salin PEQ',
@@ -361,6 +392,8 @@ export const ms = {
 
   pwa: {
     sectionHeading: 'Aplikasi & Offline',
+    languageLabel: 'Bahasa / Language',
+    versionLabel: 'Versi Aplikasi',
     statusLabel: 'Status Aplikasi',
     statusInstalled: 'Dipasang',
     statusOfflineReady: 'Sedia Offline',

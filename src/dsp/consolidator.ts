@@ -1,7 +1,8 @@
 /**
- * Hybrid <= 10-Band PEQ Consolidator.
- * Preserves active Layer B Peak & Dip filters verbatim and compresses
- * combined tonal EQ (Layer 0 + Layer A) into the remaining tonal budget (10 - k).
+ * Hybrid Hardware-Aware PEQ Consolidator (up to 10 bands, or constrained e.g. TWS 5-Band PK).
+ * Preserves active Layer B Peak & Dip filters (clamped to hardware bounds) and optimizes
+ * combined tonal EQ (Layer 0 + Layer A) directly into the remaining tonal budget via
+ * Coordinate Descent — never crudely truncating a 10-band fit for 5-band hardware.
  *
  * Pure TypeScript — zero React, DOM, window, or Web Audio dependencies.
  * NEVER includes Master Volume or listeningTrimDb.
@@ -10,6 +11,8 @@
 import type {
   ConsolidationMode,
   ConsolidationResult,
+  ExportHardwareConstraints,
+  ExportPresetId,
   FilterType,
   LayerAState,
   LayerBFilter,
@@ -26,7 +29,82 @@ export const HEADROOM_WARNING_THRESHOLD_DB = -6.0;
 export const DEFAULT_PREAMP_MARGIN_DB = 0.5;
 export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1';
 
-const MAX_CONSOLIDATION_CACHE_ENTRIES = 24;
+export type RmseQualityTier = 'accurate' | 'good' | 'fair' | 'limited';
+
+export const EXPORT_HARDWARE_PRESETS: Record<
+  Exclude<ExportPresetId, 'custom'>,
+  ExportHardwareConstraints
+> = {
+  standard10: {
+    presetId: 'standard10',
+    maxBands: 10,
+    allowShelves: true,
+    minGain: -12.0,
+    maxGain: 10.0,
+    minQ: 0.35,
+    maxQ: 10.0,
+  },
+  tws5pk: {
+    presetId: 'tws5pk',
+    maxBands: 5,
+    allowShelves: false,
+    minGain: -12.0,
+    maxGain: 12.0,
+    minQ: 0.5,
+    maxQ: 8.0,
+  },
+};
+
+export const DEFAULT_EXPORT_CONSTRAINTS: ExportHardwareConstraints =
+  EXPORT_HARDWARE_PRESETS.standard10;
+
+/**
+ * Classifies PEQ consolidation fit error (RMSE in dB) into honest quality tiers:
+ *  - <= 0.5 dB: 'accurate'
+ *  - <= 1.0 dB: 'good'
+ *  - <= 2.0 dB: 'fair'
+ *  -  > 2.0 dB: 'limited'
+ */
+export function classifyRmseQuality(rmseDb: number): RmseQualityTier {
+  if (!Number.isFinite(rmseDb) || rmseDb <= 0.5) return 'accurate';
+  if (rmseDb <= 1.0) return 'good';
+  if (rmseDb <= 2.0) return 'fair';
+  return 'limited';
+}
+
+export function sanitizeExportConstraints(
+  input?: Partial<ExportHardwareConstraints>,
+): ExportHardwareConstraints {
+  if (!input) {
+    return DEFAULT_EXPORT_CONSTRAINTS;
+  }
+  const presetId: ExportPresetId =
+    input.presetId === 'tws5pk' || input.presetId === 'custom' ? input.presetId : 'standard10';
+  const maxBands = Number.isFinite(input.maxBands)
+    ? Math.max(1, Math.min(MAX_PEQ_BANDS, Math.round(input.maxBands!)))
+    : MAX_PEQ_BANDS;
+  const allowShelves = input.allowShelves ?? true;
+  const rawMinGain = Number.isFinite(input.minGain) ? input.minGain! : -12.0;
+  const rawMaxGain = Number.isFinite(input.maxGain) ? input.maxGain! : 10.0;
+  const minGain = Math.max(-24, Math.min(-1, rawMinGain));
+  const maxGain = Math.max(1, Math.min(24, rawMaxGain));
+  const rawMinQ = Number.isFinite(input.minQ) ? input.minQ! : 0.35;
+  const rawMaxQ = Number.isFinite(input.maxQ) ? input.maxQ! : 10.0;
+  const minQ = Math.max(0.1, Math.min(4.0, rawMinQ));
+  const maxQ = Math.max(minQ + 0.5, Math.min(18.0, rawMaxQ));
+
+  return {
+    presetId,
+    maxBands,
+    allowShelves,
+    minGain,
+    maxGain,
+    minQ,
+    maxQ,
+  };
+}
+
+const MAX_CONSOLIDATION_CACHE_ENTRIES = 32;
 const freqGridSigCache = new WeakMap<Float64Array, string>();
 const consolidationCache = new Map<string, ConsolidationResult>();
 let cacheHits = 0;
@@ -62,15 +140,28 @@ function serializeFiltersForSignature(filters: readonly PEQFilter[]): string {
   return out;
 }
 
+export interface ConsolidatePEQInput {
+  layer0Filters: readonly PEQFilter[];
+  layerA: LayerAState;
+  layerBFilters: readonly LayerBFilter[];
+  freqs: Float64Array;
+  mode: ConsolidationMode;
+  sampleRate?: number;
+  constraints?: Partial<ExportHardwareConstraints>;
+}
+
 export function buildConsolidationSignature(input: ConsolidatePEQInput): string {
   const sr = input.sampleRate ?? DEFAULT_SAMPLE_RATE;
   const la = input.layerA;
   const gridSig = getFreqGridSignature(input.freqs);
+  const c = sanitizeExportConstraints(input.constraints);
+  const constraintSig = `${c.presetId}:${c.maxBands}:${c.allowShelves ? 1 : 0}:${c.minGain}:${c.maxGain}:${c.minQ}:${c.maxQ}`;
   return [
     PEQ_CONSOLIDATOR_VERSION,
     input.mode,
     sr,
     gridSig,
+    constraintSig,
     `A:${la.bass},${la.tilt},${la.vocal},${la.air}`,
     `L0:${serializeFiltersForSignature(input.layer0Filters)}`,
     `LB:${serializeFiltersForSignature(input.layerBFilters)}`,
@@ -98,28 +189,30 @@ export function getConsolidationCacheStats(): { hits: number; misses: number; si
   };
 }
 
-export interface ConsolidatePEQInput {
-  layer0Filters: readonly PEQFilter[];
-  layerA: LayerAState;
-  layerBFilters: readonly LayerBFilter[];
-  freqs: Float64Array;
-  mode: ConsolidationMode;
-  sampleRate?: number;
-}
-
-function tonalBoundsForFc(_fc: number, type: FilterType): BandBounds {
-  return {
+function makeTonalBoundsFn(
+  constraints: ExportHardwareConstraints,
+): (_fc: number, type: FilterType) => BandBounds {
+  const tonalMaxQ = Math.min(constraints.maxQ, 5.0);
+  const tonalMinQ = Math.min(constraints.minQ, tonalMaxQ);
+  return (_fc: number, type: FilterType): BandBounds => ({
     minFc: type === 'HSC' ? 1200 : 20,
     maxFc: type === 'LSC' ? 900 : 16000,
-    minGain: -12.0,
-    maxGain: 10.0,
-    minQ: 0.35,
-    maxQ: 5.0,
-  };
+    minGain: constraints.minGain,
+    maxGain: constraints.maxGain,
+    minQ: tonalMinQ,
+    maxQ: tonalMaxQ,
+  });
 }
 
-function isWithinTonalBounds(filter: PEQFilter): boolean {
-  const b = tonalBoundsForFc(filter.fc, filter.type);
+function isWithinTonalConstraints(
+  filter: PEQFilter,
+  constraints: ExportHardwareConstraints,
+  boundsFn: (_fc: number, type: FilterType) => BandBounds,
+): boolean {
+  if (!constraints.allowShelves && filter.type !== 'PK') {
+    return false;
+  }
+  const b = boundsFn(filter.fc, filter.type);
   return (
     filter.fc >= b.minFc &&
     filter.fc <= b.maxFc &&
@@ -162,6 +255,7 @@ function fitTonalIntoBudget(
   freqs: Float64Array,
   budget: number,
   sampleRate: number,
+  constraints: ExportHardwareConstraints,
 ): PEQFilter[] {
   if (budget <= 0) {
     return [];
@@ -177,7 +271,9 @@ function fitTonalIntoBudget(
     return [];
   }
 
-  // If the exact active Layer 0 + Layer A filters already fit within budget and hardware bounds,
+  const boundsFn = makeTonalBoundsFn(constraints);
+
+  // If the exact active Layer 0 + Layer A filters already fit within budget and hardware constraints,
   // preserve them directly for 0.00 dB approximation error.
   const activeLayer0 = layer0Filters.filter(
     (f) => f.enabled && Math.abs(f.gain) >= TONAL_SKIP_THRESHOLD_DB,
@@ -190,7 +286,7 @@ function fitTonalIntoBudget(
   if (
     combinedExact.length > 0 &&
     combinedExact.length <= budget &&
-    combinedExact.every(isWithinTonalBounds)
+    combinedExact.every((f) => isWithinTonalConstraints(f, constraints, boundsFn))
   ) {
     return combinedExact.map((f, idx) => ({
       ...f,
@@ -203,23 +299,26 @@ function fitTonalIntoBudget(
     maxFilters: budget,
     sampleRate,
     idPrefix: 'tonal',
-    allowShelves: true,
+    allowShelves: constraints.allowShelves,
     pruneThresholdDb: TONAL_SKIP_THRESHOLD_DB,
-    boundsForFc: tonalBoundsForFc,
+    boundsForFc: boundsFn,
   });
+}
+
+function clampVal(v: number, lo: number, hi: number): number {
+  return Math.min(Math.max(v, lo), hi);
 }
 
 /**
  * Consolidates Layer 0, Layer A, and Layer B into a hardware-ready PEQ preset
- * strictly bounded to <= 10 bands across all 3 modes ('full', 'tasteOnly', 'sweepOnly').
- * Uses a bounded signature-based cache so unchanged EQ states never re-run the solver.
+ * bounded by `constraints` (default: Standard 10-Band, or e.g. TWS 5-Band PK / Custom).
+ * Uses a bounded signature-based cache so unchanged EQ + constraint states never re-run the solver.
  */
 export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult {
   const sig = buildConsolidationSignature(input);
   const hit = consolidationCache.get(sig);
   if (hit) {
     cacheHits++;
-    // Refresh LRU order
     consolidationCache.delete(sig);
     consolidationCache.set(sig, hit);
     return cloneConsolidationResult(hit);
@@ -234,20 +333,22 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
     mode,
     sampleRate = DEFAULT_SAMPLE_RATE,
   } = input;
+  const constraints = sanitizeExportConstraints(input.constraints);
+  const maxBands = constraints.maxBands;
 
   const n = freqs.length;
 
-  // Reserve active Layer B filters verbatim (clamped to MAX_PEQ_BANDS)
+  // Reserve active Layer B filters (clamped to hardware gain/Q bounds and maxBands)
   const exactActiveB: PEQFilter[] = layerBFilters
     .filter((f) => f.enabled && Math.abs(f.gain) > 1e-9)
-    .slice(0, MAX_PEQ_BANDS)
+    .slice(0, maxBands)
     .map((f) => ({
       id: f.id,
       enabled: true,
-      type: f.type,
+      type: 'PK',
       fc: f.fc,
-      gain: f.gain,
-      q: f.q,
+      gain: clampVal(f.gain, constraints.minGain, constraints.maxGain),
+      q: clampVal(f.q, constraints.minQ, constraints.maxQ),
     }));
 
   const hasActiveLayer0 = layer0Filters.some((f) => f.enabled && Math.abs(f.gain) > 1e-9);
@@ -267,23 +368,35 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
 
   if (mode === 'full') {
     reservedLayerBCount = exactActiveB.length;
-    tonalBudget = MAX_PEQ_BANDS - reservedLayerBCount;
-    tonalSlotsExhausted = reservedLayerBCount >= MAX_PEQ_BANDS;
+    tonalBudget = Math.max(0, maxBands - reservedLayerBCount);
+    tonalSlotsExhausted = reservedLayerBCount >= maxBands;
 
     const fittedTonal =
       tonalBudget > 0
-        ? fitTonalIntoBudget(layer0Filters, layerA, tonalResp, freqs, tonalBudget, sampleRate)
+        ? fitTonalIntoBudget(
+            layer0Filters,
+            layerA,
+            tonalResp,
+            freqs,
+            tonalBudget,
+            sampleRate,
+            constraints,
+          )
         : [];
 
     resultFilters = [...fittedTonal, ...exactActiveB];
 
-    const layerBResp = cascadeMagnitudeDb(exactActiveB, freqs, sampleRate);
+    const fullLayerBResp = cascadeMagnitudeDb(
+      layerBFilters.filter((f) => f.enabled && Math.abs(f.gain) > 1e-9),
+      freqs,
+      sampleRate,
+    );
     for (let i = 0; i < n; i++) {
-      targetResp[i] = (tonalResp[i] ?? 0) + (layerBResp[i] ?? 0);
+      targetResp[i] = (tonalResp[i] ?? 0) + (fullLayerBResp[i] ?? 0);
     }
   } else if (mode === 'tasteOnly') {
     reservedLayerBCount = 0;
-    tonalBudget = MAX_PEQ_BANDS;
+    tonalBudget = maxBands;
     tonalSlotsExhausted = false;
 
     resultFilters = fitTonalIntoBudget(
@@ -293,6 +406,7 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
       freqs,
       tonalBudget,
       sampleRate,
+      constraints,
     );
     targetResp = tonalResp;
   } else {
@@ -302,12 +416,16 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
     tonalSlotsExhausted = false;
     dialedOnTunedCurve = hasActiveLayer0 || !isLayerAFlat(layerA);
     resultFilters = exactActiveB;
-    targetResp = cascadeMagnitudeDb(exactActiveB, freqs, sampleRate);
+    targetResp = cascadeMagnitudeDb(
+      layerBFilters.filter((f) => f.enabled && Math.abs(f.gain) > 1e-9),
+      freqs,
+      sampleRate,
+    );
   }
 
-  // Enforce hard 10-band ceiling defensively
-  if (resultFilters.length > MAX_PEQ_BANDS) {
-    resultFilters = resultFilters.slice(0, MAX_PEQ_BANDS);
+  // Enforce hard hardware ceiling defensively
+  if (resultFilters.length > maxBands) {
+    resultFilters = resultFilters.slice(0, maxBands);
   }
 
   const consolidatedResp = cascadeMagnitudeDb(resultFilters, freqs, sampleRate);
@@ -318,7 +436,7 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
   const headroomWarning = preampDb < HEADROOM_WARNING_THRESHOLD_DB;
 
   const { rmseDb, maxErrorDb } =
-    mode === 'sweepOnly'
+    mode === 'sweepOnly' && exactActiveB.length === layerBFilters.filter((f) => f.enabled && Math.abs(f.gain) > 1e-9).length
       ? { rmseDb: 0, maxErrorDb: 0 }
       : computeErrorStats(targetResp, consolidatedResp);
 
@@ -327,7 +445,7 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
     filters: resultFilters,
     preampDb,
     bandCount: resultFilters.length,
-    maxBands: MAX_PEQ_BANDS,
+    maxBands,
     reservedLayerBCount,
     tonalBudget,
     tonalSlotsExhausted,
