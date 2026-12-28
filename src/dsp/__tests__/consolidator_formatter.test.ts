@@ -224,6 +224,10 @@ describe('Hybrid <= 10-Band PEQ Consolidator', () => {
     expect(classifyRmseQuality(0.8)).toBe('good');
     expect(classifyRmseQuality(1.5)).toBe('fair');
     expect(classifyRmseQuality(2.4)).toBe('limited');
+    expect(classifyRmseQuality(Number.NaN)).toBe('limited');
+    expect(classifyRmseQuality(Number.POSITIVE_INFINITY)).toBe('limited');
+    expect(classifyRmseQuality(Number.NEGATIVE_INFINITY)).toBe('limited');
+    expect(classifyRmseQuality(-0.1)).toBe('limited');
   });
 
   it('applies perceptual frequency weights (1.0 <= 6 kHz, 0.5 at 10 kHz, 0.2 at 20 kHz) to prioritize core bands on constrained hardware', () => {

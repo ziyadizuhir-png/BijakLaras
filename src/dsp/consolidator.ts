@@ -91,13 +91,15 @@ export const DEFAULT_EXPORT_CONSTRAINTS: ExportHardwareConstraints =
 
 /**
  * Classifies PEQ consolidation fit error (RMSE in dB) into honest quality tiers:
+ *  - non-finite or < 0 dB: 'limited' (never falsely labeled 'accurate')
  *  - <= 0.5 dB: 'accurate'
  *  - <= 1.0 dB: 'good'
  *  - <= 2.0 dB: 'fair'
  *  -  > 2.0 dB: 'limited'
  */
 export function classifyRmseQuality(rmseDb: number): RmseQualityTier {
-  if (!Number.isFinite(rmseDb) || rmseDb <= 0.5) return 'accurate';
+  if (!Number.isFinite(rmseDb) || rmseDb < 0) return 'limited';
+  if (rmseDb <= 0.5) return 'accurate';
   if (rmseDb <= 1.0) return 'good';
   if (rmseDb <= 2.0) return 'fair';
   return 'limited';
