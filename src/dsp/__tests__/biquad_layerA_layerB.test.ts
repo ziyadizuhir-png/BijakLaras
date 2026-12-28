@@ -141,4 +141,22 @@ describe('Layer B asymmetric Peak & Dip rules', () => {
     expect(getDoubleBoostHint({ ...DEFAULT_LAYER_A, air: 3.0 }, { kind: 'peak', fc: 8500 })).toBeNull();
     expect(getDoubleBoostHint({ ...DEFAULT_LAYER_A, air: 3.0 }, { kind: 'dip', fc: 6000 })).toBeNull();
   });
+
+  it('guards against non-finite gain/Q overrides in createLayerBFilter', () => {
+    const peak = createLayerBFilter('peak', 8000, 0, {
+      gain: Number.NaN,
+      q: Number.POSITIVE_INFINITY,
+    });
+    expect(Number.isFinite(peak.gain)).toBe(true);
+    expect(Number.isFinite(peak.q)).toBe(true);
+    expect(peak.gain).toBe(-3.0);
+    expect(peak.q).toBe(6.0);
+
+    const dip = createLayerBFilter('dip', 5000, 0, {
+      gain: Number.NEGATIVE_INFINITY,
+      q: Number.NaN,
+    });
+    expect(dip.gain).toBe(2.0);
+    expect(dip.q).toBe(3.0);
+  });
 });

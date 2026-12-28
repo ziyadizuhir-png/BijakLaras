@@ -25,6 +25,7 @@ export function ConfirmPreviewSheet() {
     setAuditionMode,
     setConsolidationMode,
     saveConfirmedSession,
+    openNewIemWizard,
   } = useAppStore();
 
   const open = state.activeSheet === 'confirm';
@@ -43,6 +44,7 @@ export function ConfirmPreviewSheet() {
 
   const close = () => setActiveSheet('none');
 
+  const hasLoadedFR = state.activeIem.rawFR !== null;
   const isMySoundStart = state.activeIem.startingMode === 'mySound';
   const auditionOptions: Array<{ id: AuditionMode; label: string; disabled?: boolean }> = [
     { id: 'raw', label: ms.confirmSheet.modeRaw },
@@ -55,13 +57,15 @@ export function ConfirmPreviewSheet() {
   ];
 
   const handleSave = async (asNeutral: boolean) => {
-    if (!evaluation) return;
-    await saveConfirmedSession({
+    if (!evaluation || !hasLoadedFR) return;
+    const saved = await saveConfirmedSession({
       qualityWeight: evaluation.qualityWeight,
       blindVerified: evaluation.blindVerified,
       saveAsNeutral: asNeutral,
     });
-    setSessionSaved(true);
+    if (saved) {
+      setSessionSaved(true);
+    }
   };
 
   const previewLayerA = saveAsNeutralChoice ? DEFAULT_LAYER_A : state.layerA;
@@ -130,21 +134,41 @@ export function ConfirmPreviewSheet() {
             </div>
           )}
 
-          {/* Save Session Primary Action (keeps sheet open so user can copy/download PEQ immediately) */}
-          <div className="space-y-2">
-            <button
-              type="button"
-              disabled={sessionSaved}
-              onClick={() => void handleSave(saveAsNeutralChoice)}
-              className={`w-full h-12 rounded-2xl text-[15px] font-semibold active:scale-[0.99] transition ${
-                sessionSaved
-                  ? 'bg-[var(--color-verified)]/18 border border-[var(--color-verified)]/35 text-[var(--color-verified)]'
-                  : 'bg-[var(--color-accent)] text-white'
-              }`}
-            >
-              {sessionSaved ? 'Sesi Disimpan ✓' : ms.confirmSheet.saveSessionButton}
-            </button>
-          </div>
+          {/* Save Session Action (blocked cleanly if no FR curve loaded to protect My Sound integrity) */}
+          {hasLoadedFR ? (
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={sessionSaved}
+                onClick={() => void handleSave(saveAsNeutralChoice)}
+                className={`w-full h-12 rounded-2xl text-[15px] font-semibold active:scale-[0.99] transition ${
+                  sessionSaved
+                    ? 'bg-[var(--color-verified)]/18 border border-[var(--color-verified)]/35 text-[var(--color-verified)]'
+                    : 'bg-[var(--color-accent)] text-white'
+                }`}
+              >
+                {sessionSaved
+                  ? ms.confirmSheet.sessionSavedButton
+                  : ms.confirmSheet.saveSessionButton}
+              </button>
+            </div>
+          ) : (
+            <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
+              <p className="text-[12px] leading-relaxed text-[var(--color-text-muted)]">
+                {ms.confirmSheet.noFrSaveNotice}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  openNewIemWizard({ rigType: state.activeIem.rigType, startingMode: 'jm1' });
+                }}
+                className="w-full h-10 rounded-xl bg-[var(--color-accent)]/15 border border-[var(--color-accent)]/35 text-[12px] font-semibold text-[var(--color-accent)] hover:bg-[var(--color-accent)]/25 transition"
+              >
+                {ms.confirmSheet.addIemFrButton}
+              </button>
+            </div>
+          )}
 
           {/* Live Audition Mode Switcher: Asal | Asas JM-1 (or Asas My Sound) | Talaan */}
           <div className="space-y-2">

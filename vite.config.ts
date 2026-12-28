@@ -44,7 +44,9 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,txt,webmanifest}'],
+        // includeAssets (icon.svg, apple-touch-icon.png), manifest.icons (pwa-*.png),
+        // and manifest.webmanifest are automatically added to the precache manifest by VitePWA.
+        globPatterns: ['**/*.{js,css,html,ico,txt}'],
         cleanupOutdatedCaches: true,
         clientsClaim: false,
         navigateFallback: '/index.html',

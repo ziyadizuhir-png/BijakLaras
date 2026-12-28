@@ -148,4 +148,29 @@ describe('Phase 5: Export filename sanitizers & Wavelet/Target builders', () => 
       expect(Math.abs(reparsed.curve.spl[i]! - mySound.mySound[i]!)).toBeLessThan(0.05);
     }
   });
+
+  it('defensively caps active Layer B filters at 10 in computeModeResponseForWavelet', () => {
+    const freqs = createLogGrid();
+    const twelveFilters: LayerBFilter[] = Array.from({ length: 12 }, (_, idx) => ({
+      id: `lb-${idx}`,
+      enabled: true,
+      type: 'PK',
+      kind: 'peak',
+      fc: 4000 + idx * 600,
+      gain: -3.0,
+      q: 6.0,
+    }));
+
+    const resp = computeModeResponseForWavelet({
+      layer0Filters: [],
+      layerA: DEFAULT_LAYER_A,
+      layerBFilters: twelveFilters,
+      freqs,
+      mode: 'sweepOnly',
+    });
+    const expectedFirst10 = cascadeMagnitudeDb(twelveFilters.slice(0, 10), freqs);
+    for (let i = 0; i < freqs.length; i++) {
+      expect(resp[i]!).toBeCloseTo(expectedFirst10[i]!, 8);
+    }
+  });
 });

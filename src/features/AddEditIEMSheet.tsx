@@ -113,7 +113,7 @@ export function AddEditIEMSheet({
         setName(inferred);
       }
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Gagal membaca fail FR.');
+      setFormError(err instanceof Error ? err.message : ms.iemScreen.errorReadFr);
     }
   };
 
@@ -123,11 +123,11 @@ export function AddEditIEMSheet({
 
   const handleSubmit = async () => {
     if (!parsedFR) {
-      setFormError('Sila pilih fail FR (.txt atau .csv) dahulu.');
+      setFormError(ms.iemScreen.errorMissingFr);
       return;
     }
     if (!name.trim()) {
-      setFormError('Sila masukkan nama IEM.');
+      setFormError(ms.iemScreen.errorMissingName);
       return;
     }
     setSaving(true);
@@ -148,7 +148,7 @@ export function AddEditIEMSheet({
       onClose();
       onSaved?.(saved, !editingRecord);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Gagal menyimpan IEM.');
+      setFormError(err instanceof Error ? err.message : ms.iemScreen.errorSaveIem);
     } finally {
       setSaving(false);
     }
@@ -158,7 +158,7 @@ export function AddEditIEMSheet({
     <BottomSheet
       open={open}
       title={editingRecord ? ms.iemScreen.addEditTitleEdit : ms.iemScreen.addEditTitleNew}
-      closeAriaLabel="Tutup borang IEM"
+      closeAriaLabel={ms.iemScreen.addEditCloseAria}
       onClose={onClose}
     >
       <div className="space-y-4">
@@ -283,7 +283,7 @@ export function AddEditIEMSheet({
               </span>
             ) : (
               <span className="shrink-0 text-[12px] font-medium text-[var(--color-accent)]">
-                Pilih
+                {ms.iemScreen.pickFileAction}
               </span>
             )}
           </button>

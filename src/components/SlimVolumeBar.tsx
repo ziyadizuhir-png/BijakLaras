@@ -75,7 +75,7 @@ export function SlimVolumeBar({ value, onChange }: SlimVolumeBarProps) {
       <button
         type="button"
         onClick={toggleMute}
-        aria-label={isMuted ? 'Nyahbisu kelantangan' : 'Bisukan kelantangan'}
+        aria-label={isMuted ? ms.laras.unmuteAria : ms.laras.muteAria}
         className="h-7 w-7 flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition shrink-0"
       >
         {isMuted ? (

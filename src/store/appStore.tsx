@@ -50,6 +50,7 @@ import {
   BijakLarasAudioEngine,
   BijakLarasSweepGenerator,
   clampSweepOffsetDb,
+  clearSmartLoopCache,
   masterDbToSlider,
   sliderToMasterDb,
   type AudioEngineStatus,
@@ -92,6 +93,7 @@ import {
   type RestoreMode,
   type SessionRecord,
 } from '../db/index.ts';
+import { ms } from '../i18n/ms.ts';
 
 export type AppTab = 'laras' | 'iem' | 'mysound';
 export type LoopPreset = 'full' | 'bass' | 'vocal' | 'treble';
@@ -358,7 +360,13 @@ type Action =
       type: 'SET_CUSTOM_TARGETS';
       records: CustomTargetRecord[];
       registry: TargetRegistry;
-      refittedLayer0?: PEQFilter[];
+      refitted?: {
+        layer0Filters: PEQFilter[];
+        targetId: string | null;
+        targetChecksum: string | null;
+        startingMode: StartingBaseMode;
+        startingMySoundCount: number;
+      };
     }
   | { type: 'SET_LAYER_A_FIELD'; key: keyof LayerAState; value: number }
   | { type: 'RESET_LAYER_A' }
@@ -474,13 +482,31 @@ function reducer(state: AppState, action: Action): AppState {
         layerBBypassed: false,
         preview10Band: false,
       };
-    case 'SET_CUSTOM_TARGETS':
+    case 'SET_CUSTOM_TARGETS': {
+      const refitted = action.refitted;
       return {
         ...state,
         customTargetRecords: action.records,
         targetRegistry: action.registry,
-        layer0Filters: action.refittedLayer0 ?? state.layer0Filters,
+        layer0Filters: refitted ? refitted.layer0Filters : state.layer0Filters,
+        activeIem: refitted
+          ? {
+              ...state.activeIem,
+              startingMode: refitted.startingMode,
+              startingMySoundCount: refitted.startingMySoundCount,
+            }
+          : state.activeIem,
+        iems: refitted
+          ? patchActiveIemInList(state.iems, state.activeIem.id, {
+              layer0Filters: refitted.layer0Filters,
+              targetId: refitted.targetId,
+              targetChecksum: refitted.targetChecksum,
+              startingMode: refitted.startingMode,
+              startingMySoundCount: refitted.startingMySoundCount,
+            })
+          : state.iems,
       };
+    }
     case 'SET_LAYER_A_FIELD': {
       const next = clampLayerA({ ...state.layerA, [action.key]: action.value });
       return {
@@ -703,7 +729,7 @@ export interface AppStoreContextValue {
   setSweepToneMode: (mode: SweepToneMode) => void;
   setSweepNeighborActive: (active: boolean) => void;
   setSweepNeighborMode: (mode: NeighborMode) => void;
-  saveConfirmedSession: (input: SaveSessionInput) => Promise<SessionRecord>;
+  saveConfirmedSession: (input: SaveSessionInput) => Promise<SessionRecord | null>;
   exportBackup: () => Promise<void>;
   applyBackupRestore: (
     backup: BijakLarasBackup,
@@ -723,8 +749,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const engineRef = useRef<BijakLarasAudioEngine | null>(null);
   const sweepGenRef = useRef<BijakLarasSweepGenerator | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const trackLoadSeqRef = useRef<number>(0);
 
   // Debounced IndexedDB persistence refs (draft vs isolated listeningTrimDb)
+  const draftDirtyRef = useRef<boolean>(false);
   const draftTimerRef = useRef<number | null>(null);
   const pendingDraftRef = useRef<{
     iemId: string;
@@ -734,6 +762,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     tunedAtLayerA: LayerAState | null;
   } | null>(null);
 
+  const trimDirtyRef = useRef<boolean>(false);
   const trimTimerRef = useRef<number | null>(null);
   const pendingTrimRef = useRef<{ iemId: string; trimDb: number } | null>(null);
 
@@ -766,6 +795,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const flushPendingWrites = useCallback(async () => {
+    draftDirtyRef.current = false;
+    trimDirtyRef.current = false;
+
     if (draftTimerRef.current !== null) {
       window.clearTimeout(draftTimerRef.current);
       draftTimerRef.current = null;
@@ -969,7 +1001,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   // Debounced persistence of active IEM draft (Layer 0 / A / B / tunedAtLayerA)
   useEffect(() => {
-    if (!state.isHydrated || !state.activeIem.id) return;
+    if (!draftDirtyRef.current || !state.isHydrated || !state.activeIem.id) return;
     pendingDraftRef.current = {
       iemId: state.activeIem.id,
       layer0Filters: state.layer0Filters,
@@ -983,6 +1015,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }
     draftTimerRef.current = window.setTimeout(() => {
       draftTimerRef.current = null;
+      draftDirtyRef.current = false;
       const draft = pendingDraftRef.current;
       pendingDraftRef.current = null;
       if (!draft) return;
@@ -1006,7 +1039,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     engineRef.current?.setMasterVolumeNormalized(state.masterVolumeNorm);
 
-    if (!state.isHydrated || !state.activeIem.id) return;
+    if (!trimDirtyRef.current || !state.isHydrated || !state.activeIem.id) return;
     const trimDb = sanitizeListeningTrimDb(sliderToMasterDb(state.masterVolumeNorm));
     pendingTrimRef.current = { iemId: state.activeIem.id, trimDb };
 
@@ -1015,6 +1048,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }
     trimTimerRef.current = window.setTimeout(() => {
       trimTimerRef.current = null;
+      trimDirtyRef.current = false;
       const pending = pendingTrimRef.current;
       pendingTrimRef.current = null;
       if (!pending) return;
@@ -1060,6 +1094,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         window.clearTimeout(toastTimerRef.current);
       }
       void flushPendingWrites();
+      clearSmartLoopCache();
       sweepGenRef.current?.dispose();
       void engineRef.current?.dispose();
     };
@@ -1333,18 +1368,42 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         const nextRecords = [record, ...state.customTargetRecords.filter((r) => r.id !== record.id)];
         const nextRegistry = buildRegistryFromCustomTargets(nextRecords);
 
-        // If the active IEM matches this rig, refit Layer 0 cleanly
-        let refittedLayer0: PEQFilter[] | undefined;
+        // If the active IEM matches this rig, refit Layer 0 cleanly while preserving startingMode
+        let refitted:
+          | {
+              layer0Filters: PEQFilter[];
+              targetId: string | null;
+              targetChecksum: string | null;
+              startingMode: StartingBaseMode;
+              startingMySoundCount: number;
+            }
+          | undefined;
         if (state.activeIem.rawFR && state.activeIem.rigType === rigType) {
           const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
           const newTargetRef = getTargetReferenceForRig(nextRegistry, rigType);
-          const fitted = computeLayer0ForFR(state.activeIem.rawFR, newTargetRef, sr);
-          refittedLayer0 = fitted.filters;
+          const startMode = state.activeIem.startingMode;
+          const rigMySound =
+            startMode === 'mySound'
+              ? computeRigMySoundInfo(state.sessions, nextRegistry, rigType, sr).result
+              : null;
+          const fitted = computeLayer0ForFR(state.activeIem.rawFR, newTargetRef, sr, {
+            startingMode: startMode,
+            mySoundResult: rigMySound,
+          });
+          refitted = {
+            layer0Filters: fitted.filters,
+            targetId: fitted.targetId,
+            targetChecksum: fitted.targetChecksum,
+            startingMode: fitted.effectiveStartMode,
+            startingMySoundCount: fitted.usedMySoundIemCount,
+          };
           if (state.activeIem.id) {
             void updateIEMDraft(state.activeIem.id, {
               layer0Filters: fitted.filters,
               targetId: fitted.targetId,
               targetChecksum: fitted.targetChecksum,
+              startingMode: fitted.effectiveStartMode,
+              startingMySoundCount: fitted.usedMySoundIemCount,
             }).catch(() => undefined);
           }
         }
@@ -1353,7 +1412,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           type: 'SET_CUSTOM_TARGETS',
           records: nextRecords,
           registry: nextRegistry,
-          refittedLayer0,
+          refitted,
         });
         showToast(`Target ${rigType} disimpan: ${cleanName}`);
       } catch (err) {
@@ -1361,7 +1420,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_ERROR', message: msg });
       }
     },
-    [state.customTargetRecords, state.activeIem, showToast],
+    [state.customTargetRecords, state.sessions, state.activeIem, showToast],
   );
 
   const removeCustomTarget = useCallback(
@@ -1375,17 +1434,41 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const nextRecords = state.customTargetRecords.filter((r) => r.id !== targetId);
       const nextRegistry = buildRegistryFromCustomTargets(nextRecords);
 
-      let refittedLayer0: PEQFilter[] | undefined;
+      let refitted:
+        | {
+            layer0Filters: PEQFilter[];
+            targetId: string | null;
+            targetChecksum: string | null;
+            startingMode: StartingBaseMode;
+            startingMySoundCount: number;
+          }
+        | undefined;
       if (state.activeIem.rawFR && state.activeIem.rigType === rigType) {
         const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
         const newTargetRef = getTargetReferenceForRig(nextRegistry, rigType);
-        const fitted = computeLayer0ForFR(state.activeIem.rawFR, newTargetRef, sr);
-        refittedLayer0 = fitted.filters;
+        const startMode = state.activeIem.startingMode;
+        const rigMySound =
+          startMode === 'mySound'
+            ? computeRigMySoundInfo(state.sessions, nextRegistry, rigType, sr).result
+            : null;
+        const fitted = computeLayer0ForFR(state.activeIem.rawFR, newTargetRef, sr, {
+          startingMode: startMode,
+          mySoundResult: rigMySound,
+        });
+        refitted = {
+          layer0Filters: fitted.filters,
+          targetId: fitted.targetId,
+          targetChecksum: fitted.targetChecksum,
+          startingMode: fitted.effectiveStartMode,
+          startingMySoundCount: fitted.usedMySoundIemCount,
+        };
         if (state.activeIem.id) {
           void updateIEMDraft(state.activeIem.id, {
             layer0Filters: fitted.filters,
             targetId: fitted.targetId,
             targetChecksum: fitted.targetChecksum,
+            startingMode: fitted.effectiveStartMode,
+            startingMySoundCount: fitted.usedMySoundIemCount,
           }).catch(() => undefined);
         }
       }
@@ -1394,31 +1477,35 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         type: 'SET_CUSTOM_TARGETS',
         records: nextRecords,
         registry: nextRegistry,
-        refittedLayer0,
+        refitted,
       });
       showToast(`Target ${rigType} dipulihkan ke lalai.`);
     },
-    [state.customTargetRecords, state.activeIem, showToast],
+    [state.customTargetRecords, state.sessions, state.activeIem, showToast],
   );
 
   const loadAudioFile = useCallback(async (file: File) => {
     const engine = engineRef.current;
     if (!engine) return;
+    const seq = ++trackLoadSeqRef.current;
     try {
       dispatch({ type: 'SET_ERROR', message: null });
       sweepGenRef.current?.stop();
       const meta = await engine.loadAudioFile(file);
+      if (seq !== trackLoadSeqRef.current) return;
       dispatch({ type: 'SET_TRACK', track: meta });
       dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
 
       const buffer = engine.getAudioBuffer();
       if (buffer) {
         const analysis = await analyzeAudioBufferSmartLoops(buffer, meta.name);
+        if (seq !== trackLoadSeqRef.current) return;
         dispatch({ type: 'SET_LOOP_WINDOWS', windows: analysis.windows, analyzing: false });
       } else {
         dispatch({ type: 'SET_LOOP_WINDOWS', windows: null, analyzing: false });
       }
     } catch (err) {
+      if (seq !== trackLoadSeqRef.current) return;
       const msg = err instanceof Error ? err.message : 'Gagal memuatkan fail audio.';
       dispatch({ type: 'SET_ERROR', message: msg });
       dispatch({ type: 'SET_LOOP_WINDOWS', windows: null, analyzing: false });
@@ -1525,6 +1612,49 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     sweepGenRef.current?.setNeighborMode(mode);
   }, []);
 
+  const setActiveTab = useCallback((tab: AppTab) => {
+    dispatch({ type: 'SET_TAB', tab });
+  }, []);
+
+  const setLayerAField = useCallback((key: keyof LayerAState, value: number) => {
+    draftDirtyRef.current = true;
+    dispatch({ type: 'SET_LAYER_A_FIELD', key, value });
+  }, []);
+
+  const resetLayerA = useCallback(() => {
+    draftDirtyRef.current = true;
+    dispatch({ type: 'RESET_LAYER_A' });
+  }, []);
+
+  const setAuditionMode = useCallback((mode: AuditionMode) => {
+    dispatch({ type: 'SET_AUDITION_MODE', mode });
+  }, []);
+
+  const setLayerBBypassed = useCallback((bypassed: boolean) => {
+    dispatch({ type: 'SET_LAYER_B_BYPASSED', bypassed });
+  }, []);
+
+  const setPreview10Band = useCallback((enabled: boolean) => {
+    dispatch({ type: 'SET_PREVIEW_10_BAND', enabled });
+  }, []);
+
+  const setConsolidationMode = useCallback((mode: ConsolidationMode) => {
+    dispatch({ type: 'SET_CONSOLIDATION_MODE', mode });
+  }, []);
+
+  const setMasterVolumeNorm = useCallback((norm01: number) => {
+    trimDirtyRef.current = true;
+    dispatch({ type: 'SET_MASTER_VOLUME_NORM', norm01 });
+  }, []);
+
+  const setSweepOffsetDb = useCallback((offsetDb: number) => {
+    dispatch({ type: 'SET_SWEEP_OFFSET_DB', offsetDb });
+  }, []);
+
+  const setTrackNormalizeEnabled = useCallback((enabled: boolean) => {
+    dispatch({ type: 'SET_TRACK_NORMALIZE', enabled });
+  }, []);
+
   const addLayerBFilter = useCallback(
     (kind: LayerBKind, fc: number, overrides?: CreateLayerBOverrides): LayerBFilter | null => {
       try {
@@ -1533,6 +1663,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           id: `layerB-${kind}-${Math.round(fc)}-${Date.now().toString(36)}`,
           ...overrides,
         });
+        draftDirtyRef.current = true;
         dispatch({ type: 'ADD_LAYER_B', filter: created });
         return created;
       } catch (err) {
@@ -1546,20 +1677,24 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const updateLayerBFilter = useCallback(
     (id: string, patch: Partial<Pick<LayerBFilter, 'fc' | 'gain' | 'q' | 'enabled'>>) => {
+      draftDirtyRef.current = true;
       dispatch({ type: 'UPDATE_LAYER_B', id, patch });
     },
     [],
   );
 
   const toggleLayerBFilter = useCallback((id: string) => {
+    draftDirtyRef.current = true;
     dispatch({ type: 'TOGGLE_LAYER_B', id });
   }, []);
 
   const deleteLayerBFilter = useCallback((id: string) => {
+    draftDirtyRef.current = true;
     dispatch({ type: 'DELETE_LAYER_B', id });
   }, []);
 
   const markLayerBReviewed = useCallback(() => {
+    draftDirtyRef.current = true;
     dispatch({ type: 'MARK_LAYER_B_REVIEWED' });
   }, []);
 
@@ -1568,23 +1703,17 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       qualityWeight,
       blindVerified,
       saveAsNeutral = false,
-    }: SaveSessionInput): Promise<SessionRecord> => {
+    }: SaveSessionInput): Promise<SessionRecord | null> => {
+      if (!state.activeIem.rawFR) {
+        showToast(ms.confirmSheet.noFrSaveNotice);
+        return null;
+      }
+
       await flushPendingWrites();
       const now = Date.now();
       const savedLayerA: LayerAState = saveAsNeutral ? { ...DEFAULT_LAYER_A } : { ...state.layerA };
 
-      const fallbackRawFR: FRCurve = {
-        freqs: new Float64Array(DSP_FREQS),
-        spl: new Float64Array(DSP_FREQS.length),
-        ppo: 48,
-        rigType: state.activeIem.rigType,
-        sourceName: state.activeIem.name.trim() || 'IEM Tanpa Nama',
-        normalizedAtHz: 1000,
-        extrapolatedLow: false,
-        extrapolatedHigh: false,
-      };
-
-      const rawFR = state.activeIem.rawFR ?? fallbackRawFR;
+      const rawFR = state.activeIem.rawFR;
       const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
       const consolidated = consolidatePEQ({
         layer0Filters,
@@ -1679,6 +1808,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const resetAllAppData = useCallback(async () => {
     await flushPendingWrites();
     sweepGenRef.current?.stop();
+    clearSmartLoopCache();
     await resetAllData(getDefaultDatabase());
     await hydrateFromDb();
     showToast('Semua data lokal telah ditetapkan semula.');
@@ -1701,7 +1831,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       getMySoundForRig,
       openNewIemWizard,
       clearNewIemWizardPreset,
-      setActiveTab: (tab) => dispatch({ type: 'SET_TAB', tab }),
+      setActiveTab,
       setActiveSheet,
       setActiveMySoundRig,
       selectIem,
@@ -1710,20 +1840,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       deleteSessionRecord,
       importCustomDFFile,
       removeCustomTarget,
-      setLayerAField: (key, val) => dispatch({ type: 'SET_LAYER_A_FIELD', key, value: val }),
-      resetLayerA: () => dispatch({ type: 'RESET_LAYER_A' }),
+      setLayerAField,
+      resetLayerA,
       addLayerBFilter,
       updateLayerBFilter,
       toggleLayerBFilter,
       deleteLayerBFilter,
       markLayerBReviewed,
-      setAuditionMode: (mode) => dispatch({ type: 'SET_AUDITION_MODE', mode }),
-      setLayerBBypassed: (bypassed) => dispatch({ type: 'SET_LAYER_B_BYPASSED', bypassed }),
-      setPreview10Band: (enabled) => dispatch({ type: 'SET_PREVIEW_10_BAND', enabled }),
-      setConsolidationMode: (mode) => dispatch({ type: 'SET_CONSOLIDATION_MODE', mode }),
-      setMasterVolumeNorm: (norm01) => dispatch({ type: 'SET_MASTER_VOLUME_NORM', norm01 }),
-      setSweepOffsetDb: (offsetDb) => dispatch({ type: 'SET_SWEEP_OFFSET_DB', offsetDb }),
-      setTrackNormalizeEnabled: (enabled) => dispatch({ type: 'SET_TRACK_NORMALIZE', enabled }),
+      setAuditionMode,
+      setLayerBBypassed,
+      setPreview10Band,
+      setConsolidationMode,
+      setMasterVolumeNorm,
+      setSweepOffsetDb,
+      setTrackNormalizeEnabled,
       selectLoopPreset,
       loadAudioFile,
       togglePlayPause,
@@ -1758,6 +1888,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       getMySoundForRig,
       openNewIemWizard,
       clearNewIemWizardPreset,
+      setActiveTab,
       setActiveSheet,
       setActiveMySoundRig,
       selectIem,
@@ -1766,11 +1897,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       deleteSessionRecord,
       importCustomDFFile,
       removeCustomTarget,
+      setLayerAField,
+      resetLayerA,
       addLayerBFilter,
       updateLayerBFilter,
       toggleLayerBFilter,
       deleteLayerBFilter,
       markLayerBReviewed,
+      setAuditionMode,
+      setLayerBBypassed,
+      setPreview10Band,
+      setConsolidationMode,
+      setMasterVolumeNorm,
+      setSweepOffsetDb,
+      setTrackNormalizeEnabled,
       selectLoopPreset,
       loadAudioFile,
       togglePlayPause,

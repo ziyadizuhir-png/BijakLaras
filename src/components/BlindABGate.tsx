@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   createBlindABSession,
   evaluateBlindAB,
@@ -17,8 +17,10 @@ export interface BlindABGateProps {
 
 /**
  * Randomized 3-Trial Blind A/B Verification Gate.
- * Strictly masks `Talaan` vs `Asas JM-1` / `Asal` behind identical Pilihan A / Pilihan B buttons
- * and switches live through the loudness-matched Web Audio bus.
+ * Strictly masks `Talaan` vs `Asas JM-1` / `Asas My Sound` / `Asal` behind identical
+ * Pilihan A / Pilihan B buttons and switches live through the loudness-matched Web Audio bus.
+ * Each trial starts by immediately engaging its freshly randomized Pilihan A so no audio state
+ * from the previous trial can leak the identity of the new trial's slots.
  */
 export function BlindABGate({ onComplete }: BlindABGateProps) {
   const {
@@ -33,14 +35,25 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
     createBlindABSession(hasLayer0Active),
   );
   const [trialIndex, setTrialIndex] = useState<number>(0);
-  const [selectedSlot, setSelectedSlot] = useState<BlindABSlot | null>(null);
+  const [selectedSlot, setSelectedSlot] = useState<BlindABSlot | null>('A');
+  const [auditioned, setAuditioned] = useState<{ A: boolean; B: boolean }>({ A: true, B: false });
 
   const currentTrial = trials[trialIndex];
   const totalTrials = trials.length;
 
+  // Immediately engage each trial's freshly randomized Pilihan A on Branch A to prevent cross-trial leaks
+  useEffect(() => {
+    if (!currentTrial) return;
+    setPreview10Band(false);
+    setAuditionMode(getTrialSlotAuditionMode(currentTrial, 'A'));
+    setSelectedSlot('A');
+    setAuditioned({ A: true, B: false });
+  }, [currentTrial, setPreview10Band, setAuditionMode]);
+
   const handleSelectSlot = async (slot: BlindABSlot) => {
     if (!currentTrial) return;
     setSelectedSlot(slot);
+    setAuditioned((prev) => ({ ...prev, [slot]: true }));
     // Ensure Branch A runs cleanly during blind comparison against baseline
     setPreview10Band(false);
     const targetMode = getTrialSlotAuditionMode(currentTrial, slot);
@@ -50,14 +63,16 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
     }
   };
 
+  const canConfirm =
+    selectedSlot !== null && (!state.track || (auditioned.A && auditioned.B));
+
   const handleConfirmPick = () => {
-    if (!selectedSlot || !currentTrial) return;
+    if (!canConfirm || !selectedSlot || !currentTrial) return;
     const updated = recordBlindABChoice(trials, trialIndex, selectedSlot);
     setTrials(updated);
 
     if (trialIndex + 1 < totalTrials) {
       setTrialIndex(trialIndex + 1);
-      setSelectedSlot(null);
     } else {
       const evaluation = evaluateBlindAB(updated, false);
       setAuditionMode('tuned');
@@ -134,16 +149,16 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
         })}
       </div>
 
-      {!selectedSlot && (
+      {state.track && !(auditioned.A && auditioned.B) && (
         <p className="text-center text-[12px] text-[var(--color-text-muted)]">
-          {ms.blindAB.pickHint}
+          {ms.blindAB.listenBothHint}
         </p>
       )}
 
       {/* Confirm Trial Pick */}
       <button
         type="button"
-        disabled={!selectedSlot}
+        disabled={!canConfirm}
         onClick={handleConfirmPick}
         className="w-full h-12 rounded-2xl bg-[var(--color-accent)] text-white text-[15px] font-semibold disabled:opacity-35 active:scale-[0.99] transition"
       >

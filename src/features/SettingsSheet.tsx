@@ -122,7 +122,7 @@ export function SettingsSheet() {
       setPendingBackup({ backup: parsed.backup, summary: parsed.summary });
     } catch {
       setPendingBackup(null);
-      setBackupError('Gagal membaca fail backup JSON.');
+      setBackupError(ms.settingsSheet.backupReadError);
     }
   };
 
@@ -401,7 +401,7 @@ export function SettingsSheet() {
                   onClick={() => void handleRestore('replace')}
                   className="w-full h-10 rounded-xl bg-[var(--color-caution)] text-black text-[12px] font-semibold"
                 >
-                  Sahkan: {ms.settingsSheet.restoreReplaceButton}
+                  {ms.settingsSheet.restoreReplaceConfirmButton}
                 </button>
                 <button
                   type="button"

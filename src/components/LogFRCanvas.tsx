@@ -342,7 +342,7 @@ export function LogFRCanvas({
               σ {(result.stdDev[scrubIdx] ?? 0).toFixed(1)}
             </span>
             <span
-              className="rounded-full px-1.5 py-0.2 text-[10px]"
+              className="rounded-full px-1.5 py-[1px] text-[10px]"
               style={{
                 color: activeConf === 'low' ? '#FF9F0A' : confidenceColor(activeConf),
                 backgroundColor: 'rgba(255,255,255,0.06)',

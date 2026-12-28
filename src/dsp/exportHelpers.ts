@@ -132,7 +132,7 @@ export function computeModeResponseForWavelet(input: WaveletModeResponseInput): 
   }
 
   if (mode === 'full' || mode === 'sweepOnly') {
-    const activeB = layerBFilters.filter((f) => f.enabled);
+    const activeB = layerBFilters.filter((f) => f.enabled).slice(0, 10);
     const respB = cascadeMagnitudeDb(activeB, freqs, sampleRate);
     for (let i = 0; i < n; i++) {
       out[i] = (out[i] ?? 0) + (respB[i] ?? 0);

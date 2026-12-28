@@ -109,11 +109,26 @@ class BijakLarasRbjEqProcessor extends AudioWorkletProcessor {
       for (let s = 0; s < this.maxSlots; s++) {
         if (s < incomingCount) {
           const c = incoming[s];
-          this.tb0[s] = c.b0;
-          this.tb1[s] = c.b1;
-          this.tb2[s] = c.b2;
-          this.ta1[s] = c.a1;
-          this.ta2[s] = c.a2;
+          const valid =
+            c &&
+            Number.isFinite(c.b0) &&
+            Number.isFinite(c.b1) &&
+            Number.isFinite(c.b2) &&
+            Number.isFinite(c.a1) &&
+            Number.isFinite(c.a2);
+          if (valid) {
+            this.tb0[s] = c.b0;
+            this.tb1[s] = c.b1;
+            this.tb2[s] = c.b2;
+            this.ta1[s] = c.a1;
+            this.ta2[s] = c.a2;
+          } else {
+            this.tb0[s] = 1;
+            this.tb1[s] = 0;
+            this.tb2[s] = 0;
+            this.ta1[s] = 0;
+            this.ta2[s] = 0;
+          }
         } else {
           // Smoothly return unused slots to identity
           this.tb0[s] = 1;
@@ -188,8 +203,8 @@ class BijakLarasRbjEqProcessor extends AudioWorkletProcessor {
         }
       }
 
-      let xL = inL[i];
-      let xR = outR ? inR[i] : 0;
+      let xL = Number.isFinite(inL[i]) ? inL[i] : 0;
+      let xR = outR && Number.isFinite(inR[i]) ? inR[i] : 0;
 
       for (let s = 0; s < slots; s++) {
         const sb0 = b0[s];
@@ -198,25 +213,37 @@ class BijakLarasRbjEqProcessor extends AudioWorkletProcessor {
         const sa1 = a1[s];
         const sa2 = a2[s];
 
-        // Direct Form II Transposed — Left
-        const yL = sb0 * xL + z1L[s];
-        let nz1L = sb1 * xL - sa1 * yL + z2L[s];
-        let nz2L = sb2 * xL - sa2 * yL;
-        if (Math.abs(nz1L) < 1e-25) nz1L = 0;
-        if (Math.abs(nz2L) < 1e-25) nz2L = 0;
-        z1L[s] = nz1L;
-        z2L[s] = nz2L;
+        // Direct Form II Transposed — Left (with denormal & NaN/Infinity self-recovery)
+        let yL = sb0 * xL + z1L[s];
+        if (!Number.isFinite(yL)) {
+          yL = 0;
+          z1L[s] = 0;
+          z2L[s] = 0;
+        } else {
+          let nz1L = sb1 * xL - sa1 * yL + z2L[s];
+          let nz2L = sb2 * xL - sa2 * yL;
+          if (!Number.isFinite(nz1L) || Math.abs(nz1L) < 1e-25) nz1L = 0;
+          if (!Number.isFinite(nz2L) || Math.abs(nz2L) < 1e-25) nz2L = 0;
+          z1L[s] = nz1L;
+          z2L[s] = nz2L;
+        }
         xL = yL;
 
         // Direct Form II Transposed — Right
         if (outR) {
-          const yR = sb0 * xR + z1R[s];
-          let nz1R = sb1 * xR - sa1 * yR + z2R[s];
-          let nz2R = sb2 * xR - sa2 * yR;
-          if (Math.abs(nz1R) < 1e-25) nz1R = 0;
-          if (Math.abs(nz2R) < 1e-25) nz2R = 0;
-          z1R[s] = nz1R;
-          z2R[s] = nz2R;
+          let yR = sb0 * xR + z1R[s];
+          if (!Number.isFinite(yR)) {
+            yR = 0;
+            z1R[s] = 0;
+            z2R[s] = 0;
+          } else {
+            let nz1R = sb1 * xR - sa1 * yR + z2R[s];
+            let nz2R = sb2 * xR - sa2 * yR;
+            if (!Number.isFinite(nz1R) || Math.abs(nz1R) < 1e-25) nz1R = 0;
+            if (!Number.isFinite(nz2R) || Math.abs(nz2R) < 1e-25) nz2R = 0;
+            z1R[s] = nz1R;
+            z2R[s] = nz2R;
+          }
           xR = yR;
         }
       }

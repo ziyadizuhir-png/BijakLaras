@@ -124,7 +124,7 @@ export function BottomSheet({
           </button>
         </header>
 
-        <div className="overflow-y-auto px-5 pt-4 pb-2 space-y-4">{children}</div>
+        <div className="overflow-y-auto px-5 pt-4 pb-2 space-y-4">{open ? children : null}</div>
       </div>
     </dialog>
   );

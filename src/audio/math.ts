@@ -358,10 +358,10 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
     activeBranch = 'raw';
   } else if (auditionMode === 'jm1Base') {
     activeBranch = 'jm1Base';
-  } else if (preview10Band) {
-    activeBranch = 'preview10Band';
   } else if (layerBBypassed) {
     activeBranch = 'layerBBypass';
+  } else if (preview10Band) {
+    activeBranch = 'preview10Band';
   } else {
     activeBranch = 'fullEngine';
   }

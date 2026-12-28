@@ -105,8 +105,12 @@ export function createLayerBFilter(
 
   const bounds = LAYER_B_BOUNDS[kind];
   const clampedFc = clamp(fc, LAYER_B_MIN_FC, LAYER_B_MAX_FC);
-  const rawGain = overrides.gain ?? bounds.defaultGain;
-  const rawQ = overrides.q ?? bounds.defaultQ;
+  const rawGain =
+    overrides.gain !== undefined && Number.isFinite(overrides.gain)
+      ? overrides.gain
+      : bounds.defaultGain;
+  const rawQ =
+    overrides.q !== undefined && Number.isFinite(overrides.q) ? overrides.q : bounds.defaultQ;
 
   const clampedGain = clamp(rawGain, bounds.minGain, bounds.maxGain);
   const clampedQ = clamp(rawQ, bounds.minQ, bounds.maxQ);

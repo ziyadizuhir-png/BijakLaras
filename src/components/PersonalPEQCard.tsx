@@ -269,12 +269,12 @@ export function PersonalPEQCard({
                       <span className="inline-flex items-center gap-1.5 font-medium">
                         <span>{f.type}</span>
                         {layerBKind === 'peak' && (
-                          <span className="rounded px-1 py-0.2 text-[9px] font-semibold bg-[var(--color-caution)]/15 text-[var(--color-caution)]">
+                          <span className="rounded px-1 py-[1px] text-[9px] font-semibold bg-[var(--color-caution)]/15 text-[var(--color-caution)]">
                             {ms.peakDipSheet.peakTag}
                           </span>
                         )}
                         {layerBKind === 'dip' && (
-                          <span className="rounded px-1 py-0.2 text-[9px] font-semibold bg-[var(--color-accent)]/15 text-[var(--color-accent)]">
+                          <span className="rounded px-1 py-[1px] text-[9px] font-semibold bg-[var(--color-accent)]/15 text-[var(--color-accent)]">
                             {ms.peakDipSheet.dipTag}
                           </span>
                         )}

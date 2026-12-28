@@ -36,6 +36,8 @@ export const ms = {
     pauseAria: 'Jeda audio',
     seekAria: 'Kedudukan lagu',
     masterVolumeAria: 'Paras kelantangan utama',
+    muteAria: 'Bisukan kelantangan',
+    unmuteAria: 'Nyahbisu kelantangan',
     loopPresets: {
       full: 'Penuh',
       bass: 'Bass',
@@ -64,6 +66,7 @@ export const ms = {
     optionB: 'Pilihan B',
     confirmPick: 'Pilih Ini',
     pickHint: 'Ketik Pilihan A atau Pilihan B untuk dengar secara langsung dahulu.',
+    listenBothHint: 'Ketik Pilihan B juga untuk bandingkan kedua-duanya sebelum memilih.',
     noTrackWarning:
       'Tiada lagu sedang dimuatkan — muat naik lagu di tab Laras atau langkau ujian buta.',
     startMusicButton: 'Mainkan Lagu Untuk Banding',
@@ -101,8 +104,11 @@ export const ms = {
     preampLabel: 'Auto-Preamp',
     headroomWarning:
       'Auto-Preamp melebihi -6.0 dB. Pertimbangkan untuk kurangkan boost supaya headroom kekal selesa.',
-    exportPhase5Note: 'Eksport AutoEq .txt dan Wavelet GraphicEQ tersedia pada Fasa 5.',
+    noFrSaveNotice:
+      'Tiada fail FR IEM dimuatkan — sesi mod EQ Terus tidak disimpan ke My Sound supaya profil anda kekal tepat. Anda masih boleh salin atau muat turun Personal PEQ di bawah.',
+    addIemFrButton: 'Tambah FR IEM di Tab IEM',
     saveSessionButton: 'Simpan Sesi',
+    sessionSavedButton: 'Sesi Disimpan ✓',
     savedToast: (count: number) => `Sesi disahkan & disimpan lokal (${count} sesi).`,
     doneButton: 'Kembali ke Laras',
   },
@@ -187,11 +193,13 @@ export const ms = {
     backupDesc: 'Semua profil IEM, sesi, volume per-IEM, dan target tersuai disimpan secara lokal.',
     exportBackupButton: 'Eksport Backup JSON',
     importBackupButton: 'Import Backup JSON',
+    backupReadError: 'Gagal membaca fail backup JSON.',
     backupPreviewTitle: 'Pratonton Backup JSON',
     backupPreviewCounts: (iems: number, sessions: number, targets: number) =>
       `${iems} IEM · ${sessions} sesi · ${targets} target tersuai`,
     restoreMergeButton: 'Gabung Data',
     restoreReplaceButton: 'Ganti Semua',
+    restoreReplaceConfirmButton: 'Sahkan: Ganti Semua',
     restoreCancelButton: 'Batal',
     restoreSuccessToast: (mode: 'merge' | 'replace', iems: number, sessions: number) =>
       mode === 'merge'
@@ -220,6 +228,11 @@ export const ms = {
       'Tambah IEM pertama anda dengan fail FR (.txt / .csv) daripada Squiglink, REW, atau AutoEq. Setiap IEM menyimpan talaan dan paras volume tersendiri.',
     addEditTitleNew: 'Tambah IEM Baru',
     addEditTitleEdit: 'Sunting IEM',
+    addEditCloseAria: 'Tutup borang IEM',
+    errorMissingFr: 'Sila pilih fail FR (.txt atau .csv) dahulu.',
+    errorMissingName: 'Sila masukkan nama IEM.',
+    errorReadFr: 'Gagal membaca fail FR.',
+    errorSaveIem: 'Gagal menyimpan IEM.',
     nameLabel: 'Nama IEM',
     namePlaceholder: 'Contoh: Moondrop Blessing 3',
     rigLabel: 'Rig Pengukuran',
@@ -227,6 +240,7 @@ export const ms = {
     notesPlaceholder: 'Contoh: Ear tip silikon M, nozzle standard',
     frFileLabel: 'Fail Data FR (.txt / .csv)',
     uploadFrButton: 'Pilih Fail FR (.txt / .csv)',
+    pickFileAction: 'Pilih',
     replaceFrButton: 'Tukar Fail FR',
     frLoadedBadge: 'FR 48 PPO Sedia',
     rigChangeNotice:

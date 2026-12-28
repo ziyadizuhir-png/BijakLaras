@@ -204,6 +204,19 @@ describe('A/B midband loudness matching & buildRoutingSnapshot', () => {
     });
     expect(previewSnap.activeBranch).toBe('preview10Band');
 
+    // Layer B bypass must override preview10Band so "Sebelum vs Selepas" genuinely bypasses Layer B
+    const bypassOverridesPreview = buildRoutingSnapshot({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      auditionMode: 'tuned',
+      layerBBypassed: true,
+      preview10Band: true,
+      sampleRate: 44100,
+    });
+    expect(bypassOverridesPreview.activeBranch).toBe('layerBBypass');
+
     const jm1Snap = buildRoutingSnapshot({
       layer0Filters: layer0,
       layerA,

@@ -160,6 +160,7 @@ export function PeakDipSheet() {
 
   const handleMusicCheck = async (bypassLayerB: boolean) => {
     stopSweep();
+    setPreview10Band(false);
     setLayerBBypassed(bypassLayerB);
     if (state.track) {
       await ensureMusicPlaying();
