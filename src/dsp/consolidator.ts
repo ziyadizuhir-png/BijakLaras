@@ -22,12 +22,13 @@ import { fitTargetResponsePEQ, type BandBounds } from './autoeq.ts';
 import { cascadeMagnitudeDb, DEFAULT_SAMPLE_RATE } from './biquad.ts';
 import { computeAutoPreamp, roundTo1Decimal } from './grid.ts';
 import { computeLayerAResponse, isLayerAFlat, layerAToFilters } from './layerA.ts';
+import { computeFilterBandwidthRange } from './layerB.ts';
 
 export const MAX_PEQ_BANDS = 10 as const;
 export const TONAL_SKIP_THRESHOLD_DB = 0.15;
 export const HEADROOM_WARNING_THRESHOLD_DB = -6.0;
 export const DEFAULT_PREAMP_MARGIN_DB = 0.5;
-export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1.1';
+export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1.2';
 
 const LOG2_10K_OVER_6K = Math.log2(10000 / 6000);
 const LOG2_20K_OVER_10K = Math.log2(20000 / 10000);
@@ -259,25 +260,62 @@ function isWithinTonalConstraints(
 function computeErrorStats(
   target: Float64Array,
   actual: Float64Array,
-): { rmseDb: number; maxErrorDb: number } {
+  freqs?: Float64Array,
+  activeLayerB?: readonly LayerBFilter[],
+): {
+  rmseDb: number;
+  maxErrorDb: number;
+  weightedRmseDb: number;
+  localResonanceErrorDb: number;
+} {
   const n = Math.min(target.length, actual.length);
   if (n === 0) {
-    return { rmseDb: 0, maxErrorDb: 0 };
+    return { rmseDb: 0, maxErrorDb: 0, weightedRmseDb: 0, localResonanceErrorDb: 0 };
+  }
+
+  const weights = freqs ? buildPerceptualConsolidationWeights(freqs) : null;
+  const inLocalMask = freqs && activeLayerB && activeLayerB.length > 0 ? new Uint8Array(n) : null;
+  if (inLocalMask && freqs && activeLayerB) {
+    for (let k = 0; k < activeLayerB.length; k++) {
+      const f = activeLayerB[k]!;
+      const { fLow, fHigh } = computeFilterBandwidthRange(f.fc, f.q);
+      for (let i = 0; i < n; i++) {
+        const hz = freqs[i] ?? 0;
+        if (hz >= fLow && hz <= fHigh) {
+          inLocalMask[i] = 1;
+        }
+      }
+    }
   }
 
   let sse = 0;
+  let wSse = 0;
+  let wSum = 0;
+  let localSse = 0;
+  let localCount = 0;
   let maxErr = 0;
+
   for (let i = 0; i < n; i++) {
     const err = Math.abs((target[i] ?? 0) - (actual[i] ?? 0));
-    sse += err * err;
+    const errSq = err * err;
+    sse += errSq;
+    const w = weights ? (weights[i] ?? 1) : 1;
+    wSse += w * errSq;
+    wSum += w;
     if (err > maxErr) {
       maxErr = err;
+    }
+    if (inLocalMask && inLocalMask[i]) {
+      localSse += errSq;
+      localCount++;
     }
   }
 
   return {
     rmseDb: Math.sqrt(sse / n),
     maxErrorDb: maxErr,
+    weightedRmseDb: Math.sqrt(wSse / Math.max(wSum, 1e-12)),
+    localResonanceErrorDb: localCount > 0 ? Math.sqrt(localSse / localCount) : 0,
   };
 }
 
@@ -344,6 +382,251 @@ function clampVal(v: number, lo: number, hi: number): number {
 }
 
 /**
+ * Safely merges compatible nearby same-direction Layer B filters into 1 PK filter
+ * ONLY when local error across their combined bandwidth stays <= `maxMergeErrDb` (0.45 dB).
+ */
+function mergeCompatibleLayerB(
+  filters: readonly LayerBFilter[],
+  freqs: Float64Array,
+  sampleRate: number,
+  constraints: ExportHardwareConstraints,
+  maxMergeErrDb: number = 0.45,
+): PEQFilter[] {
+  const pool: PEQFilter[] = filters.map((f) => ({
+    id: f.id,
+    enabled: true,
+    type: 'PK',
+    fc: f.fc,
+    gain: clampVal(f.gain, constraints.minGain, constraints.maxGain),
+    q: clampVal(f.q, constraints.minQ, constraints.maxQ),
+  }));
+
+  let improved = true;
+  while (improved && pool.length >= 2) {
+    improved = false;
+    let bestPair: [number, number] | null = null;
+    let bestMerged: PEQFilter | null = null;
+    let bestErr = maxMergeErrDb;
+
+    for (let i = 0; i < pool.length; i++) {
+      for (let j = i + 1; j < pool.length; j++) {
+        const a = pool[i]!;
+        const b = pool[j]!;
+        if (Math.sign(a.gain) !== Math.sign(b.gain)) continue;
+        const octDist = Math.abs(Math.log2(a.fc / b.fc));
+        if (octDist > 0.45) continue;
+
+        const pairResp = cascadeMagnitudeDb([a, b], freqs, sampleRate);
+        const rangeA = computeFilterBandwidthRange(a.fc, a.q);
+        const rangeB = computeFilterBandwidthRange(b.fc, b.q);
+        const lo = Math.min(rangeA.fLow, rangeB.fLow) * 0.85;
+        const hi = Math.max(rangeA.fHigh, rangeB.fHigh) * 1.15;
+
+        const wLocal = new Float64Array(freqs.length);
+        for (let k = 0; k < freqs.length; k++) {
+          const hz = freqs[k] ?? 0;
+          wLocal[k] = hz >= lo && hz <= hi ? 4.0 : 0.25;
+        }
+
+        const fitted = fitTargetResponsePEQ(freqs, pairResp, {
+          maxFilters: 1,
+          sampleRate,
+          idPrefix: 'merged-lb',
+          allowShelves: false,
+          pruneThresholdDb: TONAL_SKIP_THRESHOLD_DB,
+          weights: wLocal,
+          boundsForFc: () => ({
+            minFc: Math.max(20, lo),
+            maxFc: Math.min(16000, hi),
+            minGain: constraints.minGain,
+            maxGain: constraints.maxGain,
+            minQ: constraints.minQ,
+            maxQ: constraints.maxQ,
+          }),
+        });
+
+        if (fitted.length !== 1) continue;
+        const candResp = cascadeMagnitudeDb(fitted, freqs, sampleRate);
+        let maxLocalDiff = 0;
+        for (let k = 0; k < freqs.length; k++) {
+          const hz = freqs[k] ?? 0;
+          if (hz >= lo && hz <= hi) {
+            const d = Math.abs((pairResp[k] ?? 0) - (candResp[k] ?? 0));
+            if (d > maxLocalDiff) maxLocalDiff = d;
+          }
+        }
+        if (maxLocalDiff <= bestErr) {
+          bestErr = maxLocalDiff;
+          bestPair = [i, j];
+          bestMerged = fitted[0]!;
+        }
+      }
+    }
+
+    if (bestPair && bestMerged) {
+      const [i, j] = bestPair;
+      pool.splice(j, 1);
+      pool[i] = bestMerged;
+      improved = true;
+    }
+  }
+
+  return pool;
+}
+
+/**
+ * Adaptive Band Allocation (ABA) fallback for constrained hardware (e.g., 5-band PK,
+ * Moondrop Pudding asymmetric gain limits, or Layer B starvation):
+ *  - Safely merges compatible nearby Layer B filters.
+ *  - Allocates tonal vs local resonance slots based on perceptual importance so Layer B
+ *    never starves essential broad tonal balance.
+ *  - Evaluates both Residual+KeptLocal and Full Joint Resonance-Weighted fits, and only
+ *    replaces Hybrid when the perceptual objective (`weightedRmseDb + 0.35 * localResonanceErrorDb`)
+ *    strictly improves.
+ */
+function runAdaptiveBandAllocation(
+  tonalResp: Float64Array,
+  totalResp: Float64Array,
+  activeLayerB: readonly LayerBFilter[],
+  freqs: Float64Array,
+  sampleRate: number,
+  constraints: ExportHardwareConstraints,
+  hybridFilters: readonly PEQFilter[],
+): {
+  filters: PEQFilter[];
+  reservedLayerBCount: number;
+  tonalBudget: number;
+  usedAdaptive: boolean;
+} {
+  const maxBands = constraints.maxBands;
+  const baseWeights = buildPerceptualConsolidationWeights(freqs);
+
+  let tonalWSse = 0;
+  let wSum = 0;
+  for (let i = 0; i < freqs.length; i++) {
+    const t = tonalResp[i] ?? 0;
+    const w = baseWeights[i] ?? 1;
+    tonalWSse += w * t * t;
+    wSum += w;
+  }
+  const tonalWeightedRms = Math.sqrt(tonalWSse / Math.max(wSum, 1e-12));
+
+  // 1. Safe Layer B pre-merge
+  const mergedB = mergeCompatibleLayerB(activeLayerB, freqs, sampleRate, constraints, 0.45);
+
+  // 2. Prioritize resonances by ear sensitivity & sharpness (peaks > dips)
+  const scoredB = mergedB
+    .map((f) => {
+      const earBonus = f.fc >= 2000 && f.fc <= 10000 ? 1.35 : 1.0;
+      const peakBonus = f.gain < 0 ? 1.25 : 0.95;
+      return { filter: f, score: Math.abs(f.gain) * earBonus * peakBonus };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  // 3. Dynamic tonal vs local slot allocation
+  let minTonalSlots = 0;
+  if (tonalWeightedRms >= 2.2) {
+    minTonalSlots = Math.min(maxBands, maxBands <= 5 ? 3 : 5);
+  } else if (tonalWeightedRms >= 0.8) {
+    minTonalSlots = Math.min(maxBands, maxBands <= 5 ? 2 : 3);
+  } else if (tonalWeightedRms >= 0.25) {
+    minTonalSlots = Math.min(maxBands, 1);
+  }
+
+  const localSlots = Math.min(scoredB.length, Math.max(0, maxBands - minTonalSlots));
+  const tonalSlots = Math.max(0, maxBands - localSlots);
+  const keptLocal = scoredB.slice(0, localSlots).map((s) => s.filter);
+
+  const keptLocalResp = cascadeMagnitudeDb(keptLocal, freqs, sampleRate);
+  const residualTarget = new Float64Array(freqs.length);
+  for (let i = 0; i < freqs.length; i++) {
+    residualTarget[i] = (totalResp[i] ?? 0) - (keptLocalResp[i] ?? 0);
+  }
+
+  // Boost perceptual weights inside active Layer B resonance windows
+  const jointWeights = new Float64Array(freqs.length);
+  for (let i = 0; i < freqs.length; i++) {
+    jointWeights[i] = baseWeights[i] ?? 1;
+  }
+  for (let k = 0; k < activeLayerB.length; k++) {
+    const f = activeLayerB[k]!;
+    const { fLow, fHigh } = computeFilterBandwidthRange(f.fc, f.q);
+    for (let i = 0; i < freqs.length; i++) {
+      const hz = freqs[i] ?? 0;
+      if (hz >= fLow && hz <= fHigh) {
+        jointWeights[i] = (jointWeights[i] ?? 1) * 1.6;
+      }
+    }
+  }
+
+  const tonalBoundsFn = makeTonalBoundsFn(constraints);
+  const fittedTonal =
+    tonalSlots > 0
+      ? fitTargetResponsePEQ(freqs, residualTarget, {
+          maxFilters: tonalSlots,
+          sampleRate,
+          idPrefix: 'aba-tonal',
+          allowShelves: constraints.allowShelves,
+          pruneThresholdDb: TONAL_SKIP_THRESHOLD_DB,
+          weights: jointWeights,
+          boundsForFc: tonalBoundsFn,
+        })
+      : [];
+
+  const candResidual = [...fittedTonal, ...keptLocal].slice(0, maxBands);
+  const candJoint = fitTargetResponsePEQ(freqs, totalResp, {
+    maxFilters: maxBands,
+    sampleRate,
+    idPrefix: 'aba-joint',
+    allowShelves: constraints.allowShelves,
+    pruneThresholdDb: TONAL_SKIP_THRESHOLD_DB,
+    weights: jointWeights,
+    boundsForFc: (_fc: number, type: FilterType): BandBounds => ({
+      minFc: type === 'HSC' ? 1200 : 20,
+      maxFc: type === 'LSC' ? 900 : 16000,
+      minGain: constraints.minGain,
+      maxGain: constraints.maxGain,
+      minQ: constraints.minQ,
+      maxQ: constraints.maxQ,
+    }),
+  });
+
+  const scoreOf = (filters: readonly PEQFilter[]): number => {
+    const resp = cascadeMagnitudeDb(filters, freqs, sampleRate);
+    const s = computeErrorStats(totalResp, resp, freqs, activeLayerB);
+    return s.weightedRmseDb + 0.35 * s.localResonanceErrorDb;
+  };
+
+  const hybridScore = scoreOf(hybridFilters);
+  const resScore = scoreOf(candResidual);
+  const jointScore = scoreOf(candJoint);
+
+  if (jointScore + 0.02 < hybridScore && jointScore <= resScore) {
+    return {
+      filters: candJoint,
+      reservedLayerBCount: 0,
+      tonalBudget: maxBands,
+      usedAdaptive: true,
+    };
+  }
+  if (resScore + 0.02 < hybridScore) {
+    return {
+      filters: candResidual,
+      reservedLayerBCount: keptLocal.length,
+      tonalBudget: tonalSlots,
+      usedAdaptive: true,
+    };
+  }
+
+  return {
+    filters: [...hybridFilters],
+    reservedLayerBCount: Math.min(activeLayerB.length, maxBands),
+    tonalBudget: Math.max(0, maxBands - Math.min(activeLayerB.length, maxBands)),
+    usedAdaptive: false,
+  };
+}
+
+/**
  * Consolidates Layer 0, Layer A, and Layer B into a hardware-ready PEQ preset
  * bounded by `constraints` (default: Standard 10-Band, or e.g. TWS 5-Band PK / Custom).
  * Uses a bounded signature-based cache so unchanged EQ + constraint states never re-run the solver.
@@ -372,18 +655,25 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
 
   const n = freqs.length;
 
+  const activeLayerB = layerBFilters.filter((f) => f.enabled && Math.abs(f.gain) > 1e-9);
+
   // Reserve active Layer B filters (clamped to hardware gain/Q bounds and maxBands)
-  const exactActiveB: PEQFilter[] = layerBFilters
-    .filter((f) => f.enabled && Math.abs(f.gain) > 1e-9)
-    .slice(0, maxBands)
-    .map((f) => ({
+  let layerBClampedByHardware = activeLayerB.length > maxBands;
+  const exactActiveB: PEQFilter[] = activeLayerB.slice(0, maxBands).map((f) => {
+    const clampedGain = clampVal(f.gain, constraints.minGain, constraints.maxGain);
+    const clampedQ = clampVal(f.q, constraints.minQ, constraints.maxQ);
+    if (Math.abs(clampedGain - f.gain) > 1e-6 || Math.abs(clampedQ - f.q) > 1e-6) {
+      layerBClampedByHardware = true;
+    }
+    return {
       id: f.id,
       enabled: true,
       type: 'PK',
       fc: f.fc,
-      gain: clampVal(f.gain, constraints.minGain, constraints.maxGain),
-      q: clampVal(f.q, constraints.minQ, constraints.maxQ),
-    }));
+      gain: clampedGain,
+      q: clampedQ,
+    };
+  });
 
   const hasActiveLayer0 = layer0Filters.some((f) => f.enabled && Math.abs(f.gain) > 1e-9);
   const layer0Resp = cascadeMagnitudeDb(layer0Filters, freqs, sampleRate);
@@ -398,6 +688,7 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
   let tonalBudget = 0;
   let tonalSlotsExhausted = false;
   let dialedOnTunedCurve = false;
+  let allocationStrategy: 'hybrid' | 'adaptive' = 'hybrid';
   let targetResp: Float64Array = new Float64Array(n);
 
   if (mode === 'full') {
@@ -420,13 +711,32 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
 
     resultFilters = [...fittedTonal, ...exactActiveB];
 
-    const fullLayerBResp = cascadeMagnitudeDb(
-      layerBFilters.filter((f) => f.enabled && Math.abs(f.gain) > 1e-9),
-      freqs,
-      sampleRate,
-    );
+    const fullLayerBResp = cascadeMagnitudeDb(activeLayerB, freqs, sampleRate);
     for (let i = 0; i < n; i++) {
       targetResp[i] = (tonalResp[i] ?? 0) + (fullLayerBResp[i] ?? 0);
+    }
+
+    // Hybrid + Adaptive Fallback: activate Adaptive Band Allocation automatically on constrained
+    // hardware (<= 6 bands or hardware-clamped Layer B) while keeping Standard 10-Band fast-path.
+    const shouldTryAdaptive =
+      activeLayerB.length > 0 && (maxBands <= 6 || layerBClampedByHardware);
+    if (shouldTryAdaptive) {
+      const adaptive = runAdaptiveBandAllocation(
+        tonalResp,
+        targetResp,
+        activeLayerB,
+        freqs,
+        sampleRate,
+        constraints,
+        resultFilters,
+      );
+      if (adaptive.usedAdaptive) {
+        resultFilters = adaptive.filters;
+        reservedLayerBCount = adaptive.reservedLayerBCount;
+        tonalBudget = adaptive.tonalBudget;
+        tonalSlotsExhausted = tonalBudget === 0;
+        allocationStrategy = 'adaptive';
+      }
     }
   } else if (mode === 'tasteOnly') {
     reservedLayerBCount = 0;
@@ -450,11 +760,7 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
     tonalSlotsExhausted = false;
     dialedOnTunedCurve = hasActiveLayer0 || !isLayerAFlat(layerA);
     resultFilters = exactActiveB;
-    targetResp = cascadeMagnitudeDb(
-      layerBFilters.filter((f) => f.enabled && Math.abs(f.gain) > 1e-9),
-      freqs,
-      sampleRate,
-    );
+    targetResp = cascadeMagnitudeDb(activeLayerB, freqs, sampleRate);
   }
 
   // Enforce hard hardware ceiling defensively
@@ -469,7 +775,12 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
       : roundTo1Decimal(computeAutoPreamp(consolidatedResp, DEFAULT_PREAMP_MARGIN_DB));
   const headroomWarning = preampDb < HEADROOM_WARNING_THRESHOLD_DB;
 
-  const { rmseDb, maxErrorDb } = computeErrorStats(targetResp, consolidatedResp);
+  const { rmseDb, maxErrorDb, weightedRmseDb, localResonanceErrorDb } = computeErrorStats(
+    targetResp,
+    consolidatedResp,
+    freqs,
+    mode === 'tasteOnly' ? undefined : activeLayerB,
+  );
 
   const result: ConsolidationResult = {
     mode,
@@ -484,6 +795,9 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
     headroomWarning,
     rmseDb,
     maxErrorDb,
+    weightedRmseDb,
+    localResonanceErrorDb,
+    allocationStrategy,
   };
 
   if (consolidationCache.size >= MAX_CONSOLIDATION_CACHE_ENTRIES) {

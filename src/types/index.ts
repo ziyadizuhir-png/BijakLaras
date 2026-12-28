@@ -132,6 +132,12 @@ export interface ConsolidationResult {
   headroomWarning: boolean;
   rmseDb: number;
   maxErrorDb: number;
+  /** Perceptually weighted RMSE (1.0 <= 6 kHz, 0.5 @ 10 kHz, 0.2 @ 20 kHz). */
+  weightedRmseDb?: number;
+  /** Local RMSE inside active Layer B resonance -3 dB bandwidths (0 when no active Layer B). */
+  localResonanceErrorDb?: number;
+  /** Allocation strategy selected for this export ('hybrid' fast-path or 'adaptive' constrained fallback). */
+  allocationStrategy?: 'hybrid' | 'adaptive';
 }
 
 /**

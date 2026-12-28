@@ -53,7 +53,21 @@ describe('Technical Audit Fasa 1 & 2 Regressions', () => {
     expect(sweepOnlyRes.maxErrorDb).toBeGreaterThan(0.8);
     expect(sweepOnlyRes.rmseDb).toBeGreaterThan(0);
 
-    const fullRes = consolidatePEQ({
+    const fullSingleBandRes = consolidatePEQ({
+      layer0Filters: [],
+      layerA: DEFAULT_LAYER_A,
+      layerBFilters: [dip4dB],
+      freqs,
+      mode: 'full',
+      constraints: { ...MOONDROP_PUDDING, maxBands: 1 },
+      sampleRate: 48000,
+    });
+    expect(fullSingleBandRes.maxErrorDb).toBeGreaterThan(0.8);
+    expect(fullSingleBandRes.rmseDb).toBeGreaterThan(0);
+
+    // With 5 bands available on Moondrop Pudding, Adaptive Band Allocation uses spare slots
+    // to reconstruct +4 dB while strictly obeying the +3 dB per-band hardware ceiling
+    const fullPuddingRes = consolidatePEQ({
       layer0Filters: [],
       layerA: DEFAULT_LAYER_A,
       layerBFilters: [dip4dB],
@@ -62,8 +76,9 @@ describe('Technical Audit Fasa 1 & 2 Regressions', () => {
       constraints: MOONDROP_PUDDING,
       sampleRate: 48000,
     });
-    expect(fullRes.maxErrorDb).toBeGreaterThan(0.8);
-    expect(fullRes.rmseDb).toBeGreaterThan(0);
+    expect(fullPuddingRes.filters.every((f) => f.gain <= 3.0 + 1e-6)).toBe(true);
+    expect(fullPuddingRes.maxErrorDb).toBeGreaterThan(0);
+    expect(fullPuddingRes.maxErrorDb).toBeLessThan(0.2);
   });
 
   it('2.3: hardware preview branch uses exact selected hardware constraints (5-band PK & Moondrop Pudding)', () => {
@@ -271,5 +286,56 @@ describe('Technical Audit Fasa 1 & 2 Regressions', () => {
     // Turning preview10Band on immediately runs consolidation for the latest EQ state
     engine.updateRouting({ preview10Band: true });
     expect(engine.getConsolidationComputeCount()).toBe(afterInit + 1);
+  });
+
+  it('4 (R&D -> Prod): Adaptive Band Allocation prevents 5-band tonal starvation while preserving 10-band Hybrid fast-path', () => {
+    clearConsolidationCache();
+    const freqs = createLogGrid();
+    const layer0: PEQFilter[] = [
+      { id: 'l0-1', enabled: true, type: 'LSC', fc: 90, gain: -4.5, q: 0.71 },
+      { id: 'l0-2', enabled: true, type: 'PK', fc: 400, gain: 3.0, q: 1.4 },
+      { id: 'l0-3', enabled: true, type: 'PK', fc: 2500, gain: -3.5, q: 1.6 },
+      { id: 'l0-4', enabled: true, type: 'HSC', fc: 7500, gain: -3.0, q: 0.8 },
+    ];
+    const layerA = { bass: 3.5, tilt: -1.5, vocal: 1.5, air: 2.0 };
+    const heavyLayerB = [
+      createLayerBFilter('peak', 4800, 0, { id: 'p1', gain: -2.5, q: 5.5 }),
+      createLayerBFilter('peak', 6500, 1, { id: 'p2', gain: -5.0, q: 7.0 }),
+      createLayerBFilter('peak', 7900, 2, { id: 'p3', gain: -4.0, q: 6.0 }),
+      createLayerBFilter('dip', 9500, 3, { id: 'd1', gain: 2.0, q: 3.0 }),
+      createLayerBFilter('peak', 11500, 4, { id: 'p4', gain: -3.0, q: 6.0 }),
+    ];
+
+    // Constrained 5-Band PK with 5 Layer B filters -> Adaptive Fallback prevents tonal starvation
+    const twsRes = consolidatePEQ({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: heavyLayerB,
+      freqs,
+      mode: 'full',
+      constraints: EXPORT_HARDWARE_PRESETS.tws5pk,
+      sampleRate: 48000,
+    });
+    expect(twsRes.allocationStrategy).toBe('adaptive');
+    expect(twsRes.bandCount).toBeLessThanOrEqual(5);
+    expect(twsRes.filters.every((f) => f.type === 'PK')).toBe(true);
+    expect(twsRes.weightedRmseDb).toBeDefined();
+    expect(twsRes.weightedRmseDb!).toBeLessThan(0.8);
+    expect(twsRes.localResonanceErrorDb).toBeDefined();
+    expect(twsRes.localResonanceErrorDb!).toBeLessThan(2.0);
+
+    // Unconstrained Standard 10-Band with 2 Layer B filters -> preserves Hybrid fast-path
+    const stdRes = consolidatePEQ({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: heavyLayerB.slice(0, 2),
+      freqs,
+      mode: 'full',
+      constraints: EXPORT_HARDWARE_PRESETS.standard10,
+      sampleRate: 48000,
+    });
+    expect(stdRes.allocationStrategy).toBe('hybrid');
+    expect(stdRes.weightedRmseDb!).toBeLessThan(0.35);
+    expect(stdRes.localResonanceErrorDb!).toBeLessThan(0.35);
   });
 });
