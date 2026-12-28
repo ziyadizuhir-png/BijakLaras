@@ -185,4 +185,25 @@ describe('FR parser (.txt / .csv)', () => {
     // Empty file
     expect(() => parseFRText('   \n  ')).toThrow(/kosong/i);
   });
+
+  it('records minMeasuredHz/maxMeasuredHz and exact extrapolation flags for 21.5 Hz - 19.5 kHz input', () => {
+    const partialRows = buildSyntheticFRRows(45, 21.5, 19500);
+    const partialText = partialRows.map(([f, s]) => `${f} ${s.toFixed(3)}`).join('\n');
+    const partialCurve = parseFRText(partialText, { rigType: 'BK-5128', sourceName: 'Partial FR' });
+
+    expect(partialCurve.minMeasuredHz).toBeCloseTo(21.5, 6);
+    expect(partialCurve.maxMeasuredHz).toBeCloseTo(19500, 6);
+    expect(partialCurve.extrapolatedLow).toBe(true);
+    expect(partialCurve.extrapolatedHigh).toBe(true);
+
+    // Within boundary tolerances (<= 20.5 Hz and >= 19900 Hz) should not flag extrapolation
+    const fullRows = buildSyntheticFRRows(45, 20.4, 19950);
+    const fullText = fullRows.map(([f, s]) => `${f} ${s.toFixed(3)}`).join('\n');
+    const fullCurve = parseFRText(fullText);
+
+    expect(fullCurve.minMeasuredHz).toBeCloseTo(20.4, 6);
+    expect(fullCurve.maxMeasuredHz).toBeCloseTo(19950, 6);
+    expect(fullCurve.extrapolatedLow).toBe(false);
+    expect(fullCurve.extrapolatedHigh).toBe(false);
+  });
 });

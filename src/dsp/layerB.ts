@@ -10,7 +10,7 @@
  */
 
 import type { LayerAState, LayerBFilter, LayerBKind } from '../types/index.ts';
-import { clampLayerA, DEFAULT_STALE_THRESHOLD_DB, isLayerBStale } from './layerA.ts';
+import { DEFAULT_STALE_THRESHOLD_DB, isLayerBStale, quantizeLayerA } from './layerA.ts';
 
 export const MAX_LAYER_B_FILTERS = 10;
 export const SOFT_WARN_LAYER_B_COUNT = 4;
@@ -121,7 +121,7 @@ export function clampLayerBFilter(filter: LayerBFilter): LayerBFilter {
     q,
   };
   if (filter.tunedAtLayerA) {
-    clamped.tunedAtLayerA = clampLayerA(filter.tunedAtLayerA);
+    clamped.tunedAtLayerA = quantizeLayerA(filter.tunedAtLayerA);
   }
   return clamped;
 }
@@ -172,7 +172,7 @@ export function createLayerBFilter(
     q: clampedQ,
   };
   if (overrides.tunedAtLayerA) {
-    created.tunedAtLayerA = clampLayerA(overrides.tunedAtLayerA);
+    created.tunedAtLayerA = quantizeLayerA(overrides.tunedAtLayerA);
   }
   return created;
 }

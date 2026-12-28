@@ -25,7 +25,6 @@ import type {
 } from '../types/index.ts';
 import {
   buildStartingLayer0,
-  clampLayerA,
   clampLayerBFilter,
   computeMySound,
   consolidatePEQ,
@@ -41,6 +40,7 @@ import {
   hasAnyStaleLayerBFilter,
   parseCustomDFTarget,
   PEQ_CONSOLIDATOR_VERSION,
+  quantizeLayerA,
   resolveBaseTarget,
   withTargetReference,
   type CreateLayerBOverrides,
@@ -470,12 +470,12 @@ function reducer(state: AppState, action: Action): AppState {
           startingMySoundCount: action.record.startingMySoundCount ?? 0,
         },
         layer0Filters: action.layer0Filters,
-        layerA: clampLayerA(action.record.draftLayerA),
+        layerA: quantizeLayerA(action.record.draftLayerA),
         layerB: action.record.draftLayerB.map((f) => ({
           ...f,
-          ...(f.tunedAtLayerA ? { tunedAtLayerA: { ...f.tunedAtLayerA } } : {}),
+          ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
         })),
-        tunedAtLayerA: action.record.tunedAtLayerA ? { ...action.record.tunedAtLayerA } : null,
+        tunedAtLayerA: action.record.tunedAtLayerA ? quantizeLayerA(action.record.tunedAtLayerA) : null,
         masterVolumeNorm: masterDbToSlider(trimDb),
         auditionMode: 'tuned',
         layerBBypassed: false,
@@ -522,7 +522,7 @@ function reducer(state: AppState, action: Action): AppState {
       };
     }
     case 'SET_LAYER_A_FIELD': {
-      const next = clampLayerA({ ...state.layerA, [action.key]: action.value });
+      const next = quantizeLayerA({ ...state.layerA, [action.key]: action.value });
       return {
         ...state,
         layerA: next,
@@ -542,14 +542,16 @@ function reducer(state: AppState, action: Action): AppState {
         }),
       };
     case 'ADD_LAYER_B': {
-      const currentSnap = { ...state.layerA };
+      const currentSnap = quantizeLayerA(state.layerA);
       // Stamp tunedAtLayerA ONLY on the newly created filter; preserve older snapshots on existing filters
       const stampedFilter: LayerBFilter = {
         ...action.filter,
-        tunedAtLayerA: action.filter.tunedAtLayerA ? { ...action.filter.tunedAtLayerA } : currentSnap,
+        tunedAtLayerA: action.filter.tunedAtLayerA
+          ? quantizeLayerA(action.filter.tunedAtLayerA)
+          : currentSnap,
       };
       const nextLayerB = [...state.layerB, stampedFilter];
-      const nextTopSnap = state.tunedAtLayerA ?? currentSnap;
+      const nextTopSnap = state.tunedAtLayerA ? quantizeLayerA(state.tunedAtLayerA) : currentSnap;
       return {
         ...state,
         layerB: nextLayerB,
@@ -562,7 +564,7 @@ function reducer(state: AppState, action: Action): AppState {
       };
     }
     case 'UPDATE_LAYER_B': {
-      const currentSnap = { ...state.layerA };
+      const currentSnap = quantizeLayerA(state.layerA);
       // Update tunedAtLayerA ONLY on the filter that was actually edited (never clear untouched stale filters)
       const nextLayerB = state.layerB.map((f) =>
         f.id === action.id
@@ -606,7 +608,7 @@ function reducer(state: AppState, action: Action): AppState {
       };
     }
     case 'MARK_LAYER_B_REVIEWED': {
-      const currentSnap = { ...state.layerA };
+      const currentSnap = quantizeLayerA(state.layerA);
       const targetId = action.id;
       const nextLayerB = state.layerB.map((f) =>
         targetId === undefined || f.id === targetId
@@ -937,9 +939,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             startingMySoundCount: usedMySoundCount,
           },
           layer0Filters: l0,
-          layerA: clampLayerA(selected.draftLayerA),
-          layerB: selected.draftLayerB.map((f) => ({ ...f })),
-          tunedAtLayerA: selected.tunedAtLayerA ? { ...selected.tunedAtLayerA } : null,
+          layerA: quantizeLayerA(selected.draftLayerA),
+          layerB: selected.draftLayerB.map((f) => ({
+            ...f,
+            ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
+          })),
+          tunedAtLayerA: selected.tunedAtLayerA ? quantizeLayerA(selected.tunedAtLayerA) : null,
           masterVolumeNorm: masterDbToSlider(trimDb),
           trackNormalizeEnabled: Boolean(trackNorm),
           sweepOffsetDb: clampSweepOffsetDb(sweepOffset),
@@ -1329,14 +1334,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         notes: input.notes.trim(),
         rawFR: serializeFRCurve(input.rawFR),
         layer0Filters: fitted.filters,
-        draftLayerA: existing ? { ...existing.draftLayerA } : { ...DEFAULT_LAYER_A },
+        draftLayerA: existing ? quantizeLayerA(existing.draftLayerA) : { ...DEFAULT_LAYER_A },
         draftLayerB: existing
           ? existing.draftLayerB.map((f) => ({
               ...f,
-              ...(f.tunedAtLayerA ? { tunedAtLayerA: { ...f.tunedAtLayerA } } : {}),
+              ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
             }))
           : [],
-        tunedAtLayerA: existing?.tunedAtLayerA ? { ...existing.tunedAtLayerA } : null,
+        tunedAtLayerA: existing?.tunedAtLayerA ? quantizeLayerA(existing.tunedAtLayerA) : null,
         listeningTrimDb: existing
           ? sanitizeListeningTrimDb(existing.listeningTrimDb)
           : DEFAULT_LISTENING_TRIM_DB,
@@ -1802,7 +1807,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_ERROR', message: null });
         const created = createLayerBFilter(kind, fc, state.layerB.length, {
           id: `layerB-${kind}-${Math.round(fc)}-${Date.now().toString(36)}`,
-          tunedAtLayerA: { ...state.layerA },
+          tunedAtLayerA: quantizeLayerA(state.layerA),
           ...overrides,
         });
         draftDirtyRef.current = true;
@@ -1864,7 +1869,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
 
       const now = Date.now();
-      const savedLayerA: LayerAState = saveAsNeutral ? { ...DEFAULT_LAYER_A } : { ...state.layerA };
+      const savedLayerA: LayerAState = saveAsNeutral
+        ? { ...DEFAULT_LAYER_A }
+        : quantizeLayerA(state.layerA);
 
       const rawFR = state.activeIem.rawFR;
       const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
@@ -1910,9 +1917,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         layerA: savedLayerA,
         layerB: state.layerB.map((f) => ({
           ...f,
-          ...(f.tunedAtLayerA ? { tunedAtLayerA: { ...f.tunedAtLayerA } } : {}),
+          ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
         })),
-        tunedAtLayerA: state.tunedAtLayerA ? { ...state.tunedAtLayerA } : null,
+        tunedAtLayerA: state.tunedAtLayerA ? quantizeLayerA(state.tunedAtLayerA) : null,
         // Metadata only — NEVER enters My Sound, Auto-Preamp, or PEQ consolidation
         listeningTrimDb: sanitizeListeningTrimDb(state.activeIem.listeningTrimDb),
         targetId: activeTargetRef.isPlaceholder ? null : activeTargetRef.id,

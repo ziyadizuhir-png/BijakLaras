@@ -146,17 +146,20 @@ export function parseFRText(rawText: string, options: ParseFROptions = {}): FRCu
     );
   }
 
-  const minFreq = dedupFreqs[0] ?? Infinity;
-  const maxFreq = dedupFreqs[dedupFreqs.length - 1] ?? 0;
+  const minMeasuredHz = dedupFreqs[0] ?? Infinity;
+  const maxMeasuredHz = dedupFreqs[dedupFreqs.length - 1] ?? 0;
 
-  if (minFreq > MIN_REQUIRED_LOW_HZ || maxFreq < MIN_REQUIRED_HIGH_HZ) {
+  if (minMeasuredHz > MIN_REQUIRED_LOW_HZ || maxMeasuredHz < MIN_REQUIRED_HIGH_HZ) {
     throw new Error(
-      `Julat frekuensi data FR (${Math.round(minFreq)} Hz–${Math.round(maxFreq)} Hz) terlalu sempit; mesti meliputi sekurang-kurangnya ${MIN_REQUIRED_LOW_HZ} Hz hingga ${MIN_REQUIRED_HIGH_HZ} Hz.`,
+      `Julat frekuensi data FR (${Math.round(minMeasuredHz)} Hz–${Math.round(maxMeasuredHz)} Hz) terlalu sempit; mesti meliputi sekurang-kurangnya ${MIN_REQUIRED_LOW_HZ} Hz hingga ${MIN_REQUIRED_HIGH_HZ} Hz.`,
     );
   }
 
+  const extrapolatedLow = minMeasuredHz > 20.5;
+  const extrapolatedHigh = maxMeasuredHz < 19900;
+
   const grid = createLogGrid(DEFAULT_MIN_HZ, DEFAULT_MAX_HZ, DEFAULT_PPO);
-  const { spl: interpSpl, extrapolatedLow, extrapolatedHigh } = interpolateLogLinear(
+  const { spl: interpSpl } = interpolateLogLinear(
     dedupFreqs,
     dedupSpl,
     grid,
@@ -170,8 +173,8 @@ export function parseFRText(rawText: string, options: ParseFROptions = {}): FRCu
     normalizedAtHz: 1000,
     extrapolatedLow,
     extrapolatedHigh,
-    minMeasuredHz: minFreq,
-    maxMeasuredHz: maxFreq,
+    minMeasuredHz,
+    maxMeasuredHz,
   };
 
   if (options.rigType !== undefined) {

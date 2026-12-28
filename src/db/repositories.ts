@@ -3,7 +3,8 @@
  * All multi-table updates run inside atomic Dexie transactions.
  */
 
-import type { IEMSessionSnapshot, RigType, TargetReference } from '../types/index.ts';
+import type { IEMSessionSnapshot, LayerBFilter, RigType, TargetReference } from '../types/index.ts';
+import { quantizeLayerA } from '../dsp/layerA.ts';
 import { getDefaultDatabase, type BijakLarasDB } from './database.ts';
 import {
   deserializeFRCurve,
@@ -12,6 +13,13 @@ import {
   type IEMRecord,
   type SessionRecord,
 } from './serialization.ts';
+
+function quantizeLayerBList(filters: readonly LayerBFilter[]): LayerBFilter[] {
+  return filters.map((f) => ({
+    ...f,
+    ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
+  }));
+}
 
 export const SETTING_KEYS = {
   ACTIVE_IEM_ID: 'activeIemId',
@@ -58,6 +66,9 @@ export async function upsertIEM(
 ): Promise<string> {
   const sanitized: IEMRecord = {
     ...record,
+    draftLayerA: quantizeLayerA(record.draftLayerA),
+    draftLayerB: quantizeLayerBList(record.draftLayerB),
+    tunedAtLayerA: record.tunedAtLayerA ? quantizeLayerA(record.tunedAtLayerA) : null,
     listeningTrimDb: sanitizeListeningTrimDb(record.listeningTrimDb),
   };
   return db.iems.put(sanitized);
@@ -68,8 +79,20 @@ export async function updateIEMDraft(
   partial: IEMDraftPatch,
   db: BijakLarasDB = getDefaultDatabase(),
 ): Promise<void> {
-  await db.iems.update(id, {
+  const sanitizedPatch: IEMDraftPatch = {
     ...partial,
+    ...(partial.draftLayerA !== undefined
+      ? { draftLayerA: quantizeLayerA(partial.draftLayerA) }
+      : {}),
+    ...(partial.draftLayerB !== undefined
+      ? { draftLayerB: quantizeLayerBList(partial.draftLayerB) }
+      : {}),
+    ...(partial.tunedAtLayerA !== undefined
+      ? { tunedAtLayerA: partial.tunedAtLayerA ? quantizeLayerA(partial.tunedAtLayerA) : null }
+      : {}),
+  };
+  await db.iems.update(id, {
+    ...sanitizedPatch,
     updatedAt: Date.now(),
   });
 }
@@ -136,6 +159,9 @@ export async function addConfirmedSession(
 ): Promise<string> {
   const sanitized: SessionRecord = {
     ...record,
+    layerA: quantizeLayerA(record.layerA),
+    layerB: quantizeLayerBList(record.layerB),
+    tunedAtLayerA: record.tunedAtLayerA ? quantizeLayerA(record.tunedAtLayerA) : null,
     listeningTrimDb: sanitizeListeningTrimDb(record.listeningTrimDb),
   };
   return db.sessions.put(sanitized);
@@ -152,13 +178,16 @@ export async function saveConfirmedSessionTx(
 ): Promise<string> {
   const sanitized: SessionRecord = {
     ...record,
+    layerA: quantizeLayerA(record.layerA),
+    layerB: quantizeLayerBList(record.layerB),
+    tunedAtLayerA: record.tunedAtLayerA ? quantizeLayerA(record.tunedAtLayerA) : null,
     listeningTrimDb: sanitizeListeningTrimDb(record.listeningTrimDb),
   };
   return db.transaction('rw', db.sessions, db.iems, async () => {
     const key = await db.sessions.put(sanitized);
     if (options?.resetIemId && options.resetDraftLayerA) {
       await db.iems.update(options.resetIemId, {
-        draftLayerA: { ...options.resetDraftLayerA },
+        draftLayerA: quantizeLayerA(options.resetDraftLayerA),
         updatedAt: Date.now(),
       });
     }
@@ -246,11 +275,8 @@ export function toIEMSessionSnapshot(record: SessionRecord): IEMSessionSnapshot 
     rigType: record.rigType,
     rawFR: deserializeFRCurve(record.rawFR),
     layer0Filters: record.layer0Filters.map((f) => ({ ...f })),
-    layerA: { ...record.layerA },
-    layerB: record.layerB.map((f) => ({
-      ...f,
-      ...(f.tunedAtLayerA ? { tunedAtLayerA: { ...f.tunedAtLayerA } } : {}),
-    })),
+    layerA: quantizeLayerA(record.layerA),
+    layerB: quantizeLayerBList(record.layerB),
     listeningTrimDb: record.listeningTrimDb,
     ...(record.startingMode ? { startingMode: record.startingMode } : {}),
     qualityWeight: record.qualityWeight,
@@ -258,7 +284,7 @@ export function toIEMSessionSnapshot(record: SessionRecord): IEMSessionSnapshot 
     confirmedAt: record.confirmedAt,
   };
   if (record.tunedAtLayerA) {
-    snapshot.tunedAtLayerA = { ...record.tunedAtLayerA };
+    snapshot.tunedAtLayerA = quantizeLayerA(record.tunedAtLayerA);
   }
   if (record.peqSnapshot) {
     snapshot.peqSnapshot = {

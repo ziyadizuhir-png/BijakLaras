@@ -516,4 +516,128 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     expect(s.peqSnapshot?.filters.length).toBeGreaterThan(0);
     expect(s.peqSnapshot?.filters.length).toBeLessThanOrEqual(10);
   });
+
+  it('preserves minMeasuredHz/maxMeasuredHz through FR parse -> serialize -> backup JSON -> deserialize and accepts legacy backups without them', async () => {
+    const db = openFreshDb('fr-coverage-backup');
+    const rows: string[] = [];
+    for (let i = 0; i < 45; i++) {
+      const t = i / 44;
+      const f = 21.5 * Math.pow(19500 / 21.5, t);
+      const spl = 80 - Math.log2(f / 1000);
+      rows.push(`${f} ${spl.toFixed(3)}`);
+    }
+    const { parseFRText } = await import('../../dsp/index.ts');
+    const parsedFR = parseFRText(rows.join('\n'), { rigType: 'BK-5128', sourceName: 'Partial IEM' });
+    expect(parsedFR.minMeasuredHz).toBeCloseTo(21.5, 6);
+    expect(parsedFR.maxMeasuredHz).toBeCloseTo(19500, 6);
+    expect(parsedFR.extrapolatedLow).toBe(true);
+    expect(parsedFR.extrapolatedHigh).toBe(true);
+
+    const iem = makeIemRecord('iem-partial', { rawFR: serializeFRCurve(parsedFR) });
+    await upsertIEM(iem, db);
+
+    const payload = await exportBackupPayload(db);
+    const parsedBackup = parseAndValidateBackup(JSON.stringify(payload));
+    expect(parsedBackup.ok).toBe(true);
+    if (!parsedBackup.ok) return;
+
+    const restoredFR = deserializeFRCurve(parsedBackup.backup.data.iems[0]!.rawFR);
+    expect(restoredFR.minMeasuredHz).toBeCloseTo(21.5, 6);
+    expect(restoredFR.maxMeasuredHz).toBeCloseTo(19500, 6);
+    expect(restoredFR.extrapolatedLow).toBe(true);
+    expect(restoredFR.extrapolatedHigh).toBe(true);
+
+    // Legacy backup without minMeasuredHz / maxMeasuredHz MUST still import cleanly
+    const legacyPayload = structuredClone(payload);
+    delete legacyPayload.data.iems[0]!.rawFR.minMeasuredHz;
+    delete legacyPayload.data.iems[0]!.rawFR.maxMeasuredHz;
+
+    const legacyParsed = parseAndValidateBackup(JSON.stringify(legacyPayload));
+    expect(legacyParsed.ok).toBe(true);
+    if (!legacyParsed.ok) return;
+
+    const dbLegacy = openFreshDb('fr-coverage-legacy');
+    const counts = await restoreBackup(dbLegacy, legacyParsed.backup, 'replace');
+    expect(counts.iemCount).toBe(1);
+    const reloadedLegacy = await getIEM('iem-partial', dbLegacy);
+    expect(reloadedLegacy?.rawFR.minMeasuredHz).toBeUndefined();
+    expect(reloadedLegacy?.rawFR.maxMeasuredHz).toBeUndefined();
+  });
+
+  it('quantizes IEEE-754 artifacts and -0 on layerA, draftLayerA, and tunedAtLayerA across DB writes and JSON backup', async () => {
+    const db = openFreshDb('layera-quantize');
+    const noisyA = {
+      bass: 0.1 + 0.2, // 0.30000000000000004
+      tilt: -0.0000000001, // rounds to -0 -> must become 0
+      vocal: -1.1 - 0.1, // -1.2000000000000002
+      air: 2.3499999999999996, // 2.3
+    };
+    const noisySnap = {
+      bass: -0,
+      tilt: 0.6000000000000001,
+      vocal: 1.4499999999999997,
+      air: -0.30000000000000004,
+    };
+
+    const iem = makeIemRecord('iem-q', {
+      draftLayerA: noisyA,
+      draftLayerB: [
+        createLayerBFilter('peak', 8000, 0, {
+          id: 'b-q',
+          gain: -3.5,
+          q: 6.0,
+          tunedAtLayerA: noisySnap,
+        }),
+      ],
+      tunedAtLayerA: noisySnap,
+    });
+    await upsertIEM(iem, db);
+
+    const session = makeSessionRecord('sess-q', 'iem-q', {
+      layerA: noisyA,
+      layerB: [
+        createLayerBFilter('peak', 8000, 0, {
+          id: 'b-q',
+          gain: -3.5,
+          q: 6.0,
+          tunedAtLayerA: noisySnap,
+        }),
+      ],
+      tunedAtLayerA: noisySnap,
+    });
+    await addConfirmedSession(session, db);
+
+    const savedIem = await getIEM('iem-q', db);
+    expect(savedIem?.draftLayerA).toEqual({ bass: 0.3, tilt: 0, vocal: -1.2, air: 2.3 });
+    expect(Object.is(savedIem?.draftLayerA.tilt, -0)).toBe(false);
+    expect(savedIem?.tunedAtLayerA).toEqual({ bass: 0, tilt: 0.6, vocal: 1.4, air: -0.3 });
+    expect(Object.is(savedIem?.tunedAtLayerA?.bass, -0)).toBe(false);
+    expect(savedIem?.draftLayerB[0]?.tunedAtLayerA).toEqual({ bass: 0, tilt: 0.6, vocal: 1.4, air: -0.3 });
+
+    const payload = await exportBackupPayload(db);
+    const json = JSON.stringify(payload);
+    expect(json).not.toContain('0.30000000000000004');
+    expect(json).not.toContain('-1.2000000000000002');
+
+    // Also verify backup import cleans legacy noisy JSON files
+    const dirtyJson = JSON.stringify({
+      ...payload,
+      data: {
+        ...payload.data,
+        sessions: [
+          {
+            ...payload.data.sessions[0]!,
+            layerA: noisyA,
+            tunedAtLayerA: noisySnap,
+          },
+        ],
+      },
+    });
+    const parsed = parseAndValidateBackup(dirtyJson);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.backup.data.sessions[0]!.layerA).toEqual({ bass: 0.3, tilt: 0, vocal: -1.2, air: 2.3 });
+    expect(Object.is(parsed.backup.data.sessions[0]!.layerA.tilt, -0)).toBe(false);
+    expect(parsed.backup.data.sessions[0]!.tunedAtLayerA).toEqual({ bass: 0, tilt: 0.6, vocal: 1.4, air: -0.3 });
+  });
 });

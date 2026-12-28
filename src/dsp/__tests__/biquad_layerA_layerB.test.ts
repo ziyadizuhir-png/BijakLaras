@@ -17,6 +17,7 @@ import {
   isLayerBStale,
   layerAToFilters,
   MAX_LAYER_B_FILTERS,
+  quantizeLayerA,
   shelfQToSlope,
   snapLayerADetent,
 } from '../index.ts';
@@ -295,5 +296,28 @@ describe('Layer B asymmetric Peak & Dip rules', () => {
     const q44 = bwOctavesToDigitalQ(12000, 0.25, 44100);
     const q96 = bwOctavesToDigitalQ(12000, 0.25, 96000);
     expect(q44).toBeLessThan(q96);
+  });
+
+  it('quantizeLayerA cleans IEEE-754 decimal artifacts, eliminates -0, and respects bounds', () => {
+    const cleaned = quantizeLayerA({
+      bass: 0.1 + 0.2, // 0.30000000000000004
+      tilt: -0.04, // rounds to -0 -> must become +0
+      vocal: -1.1 - 0.1, // -1.2000000000000002
+      air: 9.99, // clamped to +4.5
+    });
+
+    expect(cleaned).toEqual({
+      bass: 0.3,
+      tilt: 0,
+      vocal: -1.2,
+      air: 4.5,
+    });
+    expect(Object.is(cleaned.tilt, -0)).toBe(false);
+
+    const negZero = quantizeLayerA({ bass: -0, tilt: -0, vocal: -0, air: -0 });
+    expect(Object.is(negZero.bass, -0)).toBe(false);
+    expect(Object.is(negZero.tilt, -0)).toBe(false);
+    expect(Object.is(negZero.vocal, -0)).toBe(false);
+    expect(Object.is(negZero.air, -0)).toBe(false);
   });
 });

@@ -47,6 +47,25 @@ export function clampLayerA(state: LayerAState): LayerAState {
   };
 }
 
+function quantizeStep(value: number): number {
+  const rounded = Math.round(value * 10) / 10;
+  return Object.is(rounded, -0) || rounded === 0 ? 0 : rounded;
+}
+
+/**
+ * Clamps and quantizes all 4 Layer A axes to clean 0.1 dB increments,
+ * eliminating IEEE-754 floating-point artifacts and `-0`.
+ */
+export function quantizeLayerA(state: LayerAState): LayerAState {
+  const clamped = clampLayerA(state);
+  return {
+    bass: quantizeStep(clamped.bass),
+    tilt: quantizeStep(clamped.tilt),
+    vocal: quantizeStep(clamped.vocal),
+    air: quantizeStep(clamped.air),
+  };
+}
+
 /**
  * Applies a subtle snap-to-zero detent around 0 dB.
  */

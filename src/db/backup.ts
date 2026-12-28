@@ -23,6 +23,7 @@ import {
 } from './serialization.ts';
 import { SETTING_KEYS } from './repositories.ts';
 import { computeTargetChecksum } from './targetHash.ts';
+import { quantizeLayerA } from '../dsp/layerA.ts';
 import { APP_VERSION } from '../version.ts';
 
 export const BACKUP_APP_ID = 'bijak-laras' as const;
@@ -57,7 +58,7 @@ export type RestoreMode = 'replace' | 'merge';
 export async function exportBackupPayload(
   db: BijakLarasDB = getDefaultDatabase(),
 ): Promise<BijakLarasBackup> {
-  const [iems, sessions, customTargets, settings] = await db.transaction(
+  const [rawIems, rawSessions, customTargets, settings] = await db.transaction(
     'r',
     db.iems,
     db.sessions,
@@ -72,6 +73,26 @@ export async function exportBackupPayload(
       ]);
     },
   );
+
+  const iems: IEMRecord[] = rawIems.map((rec) => ({
+    ...rec,
+    draftLayerA: quantizeLayerA(rec.draftLayerA),
+    draftLayerB: rec.draftLayerB.map((f) => ({
+      ...f,
+      ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
+    })),
+    tunedAtLayerA: rec.tunedAtLayerA ? quantizeLayerA(rec.tunedAtLayerA) : null,
+  }));
+
+  const sessions: SessionRecord[] = rawSessions.map((rec) => ({
+    ...rec,
+    layerA: quantizeLayerA(rec.layerA),
+    layerB: rec.layerB.map((f) => ({
+      ...f,
+      ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
+    })),
+    tunedAtLayerA: rec.tunedAtLayerA ? quantizeLayerA(rec.tunedAtLayerA) : null,
+  }));
 
   return {
     app: BACKUP_APP_ID,

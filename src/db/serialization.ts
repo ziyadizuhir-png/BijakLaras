@@ -15,6 +15,7 @@ import type {
   RigType,
   TargetKind,
 } from '../types/index.ts';
+import { quantizeLayerA } from '../dsp/layerA.ts';
 import { MAX_LAYER_B_FILTERS, validateLayerBFilterBounds } from '../dsp/layerB.ts';
 import { MAX_PEQ_BANDS } from '../dsp/consolidator.ts';
 
@@ -283,12 +284,12 @@ export function validateLayerAState(raw: unknown, label: string): LayerAState {
       throw new Error(`${label}.${key} mengandungi nilai bukan nombor sah.`);
     }
   }
-  return {
+  return quantizeLayerA({
     bass: obj.bass as number,
     tilt: obj.tilt as number,
     vocal: obj.vocal as number,
     air: obj.air as number,
-  };
+  });
 }
 
 export function validatePEQFilter(raw: unknown, label: string): PEQFilter {
