@@ -31,7 +31,7 @@ function formatDateShort(ts: number, locale: 'ms' | 'en'): string {
  *  - Audio engine telemetry & Track Loudness Trim toggle
  *  - Active JM-1 / DF target inspection per rig (with persisted IndexedDB custom targets & checksum)
  *  - Versioned JSON Backup & Restore (preview -> Gabung Data vs Ganti Semua)
- *  - Aplikasi & Offline (Language BM/EN, App Version v1.0.1, PWA install, update check, persistent storage)
+ *  - Aplikasi & Offline (Language BM/EN, App Version, PWA install, update check, persistent storage)
  *  - Double-confirmed Reset Semua Data
  */
 export function SettingsSheet() {

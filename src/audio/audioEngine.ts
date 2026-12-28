@@ -259,6 +259,7 @@ export class BijakLarasAudioEngine {
   private preview10Band = false;
   private consolidationMode: ConsolidationMode = 'full';
   private refinementHeadroomLocked = false;
+  private tunedSweepLockSnapshot: { preview10Band: boolean; layerBBypassed: boolean } | null = null;
   private lockedBranchAPreampDb: number | null = null;
   private lockedAbMatchDb: number | null = null;
   private lastSnapshot: RoutingSnapshot | null = null;
@@ -720,6 +721,61 @@ export class BijakLarasAudioEngine {
 
   public isRefinementHeadroomLocked(): boolean {
     return this.refinementHeadroomLocked;
+  }
+
+  public isTunedSweepLocked(): boolean {
+    return this.tunedSweepLockSnapshot !== null;
+  }
+
+  public getRoutingFlags(): {
+    auditionMode: AuditionMode;
+    preview10Band: boolean;
+    layerBBypassed: boolean;
+  } {
+    return {
+      auditionMode: this.auditionMode,
+      preview10Band: this.preview10Band,
+      layerBBypassed: this.layerBBypassed,
+    };
+  }
+
+  /**
+   * Engages Tuned Sweep Lock (v1.0.2) when starting a resonance sweep or recheck:
+   *  - Saves the previous `preview10Band` and `layerBBypassed` flags once per sweep session.
+   *  - Forces Full Engine (`auditionMode = 'tuned'`, `preview10Band = false`, `layerBBypassed = false`)
+   *    so sweeps always pass through active Layer 0 + A + B.
+   */
+  public engageTunedSweepLock(): { preview10Band: boolean; layerBBypassed: boolean } {
+    if (this.tunedSweepLockSnapshot === null) {
+      this.tunedSweepLockSnapshot = {
+        preview10Band: this.preview10Band,
+        layerBBypassed: this.layerBBypassed,
+      };
+    }
+    this.updateRouting({
+      auditionMode: 'tuned',
+      preview10Band: false,
+      layerBBypassed: false,
+    });
+    return { ...this.tunedSweepLockSnapshot };
+  }
+
+  /**
+   * Releases Tuned Sweep Lock (e.g. when leaving Peak & Dip mode) and optionally restores
+   * the previously saved `preview10Band` and `layerBBypassed` flags.
+   */
+  public releaseTunedSweepLock(
+    restorePrevious: boolean = true,
+  ): { preview10Band: boolean; layerBBypassed: boolean } | null {
+    const prev = this.tunedSweepLockSnapshot;
+    this.tunedSweepLockSnapshot = null;
+    if (prev !== null && restorePrevious) {
+      this.updateRouting({
+        preview10Band: prev.preview10Band,
+        layerBBypassed: prev.layerBBypassed,
+      });
+    }
+    return prev;
   }
 
   /**

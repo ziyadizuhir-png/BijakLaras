@@ -5,6 +5,7 @@
 
 import type { IEMSessionSnapshot, LayerBFilter, RigType, TargetReference } from '../types/index.ts';
 import { quantizeLayerA } from '../dsp/layerA.ts';
+import { quantizeBaseDb } from '../dsp/layerB.ts';
 import { getDefaultDatabase, type BijakLarasDB } from './database.ts';
 import {
   deserializeFRCurve,
@@ -18,6 +19,9 @@ function quantizeLayerBList(filters: readonly LayerBFilter[]): LayerBFilter[] {
   return filters.map((f) => ({
     ...f,
     ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
+    ...(f.tunedBaseDbAtFc !== undefined && Number.isFinite(f.tunedBaseDbAtFc)
+      ? { tunedBaseDbAtFc: quantizeBaseDb(f.tunedBaseDbAtFc) }
+      : {}),
   }));
 }
 

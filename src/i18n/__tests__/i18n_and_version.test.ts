@@ -29,7 +29,7 @@ function collectKeysAndCheckValues(
   return { keys: keys.sort(), emptyStrings };
 }
 
-describe('Bilingual i18n Parity (BM / EN) & Single Source of Truth Version (v1.0.1)', () => {
+describe('Bilingual i18n Parity (BM / EN) & Single Source of Truth Version (v1.0.2)', () => {
   it('guarantees 100% key parity between ms and en dictionaries with zero empty strings', () => {
     const msScan = collectKeysAndCheckValues(ms as unknown as Record<string, unknown>);
     const enScan = collectKeysAndCheckValues(en as unknown as Record<string, unknown>);
@@ -57,18 +57,22 @@ describe('Bilingual i18n Parity (BM / EN) & Single Source of Truth Version (v1.0
     expect(dictEn.peqCard.presetTws5Pk).toBe('TWS 5-Band PK');
 
     // Verify dynamic formatter functions execute cleanly in both locales
-    expect(dictMs.blindAB.trialProgress(2, 3)).toBe('Pusingan 2/3');
-    expect(dictEn.blindAB.trialProgress(2, 3)).toBe('Trial 2/3');
+    expect(dictMs.blindAB.trialProgress(2, 5)).toBe('Pusingan 2/5');
+    expect(dictEn.blindAB.trialProgress(2, 5)).toBe('Trial 2/5');
     expect(dictMs.mySoundScreen.nEffBadge(2.74)).toBe('N_eff 2.7');
     expect(dictEn.mySoundScreen.nEffBadge(2.74)).toBe('N_eff 2.7');
+    expect(dictMs.peakDipSheet.overlapMessage(6628, -3.2)).toContain('6,628 Hz');
+    expect(dictEn.peakDipSheet.overlapMessage(6628, -3.2)).toContain('6,628 Hz');
+    expect(dictMs.peakDipSheet.overlapLimitWarning(-9.1, -8)).toContain('-9.1 dB');
+    expect(dictEn.peakDipSheet.overlapLimitWarning(-9.1, -8)).toContain('-9.1 dB');
   });
 
-  it('matches APP_VERSION to package.json (1.0.1) and contains zero legacy v1.0.0 strings in UI dictionaries', () => {
-    expect(pkg.version).toBe('1.0.1');
-    expect(APP_VERSION).toBe('1.0.1');
-    expect(APP_VERSION_LABEL).toBe('v1.0.1');
+  it('matches APP_VERSION to package.json (1.0.2) and contains zero legacy v1.0.0/v1.0.1 strings in UI dictionaries', () => {
+    expect(pkg.version).toBe('1.0.2');
+    expect(APP_VERSION).toBe('1.0.2');
+    expect(APP_VERSION_LABEL).toBe('v1.0.2');
 
-    expect(JSON.stringify(ms)).not.toMatch(/v?1\.0\.0/);
-    expect(JSON.stringify(en)).not.toMatch(/v?1\.0\.0/);
+    expect(JSON.stringify(ms)).not.toMatch(/v?1\.0\.[01]/);
+    expect(JSON.stringify(en)).not.toMatch(/v?1\.0\.[01]/);
   });
 });

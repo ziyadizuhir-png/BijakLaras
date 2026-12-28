@@ -128,6 +128,7 @@ export const ms = {
     postEqPill: 'EQ Talaan Aktif',
     preview10Pill: 'Pratonton 10-Band',
     headroomLockedPill: 'Headroom Dikunci',
+    sweepLayerBBypassedBadge: 'Layer B Dipintas (Sweep)',
     layerBBypassedBanner: 'Layer B Dipintas — penapis Peak & Dip dimatikan buat sementara.',
     layerBReenableButton: 'Aktifkan Semula',
     volumeCaption: 'Kelantangan Dengar (Enjin Sahaja)',
@@ -167,6 +168,14 @@ export const ms = {
     fillDipButton: 'Isi Dip',
     dipCaution:
       'Elakkan isi null akustik sempit — simpan hanya jika jelas membantu pada muzik.',
+    overlapTitle: 'Pertindihan Penapis Dikesan',
+    overlapMessage: (existingFcHz: number, responseDb: number) =>
+      `Penapis sedia ada pada ${Math.round(existingFcHz).toLocaleString('en-US')} Hz masih memberi kesan ${responseDb > 0 ? `+${responseDb.toFixed(1)}` : responseDb.toFixed(1)} dB di kawasan ini.`,
+    overlapLimitWarning: (combinedDb: number, limitDb: number) =>
+      `Amaran: jumlah gabungan (${combinedDb > 0 ? `+${combinedDb.toFixed(1)}` : combinedDb.toFixed(1)} dB) melebihi had praktikal (${limitDb > 0 ? `+${limitDb.toFixed(1)}` : limitDb.toFixed(1)} dB).`,
+    overlapEditExisting: 'Laras Penapis Sedia Ada',
+    overlapAddSeparately: 'Tambah Asing',
+    overlapCancel: 'Batal',
     refineHeading: 'Laras Halus Penapis',
     refineLockNote:
       'Headroom dikunci sementara supaya perbandingan telinga kekal jujur. Penapis didengar secara langsung.',
@@ -179,6 +188,7 @@ export const ms = {
     noFiltersEmpty: 'Belum ada potongan Peak atau isian Dip.',
     peakTag: 'Peak',
     dipTag: 'Dip',
+    needsRecheckBadge: 'Perlu Semak',
     gainLabel: 'Gain',
     qLabel: 'Q',
     fcLabel: 'Fc',
@@ -188,7 +198,7 @@ export const ms = {
     beforeAfterAfter: 'Selepas (Peak/Dip Aktif)',
     musicCheckNoTrack: 'Muat naik lagu di tab Laras untuk semakan muzik Sebelum vs Selepas.',
     staleBanner:
-      'Slider Laras berubah >= 1.0 dB sejak semakan Peak & Dip terakhir. Cadangan: semak semula secara ringkas.',
+      'Respons asas di kawasan penapis Peak & Dip berubah >= 1.0 dB. Cadangan: semak semula penapis yang bertanda.',
     markReviewedButton: 'Sudah Disemak',
     slotSummaryHeading: 'Ringkasan Personal PEQ',
     tonalSlotsExhaustedNote:

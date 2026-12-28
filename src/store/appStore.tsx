@@ -26,6 +26,7 @@ import type {
 import {
   buildStartingLayer0,
   clampLayerBFilter,
+  computeBaseResponseAtFc,
   computeMySound,
   consolidatePEQ,
   createDefaultTargetRegistry,
@@ -40,6 +41,7 @@ import {
   hasAnyStaleLayerBFilter,
   parseCustomDFTarget,
   PEQ_CONSOLIDATOR_VERSION,
+  quantizeBaseDb,
   quantizeLayerA,
   resolveBaseTarget,
   withTargetReference,
@@ -164,6 +166,8 @@ export interface AppState {
   auditionMode: AuditionMode;
   layerBBypassed: boolean;
   preview10Band: boolean;
+  /** Saved routing flags prior to engaging Tuned Sweep Lock; restored on exiting Peak & Dip. */
+  sweepLockRestore: { preview10Band: boolean; layerBBypassed: boolean } | null;
   consolidationMode: ConsolidationMode;
   masterVolumeNorm: number;
   sweepOffsetDb: number;
@@ -318,6 +322,7 @@ const initialState: AppState = {
   auditionMode: 'tuned',
   layerBBypassed: false,
   preview10Band: false,
+  sweepLockRestore: null,
   consolidationMode: 'full',
   masterVolumeNorm: DEFAULT_MASTER_VOLUME_NORM,
   sweepOffsetDb: 0,
@@ -388,6 +393,8 @@ type Action =
   | { type: 'SET_AUDITION_MODE'; mode: AuditionMode }
   | { type: 'SET_LAYER_B_BYPASSED'; bypassed: boolean }
   | { type: 'SET_PREVIEW_10_BAND'; enabled: boolean }
+  | { type: 'ENGAGE_SWEEP_LOCK' }
+  | { type: 'RELEASE_SWEEP_LOCK' }
   | { type: 'SET_CONSOLIDATION_MODE'; mode: ConsolidationMode }
   | { type: 'SET_MASTER_VOLUME_NORM'; norm01: number }
   | { type: 'SET_SWEEP_OFFSET_DB'; offsetDb: number }
@@ -543,12 +550,22 @@ function reducer(state: AppState, action: Action): AppState {
       };
     case 'ADD_LAYER_B': {
       const currentSnap = quantizeLayerA(state.layerA);
-      // Stamp tunedAtLayerA ONLY on the newly created filter; preserve older snapshots on existing filters
+      const baseDb =
+        action.filter.tunedBaseDbAtFc !== undefined && Number.isFinite(action.filter.tunedBaseDbAtFc)
+          ? quantizeBaseDb(action.filter.tunedBaseDbAtFc)
+          : computeBaseResponseAtFc(
+              state.layer0Filters,
+              currentSnap,
+              action.filter.fc,
+              state.engineStatus.sampleRate,
+            );
+      // Stamp tunedAtLayerA & tunedBaseDbAtFc ONLY on the newly created filter
       const stampedFilter: LayerBFilter = {
         ...action.filter,
         tunedAtLayerA: action.filter.tunedAtLayerA
           ? quantizeLayerA(action.filter.tunedAtLayerA)
           : currentSnap,
+        tunedBaseDbAtFc: baseDb,
       };
       const nextLayerB = [...state.layerB, stampedFilter];
       const nextTopSnap = state.tunedAtLayerA ? quantizeLayerA(state.tunedAtLayerA) : currentSnap;
@@ -565,12 +582,23 @@ function reducer(state: AppState, action: Action): AppState {
     }
     case 'UPDATE_LAYER_B': {
       const currentSnap = quantizeLayerA(state.layerA);
-      // Update tunedAtLayerA ONLY on the filter that was actually edited (never clear untouched stale filters)
-      const nextLayerB = state.layerB.map((f) =>
-        f.id === action.id
-          ? clampLayerBFilter({ ...f, ...action.patch, tunedAtLayerA: currentSnap })
-          : f,
-      );
+      // Update tunedAtLayerA & tunedBaseDbAtFc ONLY on the filter that was actually edited
+      const nextLayerB = state.layerB.map((f) => {
+        if (f.id !== action.id) return f;
+        const nextFc = action.patch.fc ?? f.fc;
+        const nextBaseDb = computeBaseResponseAtFc(
+          state.layer0Filters,
+          currentSnap,
+          nextFc,
+          state.engineStatus.sampleRate,
+        );
+        return clampLayerBFilter({
+          ...f,
+          ...action.patch,
+          tunedAtLayerA: currentSnap,
+          tunedBaseDbAtFc: nextBaseDb,
+        });
+      });
       return {
         ...state,
         layerB: nextLayerB,
@@ -612,7 +640,16 @@ function reducer(state: AppState, action: Action): AppState {
       const targetId = action.id;
       const nextLayerB = state.layerB.map((f) =>
         targetId === undefined || f.id === targetId
-          ? { ...f, tunedAtLayerA: currentSnap }
+          ? {
+              ...f,
+              tunedAtLayerA: currentSnap,
+              tunedBaseDbAtFc: computeBaseResponseAtFc(
+                state.layer0Filters,
+                currentSnap,
+                f.fc,
+                state.engineStatus.sampleRate,
+              ),
+            }
           : f,
       );
       const nextTopSnap = targetId === undefined ? currentSnap : state.tunedAtLayerA;
@@ -629,9 +666,39 @@ function reducer(state: AppState, action: Action): AppState {
     case 'SET_AUDITION_MODE':
       return { ...state, auditionMode: action.mode };
     case 'SET_LAYER_B_BYPASSED':
-      return { ...state, layerBBypassed: action.bypassed };
+      return {
+        ...state,
+        layerBBypassed: action.bypassed,
+        // Manual changes outside Peak & Dip clear any pending sweep restore
+        ...(state.activeSheet !== 'peakDip' ? { sweepLockRestore: null } : {}),
+      };
     case 'SET_PREVIEW_10_BAND':
-      return { ...state, preview10Band: action.enabled };
+      return {
+        ...state,
+        preview10Band: action.enabled,
+        ...(state.activeSheet !== 'peakDip' ? { sweepLockRestore: null } : {}),
+      };
+    case 'ENGAGE_SWEEP_LOCK':
+      return {
+        ...state,
+        sweepLockRestore:
+          state.sweepLockRestore ?? {
+            preview10Band: state.preview10Band,
+            layerBBypassed: state.layerBBypassed,
+          },
+        auditionMode: 'tuned',
+        preview10Band: false,
+        layerBBypassed: false,
+      };
+    case 'RELEASE_SWEEP_LOCK': {
+      const prev = state.sweepLockRestore;
+      return {
+        ...state,
+        sweepLockRestore: null,
+        preview10Band: prev ? prev.preview10Band : state.preview10Band,
+        layerBBypassed: prev ? prev.layerBBypassed : false,
+      };
+    }
     case 'SET_CONSOLIDATION_MODE':
       return { ...state, consolidationMode: action.mode };
     case 'SET_MASTER_VOLUME_NORM': {
@@ -1000,8 +1067,17 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const layerBStale = useMemo(
     () =>
-      hasAnyStaleLayerBFilter(state.layerB, state.layerA, state.tunedAtLayerA ?? undefined, 1.0),
-    [state.layerB, state.tunedAtLayerA, state.layerA],
+      hasAnyStaleLayerBFilter(
+        state.layerB,
+        state.layerA,
+        state.tunedAtLayerA ?? undefined,
+        1.0,
+        {
+          layer0Filters,
+          sampleRate: state.engineStatus.sampleRate,
+        },
+      ),
+    [state.layerB, state.tunedAtLayerA, state.layerA, layer0Filters, state.engineStatus.sampleRate],
   );
 
   // Reactive <=10-band Personal PEQ consolidation (NEVER depends on masterVolumeNorm or listeningTrimDb!)
@@ -1183,9 +1259,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         sweepGenRef.current?.stop();
         if (engineRef.current) {
           engineRef.current.setRefinementHeadroomLock(false);
+          engineRef.current.releaseTunedSweepLock(true);
           dispatch({ type: 'SYNC_ENGINE_STATUS', status: engineRef.current.getStatus() });
         }
-        dispatch({ type: 'SET_LAYER_B_BYPASSED', bypassed: false });
+        dispatch({ type: 'RELEASE_SWEEP_LOCK' });
       }
       if (state.activeSheet === 'confirm' && sheet !== 'confirm') {
         dispatch({ type: 'SET_AUDITION_MODE', mode: 'tuned' });
@@ -1717,6 +1794,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (!engine || !gen) return;
       try {
         dispatch({ type: 'SET_ERROR', message: null });
+        // Tuned Sweep Lock: save prior preview10Band / layerBBypassed and force Full Engine (L0 + LA + LB)
+        engine.engageTunedSweepLock();
+        dispatch({ type: 'ENGAGE_SWEEP_LOCK' });
         if (state.isPlaying) {
           engine.pause();
           dispatch({ type: 'SET_PLAYING', isPlaying: false });
@@ -1805,9 +1885,16 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     (kind: LayerBKind, fc: number, overrides?: CreateLayerBOverrides): LayerBFilter | null => {
       try {
         dispatch({ type: 'SET_ERROR', message: null });
+        const quantizedA = quantizeLayerA(state.layerA);
         const created = createLayerBFilter(kind, fc, state.layerB.length, {
           id: `layerB-${kind}-${Math.round(fc)}-${Date.now().toString(36)}`,
-          tunedAtLayerA: quantizeLayerA(state.layerA),
+          tunedAtLayerA: quantizedA,
+          tunedBaseDbAtFc: computeBaseResponseAtFc(
+            layer0Filters,
+            quantizedA,
+            fc,
+            state.engineStatus.sampleRate,
+          ),
           ...overrides,
         });
         draftDirtyRef.current = true;
@@ -1819,7 +1906,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         return null;
       }
     },
-    [state.layerB.length, state.layerA],
+    [state.layerB.length, state.layerA, layer0Filters, state.engineStatus.sampleRate],
   );
 
   const updateLayerBFilter = useCallback(

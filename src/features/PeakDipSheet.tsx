@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { LayerBKind } from '../types/index.ts';
 import {
+  detectLayerBOverlap,
   evaluateStartTopEndMarkers,
   getDoubleBoostHint,
   getLayerBCountNotice,
+  isLayerBFilterStale,
   LAYER_B_BOUNDS,
   MAX_LAYER_B_FILTERS,
+  type LayerBOverlapResult,
 } from '../dsp/index.ts';
 import {
   SWEEP_DEFAULT_MAX_FC,
@@ -86,6 +89,12 @@ export function PeakDipSheet() {
   const [localSweepBounds, setLocalSweepBounds] = useState<{ minHz: number; maxHz: number } | null>(
     null,
   );
+  const [pendingOverlap, setPendingOverlap] = useState<{
+    kind: LayerBKind;
+    targetFc: number;
+    overrides?: { q: number; gain: number };
+    overlap: LayerBOverlapResult;
+  } | null>(null);
 
   // Guided 3-point markers (Start -> Top -> End)
   const [markerStartHz, setMarkerStartHz] = useState<number | null>(null);
@@ -105,6 +114,7 @@ export function PeakDipSheet() {
     if (!open) {
       setExpandedFilterId(null);
       setLocalSweepBounds(null);
+      setPendingOverlap(null);
       return;
     }
     const shouldLock = expandedFilter !== null;
@@ -224,12 +234,12 @@ export function PeakDipSheet() {
     setLocalSweepBounds(null);
   };
 
-  const handleCreateFilter = (kind: LayerBKind) => {
-    setShowDipCaution(kind === 'dip');
-    const ste = kind === 'peak' ? stePeakEval : steDipEval;
-    const targetFc = ste && ste.ok ? ste.fc : (markerTopHz ?? clampedFc);
-    const overrides = ste && ste.ok ? { q: ste.estimatedQ, gain: ste.defaultGain } : undefined;
-
+  const commitCreateFilter = (
+    kind: LayerBKind,
+    targetFc: number,
+    overrides?: { q: number; gain: number },
+  ) => {
+    setPendingOverlap(null);
     if (state.layerBBypassed) {
       setLayerBBypassed(false);
     }
@@ -241,6 +251,29 @@ export function PeakDipSheet() {
       setExpandedFilterId(created.id);
       setSweepFrequency(created.fc);
     }
+  };
+
+  const handleCreateFilter = (kind: LayerBKind) => {
+    setShowDipCaution(kind === 'dip');
+    const ste = kind === 'peak' ? stePeakEval : steDipEval;
+    const targetFc = ste && ste.ok ? ste.fc : (markerTopHz ?? clampedFc);
+    const overrides = ste && ste.ok ? { q: ste.estimatedQ, gain: ste.defaultGain } : undefined;
+
+    const overlap = detectLayerBOverlap({
+      existingFilters: state.layerB,
+      candidateKind: kind,
+      candidateFc: targetFc,
+      candidateGain: overrides?.gain,
+      candidateQ: overrides?.q,
+      sampleRate: activeSampleRate,
+    });
+
+    if (overlap.hasOverlap && overlap.dominantFilter) {
+      setPendingOverlap({ kind, targetFc, overrides, overlap });
+      return;
+    }
+
+    commitCreateFilter(kind, targetFc, overrides);
   };
 
   const handleStartLocalSweep = (fcHz: number, fLow?: number, fHigh?: number) => {
@@ -330,6 +363,12 @@ export function PeakDipSheet() {
                 ? ms.peakDipSheet.preview10Pill
                 : ms.peakDipSheet.postEqPill}
           </div>
+          {state.layerBBypassed && sweepState.isPlaying && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-caution)]/15 border border-[var(--color-caution)]/40 px-2.5 py-1 text-[10px] font-semibold text-[var(--color-caution)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-caution)]" aria-hidden="true" />
+              {ms.peakDipSheet.sweepLayerBBypassedBadge}
+            </span>
+          )}
           {nonDefaultBadgeParts.length > 0 && (
             <span className="rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-2.5 py-1 text-[10px] font-medium text-[var(--color-text-muted)] tabular-nums">
               {nonDefaultBadgeParts.join(' · ')}
@@ -757,6 +796,70 @@ export function PeakDipSheet() {
           </button>
         </div>
 
+        {pendingOverlap && pendingOverlap.overlap.dominantFilter && (
+          <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-caution)]/40 p-3.5 space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-1">
+                <p className="text-[12px] font-semibold text-[var(--color-caution)]">
+                  {ms.peakDipSheet.overlapTitle}
+                </p>
+                <p className="text-[11px] leading-snug text-[var(--color-text-primary)] tabular-nums">
+                  {ms.peakDipSheet.overlapMessage(
+                    pendingOverlap.overlap.dominantFilter.fc,
+                    pendingOverlap.overlap.dominantResponseDb,
+                  )}
+                </p>
+                {pendingOverlap.overlap.exceedsPracticalLimit && (
+                  <p className="text-[11px] leading-snug text-[var(--color-caution)] tabular-nums">
+                    {ms.peakDipSheet.overlapLimitWarning(
+                      pendingOverlap.overlap.combinedGainAtFcDb,
+                      pendingOverlap.overlap.practicalLimitDb,
+                    )}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingOverlap(null)}
+                aria-label={ms.peakDipSheet.overlapCancel}
+                className="h-6 w-6 shrink-0 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] flex items-center justify-center text-xs"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const dom = pendingOverlap.overlap.dominantFilter;
+                  if (dom) {
+                    setExpandedFilterId(dom.id);
+                    setSweepFrequency(dom.fc);
+                    setRefinementHeadroomLock(true);
+                  }
+                  setPendingOverlap(null);
+                }}
+                className="h-9 rounded-lg bg-[var(--color-accent)] text-white text-[12px] font-semibold active:scale-[0.98] transition"
+              >
+                {ms.peakDipSheet.overlapEditExisting}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  commitCreateFilter(
+                    pendingOverlap.kind,
+                    pendingOverlap.targetFc,
+                    pendingOverlap.overrides,
+                  )
+                }
+                className="h-9 rounded-lg bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[var(--color-text-primary)] text-[12px] font-semibold active:scale-[0.98] transition"
+              >
+                {ms.peakDipSheet.overlapAddSeparately}
+              </button>
+            </div>
+          </div>
+        )}
+
         {(showDipCaution || expandedFilter?.kind === 'dip') && (
           <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
             {ms.peakDipSheet.dipCaution}
@@ -803,6 +906,13 @@ export function PeakDipSheet() {
               const isExpanded = expandedFilterId === filter.id;
               const bounds = LAYER_B_BOUNDS[filter.kind];
               const isPeak = filter.kind === 'peak';
+              const filterStale = isLayerBFilterStale(
+                filter,
+                state.layerA,
+                state.tunedAtLayerA ?? undefined,
+                1.0,
+                { layer0Filters, sampleRate: activeSampleRate },
+              );
               const needsFullFcRange =
                 fullRange ||
                 filter.fc < SWEEP_DEFAULT_MIN_FC ||
@@ -816,7 +926,9 @@ export function PeakDipSheet() {
                   className={`rounded-xl bg-[var(--color-surface-2)] border overflow-hidden ${
                     isExpanded
                       ? 'border-[var(--color-accent)]/50'
-                      : 'border-[var(--color-border-hairline)]'
+                      : filterStale
+                        ? 'border-[var(--color-caution)]/40'
+                        : 'border-[var(--color-border-hairline)]'
                   }`}
                 >
                   <div className="flex items-center gap-2 px-3 py-2.5">
@@ -840,9 +952,9 @@ export function PeakDipSheet() {
                       }
                       className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <span
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold shrink-0 ${
                             isPeak
                               ? 'bg-[var(--color-caution)]/15 text-[var(--color-caution)]'
                               : 'bg-[var(--color-accent)]/15 text-[var(--color-accent)]'
@@ -859,6 +971,11 @@ export function PeakDipSheet() {
                         >
                           {formatHz(filter.fc)}
                         </span>
+                        {filterStale && (
+                          <span className="rounded-md bg-[var(--color-caution)]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[var(--color-caution)] shrink-0">
+                            {ms.peakDipSheet.needsRecheckBadge}
+                          </span>
+                        )}
                       </div>
 
                       <span className="text-[12px] tabular-nums text-[var(--color-text-muted)] shrink-0">

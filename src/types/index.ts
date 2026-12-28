@@ -24,6 +24,11 @@ export interface LayerBFilter extends PEQFilter {
   kind: LayerBKind;
   /** Snapshot of Layer A when this specific Layer B filter was created, edited, or reviewed. */
   tunedAtLayerA?: LayerAState;
+  /**
+   * Combined Layer 0 + Layer A magnitude response (dB) evaluated at `fc` when this filter
+   * was created, edited, or reviewed (quantized to 0.1 dB). Enables frequency-aware stale checks.
+   */
+  tunedBaseDbAtFc?: number;
 }
 
 /**

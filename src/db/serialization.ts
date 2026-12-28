@@ -16,7 +16,7 @@ import type {
   TargetKind,
 } from '../types/index.ts';
 import { quantizeLayerA } from '../dsp/layerA.ts';
-import { MAX_LAYER_B_FILTERS, validateLayerBFilterBounds } from '../dsp/layerB.ts';
+import { MAX_LAYER_B_FILTERS, quantizeBaseDb, validateLayerBFilterBounds } from '../dsp/layerB.ts';
 import { MAX_PEQ_BANDS } from '../dsp/consolidator.ts';
 
 export interface SerializedFRCurve {
@@ -354,6 +354,12 @@ export function validateLayerBFilters(raw: unknown, label: string): LayerBFilter
 
     if (obj.tunedAtLayerA !== undefined && obj.tunedAtLayerA !== null) {
       candidate.tunedAtLayerA = validateLayerAState(obj.tunedAtLayerA, `${itemLabel}.tunedAtLayerA`);
+    }
+    if (obj.tunedBaseDbAtFc !== undefined && obj.tunedBaseDbAtFc !== null) {
+      if (typeof obj.tunedBaseDbAtFc !== 'number' || !Number.isFinite(obj.tunedBaseDbAtFc)) {
+        throw new Error(`${itemLabel}.tunedBaseDbAtFc mengandungi nilai bukan nombor sah.`);
+      }
+      candidate.tunedBaseDbAtFc = quantizeBaseDb(obj.tunedBaseDbAtFc);
     }
     return candidate;
   });

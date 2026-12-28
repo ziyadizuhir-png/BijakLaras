@@ -1,7 +1,7 @@
 /**
  * Randomized 5-Trial Unanimous Blind A/B Verification Gate logic (pure TypeScript).
  *
- * Scientific honesty guarantees (v1.0.1):
+ * Scientific honesty guarantees:
  *  1. Music MUST be loaded and both Slot A & Slot B MUST be auditioned before confirming a trial.
  *  2. Empty / 0-completed-trial evaluation returns `blindVerified: false` and `qualityWeight: 0`.
  *  3. Taste comparison strictly isolates Layer B (`layerBBypassed: true`), comparing

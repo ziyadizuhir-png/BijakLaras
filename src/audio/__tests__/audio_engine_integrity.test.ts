@@ -175,4 +175,57 @@ describe('Phase 1 Audio Engine Integrity: Decode Cancellation, Atomic Routing & 
     expect(engine.getConsolidationComputeCount()).toBe(computesBeforeLock + 1);
     expect(engine.getStatus().preampFullDb).toBeLessThan(initialPreamp);
   });
+
+  it('engages Tuned Sweep Lock to force Full Engine (Layer 0 + A + B) and restores prior preview10Band / layerBBypassed on release', () => {
+    clearConsolidationCache();
+    const engine = new BijakLarasAudioEngine();
+    const freqs = createLogGrid();
+
+    engine.updateRouting({
+      eqState: {
+        layer0Filters: [],
+        layerA: { ...DEFAULT_LAYER_A, air: 1.5 },
+        layerBFilters: [createLayerBFilter('peak', 6628, 0, { id: 'p1', gain: -3.0, q: 6.0 })],
+        freqs,
+      },
+      auditionMode: 'tuned',
+      preview10Band: true,
+      layerBBypassed: true,
+      consolidationMode: 'full',
+    });
+
+    expect(engine.getRoutingFlags()).toEqual({
+      auditionMode: 'tuned',
+      preview10Band: true,
+      layerBBypassed: true,
+    });
+    expect(engine.isTunedSweepLocked()).toBe(false);
+
+    // Engaging Tuned Sweep Lock saves prior flags and forces Full Engine (preview10Band=false, layerBBypassed=false)
+    const saved = engine.engageTunedSweepLock();
+    expect(saved).toEqual({ preview10Band: true, layerBBypassed: true });
+    expect(engine.isTunedSweepLocked()).toBe(true);
+    expect(engine.getRoutingFlags()).toEqual({
+      auditionMode: 'tuned',
+      preview10Band: false,
+      layerBBypassed: false,
+    });
+    expect(engine.getStatus().activeBranch).toBe('fullEngine');
+
+    // Re-engaging during the same sweep session preserves the original saved snapshot
+    engine.setLayerBBypassed(true);
+    const savedAgain = engine.engageTunedSweepLock();
+    expect(savedAgain).toEqual({ preview10Band: true, layerBBypassed: true });
+    expect(engine.getRoutingFlags().layerBBypassed).toBe(false);
+
+    // Exiting Peak & Dip releases Sweep Lock and restores previous preview10Band & layerBBypassed
+    const restored = engine.releaseTunedSweepLock(true);
+    expect(restored).toEqual({ preview10Band: true, layerBBypassed: true });
+    expect(engine.isTunedSweepLocked()).toBe(false);
+    expect(engine.getRoutingFlags()).toEqual({
+      auditionMode: 'tuned',
+      preview10Band: true,
+      layerBBypassed: true,
+    });
+  });
 });

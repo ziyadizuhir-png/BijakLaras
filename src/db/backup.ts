@@ -24,6 +24,7 @@ import {
 import { SETTING_KEYS } from './repositories.ts';
 import { computeTargetChecksum } from './targetHash.ts';
 import { quantizeLayerA } from '../dsp/layerA.ts';
+import { quantizeBaseDb } from '../dsp/layerB.ts';
 import { APP_VERSION } from '../version.ts';
 
 export const BACKUP_APP_ID = 'bijak-laras' as const;
@@ -80,6 +81,9 @@ export async function exportBackupPayload(
     draftLayerB: rec.draftLayerB.map((f) => ({
       ...f,
       ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
+      ...(f.tunedBaseDbAtFc !== undefined && Number.isFinite(f.tunedBaseDbAtFc)
+        ? { tunedBaseDbAtFc: quantizeBaseDb(f.tunedBaseDbAtFc) }
+        : {}),
     })),
     tunedAtLayerA: rec.tunedAtLayerA ? quantizeLayerA(rec.tunedAtLayerA) : null,
   }));
@@ -90,6 +94,9 @@ export async function exportBackupPayload(
     layerB: rec.layerB.map((f) => ({
       ...f,
       ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
+      ...(f.tunedBaseDbAtFc !== undefined && Number.isFinite(f.tunedBaseDbAtFc)
+        ? { tunedBaseDbAtFc: quantizeBaseDb(f.tunedBaseDbAtFc) }
+        : {}),
     })),
     tunedAtLayerA: rec.tunedAtLayerA ? quantizeLayerA(rec.tunedAtLayerA) : null,
   }));

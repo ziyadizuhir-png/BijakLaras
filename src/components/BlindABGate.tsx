@@ -18,7 +18,7 @@ export interface BlindABGateProps {
 }
 
 /**
- * Randomized 5-Trial Blind A/B Verification Gate (v1.0.1):
+ * Randomized 5-Trial Blind A/B Verification Gate:
  *  1. Requires a loaded local track AND active audition of BOTH Slot A and Slot B before Confirm.
  *  2. Strictly isolates Layer B (`layerBBypassed = true`) during comparison so only
  *     Base (`Layer 0` / `raw`) vs `Layer 0 + Layer A` tonal taste is evaluated.

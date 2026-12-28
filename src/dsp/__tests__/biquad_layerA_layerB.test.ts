@@ -4,10 +4,12 @@ import {
   bwOctavesToDigitalQ,
   cascadeMagnitudeDb,
   clampLayerA,
+  computeBaseResponseAtFc,
   computeLayerAResponse,
   createLayerBFilter,
   createLogGrid,
   DEFAULT_LAYER_A,
+  detectLayerBOverlap,
   evaluateStartTopEndMarkers,
   getDoubleBoostHint,
   getLayerBCountNotice,
@@ -17,6 +19,7 @@ import {
   isLayerBStale,
   layerAToFilters,
   MAX_LAYER_B_FILTERS,
+  quantizeBaseDb,
   quantizeLayerA,
   shelfQToSlope,
   snapLayerADetent,
@@ -319,5 +322,136 @@ describe('Layer B asymmetric Peak & Dip rules', () => {
     expect(Object.is(negZero.tilt, -0)).toBe(false);
     expect(Object.is(negZero.vocal, -0)).toBe(false);
     expect(Object.is(negZero.air, -0)).toBe(false);
+  });
+
+  it('detectLayerBOverlap detects RBJ same-direction overlap, identifies dominant filter, and passes distant filters', () => {
+    const p1 = createLayerBFilter('peak', 6600, 0, { id: 'p1', gain: -5.0, q: 4.5 });
+    const p2 = createLayerBFilter('peak', 6900, 1, { id: 'p2', gain: -2.0, q: 5.0 });
+    const distant = createLayerBFilter('peak', 12500, 2, { id: 'p3', gain: -4.0, q: 6.0 });
+
+    // Candidate at 6700 Hz overlaps both p1 & p2, with p1 being dominant
+    const overlap = detectLayerBOverlap({
+      existingFilters: [p1, p2, distant],
+      candidateKind: 'peak',
+      candidateFc: 6700,
+      candidateGain: -3.0,
+      candidateQ: 6.0,
+      sampleRate: 48000,
+    });
+    expect(overlap.hasOverlap).toBe(true);
+    expect(overlap.dominantFilter?.id).toBe('p1');
+    expect(overlap.dominantResponseDb).toBeLessThanOrEqual(-1.5);
+
+    // Distant candidate at 4200 Hz has no overlap
+    const noOverlap = detectLayerBOverlap({
+      existingFilters: [p1, p2, distant],
+      candidateKind: 'peak',
+      candidateFc: 4200,
+      candidateGain: -3.0,
+      candidateQ: 6.0,
+      sampleRate: 48000,
+    });
+    expect(noOverlap.hasOverlap).toBe(false);
+    expect(noOverlap.dominantFilter).toBeNull();
+    expect(noOverlap.exceedsPracticalLimit).toBe(false);
+  });
+
+  it('detectLayerBOverlap flags exceedsPracticalLimit when combined gain exceeds -8 dB (peak) or +4 dB (dip)', () => {
+    const deepPeak = createLayerBFilter('peak', 6600, 0, { id: 'p-deep', gain: -6.0, q: 5.0 });
+    const peakLimit = detectLayerBOverlap({
+      existingFilters: [deepPeak],
+      candidateKind: 'peak',
+      candidateFc: 6650,
+      candidateGain: -3.0,
+      candidateQ: 6.0,
+      sampleRate: 48000,
+    });
+    expect(peakLimit.hasOverlap).toBe(true);
+    expect(peakLimit.combinedGainAtFcDb).toBeLessThan(-8.0);
+    expect(peakLimit.exceedsPracticalLimit).toBe(true);
+    expect(peakLimit.practicalLimitDb).toBe(-8.0);
+
+    const strongDip = createLayerBFilter('dip', 9000, 0, { id: 'd-strong', gain: 3.0, q: 3.0 });
+    const dipLimit = detectLayerBOverlap({
+      existingFilters: [strongDip],
+      candidateKind: 'dip',
+      candidateFc: 9050,
+      candidateGain: 2.0,
+      candidateQ: 3.0,
+      sampleRate: 48000,
+    });
+    expect(dipLimit.hasOverlap).toBe(true);
+    expect(dipLimit.combinedGainAtFcDb).toBeGreaterThan(4.0);
+    expect(dipLimit.exceedsPracticalLimit).toBe(true);
+    expect(dipLimit.practicalLimitDb).toBe(4.0);
+  });
+
+  it('frequency-aware stale (tunedBaseDbAtFc) ignores Bass shifts at 6628 Hz, flags Air/Layer 0 shifts >= 1 dB, and falls back for legacy filters', () => {
+    const baseLayer0 = [
+      { id: 'l0-hi', enabled: true, type: 'PK' as const, fc: 6628, gain: 0.5, q: 2.0 },
+    ];
+    const initialA = { ...DEFAULT_LAYER_A };
+    const baseAt6628 = computeBaseResponseAtFc(baseLayer0, initialA, 6628, 48000);
+    expect(baseAt6628).toBe(0.5);
+
+    // Quantization check: clean 0.1 dB without -0
+    expect(quantizeBaseDb(-0.04)).toBe(0);
+    expect(Object.is(quantizeBaseDb(-0.04), -0)).toBe(false);
+    expect(quantizeBaseDb(0.1 + 0.2)).toBe(0.3);
+
+    const filter6628 = createLayerBFilter('peak', 6628, 0, {
+      id: 'pk-6628',
+      gain: -3.5,
+      q: 6.0,
+      tunedAtLayerA: initialA,
+      tunedBaseDbAtFc: baseAt6628,
+    });
+
+    // 1. Changing Bass by +5.0 dB MUST NOT mark the 6628 Hz filter stale
+    const bassBoostedA = { ...DEFAULT_LAYER_A, bass: 5.0 };
+    expect(
+      isLayerBFilterStale(filter6628, bassBoostedA, undefined, 1.0, {
+        layer0Filters: baseLayer0,
+        sampleRate: 48000,
+      }),
+    ).toBe(false);
+
+    // 2. Changing Air by +4.0 dB shifts 6628 Hz (below 8 kHz HSC corner) by >= 1.0 dB -> MUST mark stale
+    const airBoostedA = { ...DEFAULT_LAYER_A, air: 4.0 };
+    expect(
+      computeBaseResponseAtFc(baseLayer0, airBoostedA, 6628, 48000) - baseAt6628,
+    ).toBeGreaterThanOrEqual(1.0);
+    expect(
+      isLayerBFilterStale(filter6628, airBoostedA, undefined, 1.0, {
+        layer0Filters: baseLayer0,
+        sampleRate: 48000,
+      }),
+    ).toBe(true);
+
+    // 3. Changing Layer 0 around 6628 Hz by >= 1.0 dB (even with Layer A unchanged) -> MUST mark stale
+    const shiftedLayer0 = [
+      { id: 'l0-hi', enabled: true, type: 'PK' as const, fc: 6628, gain: 2.0, q: 2.0 },
+    ];
+    expect(
+      isLayerBFilterStale(filter6628, initialA, undefined, 1.0, {
+        layer0Filters: shiftedLayer0,
+        sampleRate: 48000,
+      }),
+    ).toBe(true);
+
+    // 4. Legacy filter without tunedBaseDbAtFc safely falls back to tunedAtLayerA
+    const legacyFilter = createLayerBFilter('peak', 6628, 0, {
+      id: 'pk-legacy',
+      gain: -3.5,
+      q: 6.0,
+      tunedAtLayerA: initialA,
+    });
+    expect(legacyFilter.tunedBaseDbAtFc).toBeUndefined();
+    expect(
+      isLayerBFilterStale(legacyFilter, bassBoostedA, undefined, 1.0, {
+        layer0Filters: baseLayer0,
+        sampleRate: 48000,
+      }),
+    ).toBe(true);
   });
 });

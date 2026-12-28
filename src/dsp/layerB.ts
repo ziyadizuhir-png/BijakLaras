@@ -9,11 +9,13 @@
  *  - Dip  (Isi Konservatif): PK, default +2.0 dB, gain [+1.0, +4.0] dB, Q [2.0, 5.0] (default 3.0)
  */
 
-import type { LayerAState, LayerBFilter, LayerBKind } from '../types/index.ts';
-import { DEFAULT_STALE_THRESHOLD_DB, isLayerBStale, quantizeLayerA } from './layerA.ts';
+import type { LayerAState, LayerBFilter, LayerBKind, PEQFilter } from '../types/index.ts';
+import { biquadMagnitudeDb, cascadeMagnitudeDb, DEFAULT_SAMPLE_RATE } from './biquad.ts';
+import { DEFAULT_STALE_THRESHOLD_DB, isLayerBStale, layerAToFilters, quantizeLayerA } from './layerA.ts';
 
 export const MAX_LAYER_B_FILTERS = 10;
 export const SOFT_WARN_LAYER_B_COUNT = 4;
+export const LAYER_B_OVERLAP_THRESHOLD_DB = 1.5;
 
 export const LAYER_B_MIN_FC = 20;
 export const LAYER_B_MAX_FC = 16000;
@@ -51,10 +53,163 @@ export interface CreateLayerBOverrides {
   gain?: number;
   q?: number;
   tunedAtLayerA?: LayerAState;
+  tunedBaseDbAtFc?: number;
+}
+
+export interface LayerBStaleContext {
+  layer0Filters?: readonly PEQFilter[];
+  sampleRate?: number;
+}
+
+export interface LayerBOverlapInput {
+  existingFilters: readonly LayerBFilter[];
+  candidateKind: LayerBKind;
+  candidateFc: number;
+  candidateGain?: number;
+  candidateQ?: number;
+  sampleRate?: number;
+  thresholdDb?: number;
+}
+
+export interface LayerBOverlapMatch {
+  filter: LayerBFilter;
+  responseAtFcDb: number;
+}
+
+export interface LayerBOverlapResult {
+  hasOverlap: boolean;
+  dominantFilter: LayerBFilter | null;
+  dominantResponseDb: number;
+  overlappingFilters: LayerBOverlapMatch[];
+  combinedGainAtFcDb: number;
+  exceedsPracticalLimit: boolean;
+  practicalLimitDb: number;
 }
 
 function clamp(val: number, min: number, max: number): number {
   return Math.min(Math.max(val, min), max);
+}
+
+/**
+ * Quantizes a dB scalar (such as `tunedBaseDbAtFc`) cleanly to 0.1 dB increments,
+ * eliminating IEEE-754 floating-point artifacts and `-0`.
+ */
+export function quantizeBaseDb(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const rounded = Math.round(value * 10) / 10;
+  return Object.is(rounded, -0) || rounded === 0 ? 0 : rounded;
+}
+
+/**
+ * Evaluates the combined Layer 0 + Layer A magnitude response (dB) at a single frequency `fcHz`,
+ * quantized cleanly to 0.1 dB for frequency-aware Layer B stale detection.
+ */
+export function computeBaseResponseAtFc(
+  layer0Filters: readonly PEQFilter[],
+  layerA: LayerAState,
+  fcHz: number,
+  sampleRate: number = DEFAULT_SAMPLE_RATE,
+): number {
+  if (!Number.isFinite(fcHz) || fcHz <= 0) {
+    return 0;
+  }
+  const safeSr = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : DEFAULT_SAMPLE_RATE;
+  const safeFc = clamp(fcHz, 1, safeSr * 0.49);
+  const probe = new Float64Array([safeFc]);
+  const combinedFilters: PEQFilter[] = [...layer0Filters, ...layerAToFilters(layerA)];
+  const mag = cascadeMagnitudeDb(combinedFilters, probe, safeSr)[0] ?? 0;
+  return quantizeBaseDb(mag);
+}
+
+/**
+ * Detects RBJ magnitude-response overlap between a candidate Layer B filter at `candidateFc`
+ * and all currently enabled Layer B filters of the same kind/direction (`peak` or `dip`).
+ *
+ * - Flags overlap whenever any same-kind enabled filter exerts >= `thresholdDb` (default 1.5 dB)
+ *   in the same direction at `candidateFc` (<= -1.5 dB for peak, >= +1.5 dB for dip).
+ * - Evaluates the combined magnitude response at `candidateFc` (all enabled Layer B filters + candidate)
+ *   and flags `exceedsPracticalLimit` if deeper than -8.0 dB (peak) or higher than +4.0 dB (dip).
+ * - Pure TypeScript, never auto-merges filters.
+ */
+export function detectLayerBOverlap(input: LayerBOverlapInput): LayerBOverlapResult {
+  const {
+    existingFilters,
+    candidateKind,
+    candidateFc,
+    sampleRate = DEFAULT_SAMPLE_RATE,
+    thresholdDb = LAYER_B_OVERLAP_THRESHOLD_DB,
+  } = input;
+
+  const bounds = LAYER_B_BOUNDS[candidateKind];
+  const safeSr = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : DEFAULT_SAMPLE_RATE;
+  const safeFc = Number.isFinite(candidateFc)
+    ? clamp(candidateFc, LAYER_B_MIN_FC, Math.min(LAYER_B_MAX_FC, safeSr * 0.49))
+    : 8000;
+  const candidateGain =
+    input.candidateGain !== undefined && Number.isFinite(input.candidateGain)
+      ? clamp(input.candidateGain, bounds.minGain, bounds.maxGain)
+      : bounds.defaultGain;
+  const candidateQ =
+    input.candidateQ !== undefined && Number.isFinite(input.candidateQ)
+      ? clamp(input.candidateQ, bounds.minQ, bounds.maxQ)
+      : bounds.defaultQ;
+
+  const probe = new Float64Array([safeFc]);
+  const overlappingFilters: LayerBOverlapMatch[] = [];
+  let dominantFilter: LayerBFilter | null = null;
+  let dominantAbsDb = 0;
+  let dominantResponseDb = 0;
+
+  for (let i = 0; i < existingFilters.length; i++) {
+    const f = existingFilters[i]!;
+    if (!f.enabled || f.kind !== candidateKind) {
+      continue;
+    }
+    const respDb = biquadMagnitudeDb(f, probe, safeSr)[0] ?? 0;
+    const isSameDirectionOverlap =
+      candidateKind === 'peak' ? respDb <= -thresholdDb : respDb >= thresholdDb;
+
+    if (isSameDirectionOverlap) {
+      const roundedResp = quantizeBaseDb(respDb);
+      overlappingFilters.push({ filter: f, responseAtFcDb: roundedResp });
+      const absDb = Math.abs(respDb);
+      if (absDb > dominantAbsDb) {
+        dominantAbsDb = absDb;
+        dominantFilter = f;
+        dominantResponseDb = roundedResp;
+      }
+    }
+  }
+
+  // Evaluate combined response at candidateFc across all enabled existing Layer B filters + candidate
+  const candidateFilter: PEQFilter = {
+    id: '__candidate__',
+    enabled: true,
+    type: 'PK',
+    fc: safeFc,
+    gain: candidateGain,
+    q: candidateQ,
+  };
+  const combinedRawDb =
+    cascadeMagnitudeDb([...existingFilters, candidateFilter], probe, safeSr)[0] ?? 0;
+  const combinedGainAtFcDb = quantizeBaseDb(combinedRawDb);
+
+  const practicalLimitDb = candidateKind === 'peak' ? bounds.minGain : bounds.maxGain;
+  const eps = 1e-6;
+  const exceedsPracticalLimit =
+    candidateKind === 'peak'
+      ? combinedRawDb < bounds.minGain - eps
+      : combinedRawDb > bounds.maxGain + eps;
+
+  return {
+    hasOverlap: dominantFilter !== null,
+    dominantFilter,
+    dominantResponseDb,
+    overlappingFilters,
+    combinedGainAtFcDb,
+    exceedsPracticalLimit,
+    practicalLimitDb,
+  };
 }
 
 /**
@@ -123,6 +278,9 @@ export function clampLayerBFilter(filter: LayerBFilter): LayerBFilter {
   if (filter.tunedAtLayerA) {
     clamped.tunedAtLayerA = quantizeLayerA(filter.tunedAtLayerA);
   }
+  if (filter.tunedBaseDbAtFc !== undefined && Number.isFinite(filter.tunedBaseDbAtFc)) {
+    clamped.tunedBaseDbAtFc = quantizeBaseDb(filter.tunedBaseDbAtFc);
+  }
   return clamped;
 }
 
@@ -174,40 +332,58 @@ export function createLayerBFilter(
   if (overrides.tunedAtLayerA) {
     created.tunedAtLayerA = quantizeLayerA(overrides.tunedAtLayerA);
   }
+  if (overrides.tunedBaseDbAtFc !== undefined && Number.isFinite(overrides.tunedBaseDbAtFc)) {
+    created.tunedBaseDbAtFc = quantizeBaseDb(overrides.tunedBaseDbAtFc);
+  }
   return created;
 }
 
 /**
- * Checks whether an individual Layer B filter is stale relative to `currentLayerA`.
- * Prefers the filter's own `tunedAtLayerA` metadata and falls back to a legacy
- * session/IEM-level `fallbackSnapshot` only when per-filter metadata is absent.
+ * Checks whether an individual Layer B filter is stale:
+ *  - When `filter.tunedBaseDbAtFc` is present, evaluates the current combined Layer 0 + Layer A
+ *    magnitude response at `filter.fc` and flags stale iff `|currentBaseDbAtFc - tunedBaseDbAtFc| >= thresholdDb`.
+ *    This keeps high-frequency filters clean when only Bass changes, while catching Air or Layer 0 shifts at `fc`.
+ *  - For legacy filters without `tunedBaseDbAtFc`, falls back cleanly to `tunedAtLayerA` comparison.
  */
 export function isLayerBFilterStale(
   filter: LayerBFilter,
   currentLayerA: LayerAState,
   fallbackSnapshot?: LayerAState,
   thresholdDb: number = DEFAULT_STALE_THRESHOLD_DB,
+  context?: LayerBStaleContext,
 ): boolean {
+  if (filter.tunedBaseDbAtFc !== undefined && Number.isFinite(filter.tunedBaseDbAtFc)) {
+    const currentBaseDbAtFc = computeBaseResponseAtFc(
+      context?.layer0Filters ?? [],
+      currentLayerA,
+      filter.fc,
+      context?.sampleRate ?? DEFAULT_SAMPLE_RATE,
+    );
+    const eps = 1e-9;
+    return Math.abs(currentBaseDbAtFc - filter.tunedBaseDbAtFc) >= thresholdDb - eps;
+  }
+
   const snapshot = filter.tunedAtLayerA ?? fallbackSnapshot;
   return isLayerBStale(snapshot, currentLayerA, thresholdDb);
 }
 
 /**
- * Returns true if ANY Layer B filter in the list is stale relative to `currentLayerA`.
- * Editing or reviewing a single filter updates only that filter's `tunedAtLayerA`, so
- * untouched stale filters remain flagged until they are individually reviewed.
+ * Returns true if ANY Layer B filter in the list is stale relative to the current base curve.
+ * Editing or reviewing a single filter updates only that filter's `tunedAtLayerA` / `tunedBaseDbAtFc`,
+ * so untouched stale filters remain flagged until they are individually reviewed.
  */
 export function hasAnyStaleLayerBFilter(
   filters: readonly LayerBFilter[],
   currentLayerA: LayerAState,
   fallbackSnapshot?: LayerAState,
   thresholdDb: number = DEFAULT_STALE_THRESHOLD_DB,
+  context?: LayerBStaleContext,
 ): boolean {
   if (filters.length === 0) {
     return false;
   }
   return filters.some((f) =>
-    isLayerBFilterStale(f, currentLayerA, fallbackSnapshot, thresholdDb),
+    isLayerBFilterStale(f, currentLayerA, fallbackSnapshot, thresholdDb, context),
   );
 }
 

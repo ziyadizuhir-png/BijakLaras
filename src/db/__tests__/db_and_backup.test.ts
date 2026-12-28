@@ -640,4 +640,49 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     expect(Object.is(parsed.backup.data.sessions[0]!.layerA.tilt, -0)).toBe(false);
     expect(parsed.backup.data.sessions[0]!.tunedAtLayerA).toEqual({ bass: 0, tilt: 0.6, vocal: 1.4, air: -0.3 });
   });
+
+  it('round-trips quantized tunedBaseDbAtFc in backups and cleanly imports legacy backups lacking tunedBaseDbAtFc', async () => {
+    const db = openFreshDb('tuned-base-db-backup');
+    const fWithBase = createLayerBFilter('peak', 6628, 0, {
+      id: 'b-freq-stale',
+      gain: -3.5,
+      q: 6.0,
+      tunedAtLayerA: { ...DEFAULT_LAYER_A },
+      tunedBaseDbAtFc: -0.04, // rounds to 0 without -0
+    });
+    const fWithDecimal = createLayerBFilter('dip', 9200, 1, {
+      id: 'b-freq-dec',
+      gain: 2.0,
+      q: 3.0,
+      tunedAtLayerA: { ...DEFAULT_LAYER_A },
+      tunedBaseDbAtFc: 1.1 + 0.2, // 1.3000000000000003 -> 1.3
+    });
+
+    await upsertIEM(
+      makeIemRecord('iem-base-db', {
+        draftLayerB: [fWithBase, fWithDecimal],
+      }),
+      db,
+    );
+
+    const payload = await exportBackupPayload(db);
+    const parsed = parseAndValidateBackup(JSON.stringify(payload));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const restoredFilters = parsed.backup.data.iems[0]!.draftLayerB;
+    expect(restoredFilters[0]!.tunedBaseDbAtFc).toBe(0);
+    expect(Object.is(restoredFilters[0]!.tunedBaseDbAtFc, -0)).toBe(false);
+    expect(restoredFilters[1]!.tunedBaseDbAtFc).toBe(1.3);
+
+    // Legacy backup omitting tunedBaseDbAtFc must still import cleanly
+    const legacyPayload = structuredClone(payload);
+    delete legacyPayload.data.iems[0]!.draftLayerB[0]!.tunedBaseDbAtFc;
+    delete legacyPayload.data.iems[0]!.draftLayerB[1]!.tunedBaseDbAtFc;
+
+    const legacyParsed = parseAndValidateBackup(JSON.stringify(legacyPayload));
+    expect(legacyParsed.ok).toBe(true);
+    if (!legacyParsed.ok) return;
+    expect(legacyParsed.backup.data.iems[0]!.draftLayerB[0]!.tunedBaseDbAtFc).toBeUndefined();
+  });
 });

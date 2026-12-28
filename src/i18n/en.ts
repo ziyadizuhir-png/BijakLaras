@@ -130,6 +130,7 @@ export const en: AppDictionary = {
     postEqPill: 'Post-EQ Active',
     preview10Pill: '10-Band Preview',
     headroomLockedPill: 'Headroom Locked',
+    sweepLayerBBypassedBadge: 'Layer B Bypassed (Sweep)',
     layerBBypassedBanner: 'Layer B Bypassed — Peak & Dip filters are temporarily disabled.',
     layerBReenableButton: 'Re-enable',
     volumeCaption: 'Listening Volume (Engine Only)',
@@ -169,6 +170,14 @@ export const en: AppDictionary = {
     fillDipButton: 'Fill Dip',
     dipCaution:
       'Avoid filling narrow acoustic nulls — keep only if it clearly helps on music.',
+    overlapTitle: 'Filter Overlap Detected',
+    overlapMessage: (existingFcHz: number, responseDb: number) =>
+      `Existing filter at ${Math.round(existingFcHz).toLocaleString('en-US')} Hz still contributes ${responseDb > 0 ? `+${responseDb.toFixed(1)}` : responseDb.toFixed(1)} dB here.`,
+    overlapLimitWarning: (combinedDb: number, limitDb: number) =>
+      `Warning: combined gain (${combinedDb > 0 ? `+${combinedDb.toFixed(1)}` : combinedDb.toFixed(1)} dB) exceeds the practical limit (${limitDb > 0 ? `+${limitDb.toFixed(1)}` : limitDb.toFixed(1)} dB).`,
+    overlapEditExisting: 'Edit Existing Filter',
+    overlapAddSeparately: 'Add Separately',
+    overlapCancel: 'Cancel',
     refineHeading: 'Refine Filter',
     refineLockNote:
       'Headroom is temporarily locked so ear comparisons stay honest. Filter is heard directly.',
@@ -181,6 +190,7 @@ export const en: AppDictionary = {
     noFiltersEmpty: 'No Peak cuts or Dip fills yet.',
     peakTag: 'Peak',
     dipTag: 'Dip',
+    needsRecheckBadge: 'Needs Recheck',
     gainLabel: 'Gain',
     qLabel: 'Q',
     fcLabel: 'Fc',
@@ -190,7 +200,7 @@ export const en: AppDictionary = {
     beforeAfterAfter: 'After (Peak/Dip Active)',
     musicCheckNoTrack: 'Load a track on the Tune tab for Before vs After music checks.',
     staleBanner:
-      'Layer A sliders shifted >= 1.0 dB since your last Peak & Dip check. Consider a quick recheck.',
+      'Base response shifted >= 1.0 dB around one or more Peak & Dip filters. Consider rechecking flagged filters.',
     markReviewedButton: 'Mark Reviewed',
     slotSummaryHeading: 'Personal PEQ Summary',
     tonalSlotsExhaustedNote:
