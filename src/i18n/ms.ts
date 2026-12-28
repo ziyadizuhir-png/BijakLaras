@@ -193,6 +193,8 @@ export const ms = {
     filterOnButton: 'Filter ON',
     filterOffButton: 'Filter OFF',
     confirmFilterButton: 'Sahkan Penapis',
+    workspaceScanTab: '1. Cari & Tanda',
+    workspaceRefineTab: (count: number) => `2. Laras Halus (${count})`,
     largePeakCutAirHint:
       'Potongan peak besar disimpan — semak semula slider Air jika mahu rasa lebih terbuka.',
     dismissHintAria: 'Tutup petua',

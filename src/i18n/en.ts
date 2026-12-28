@@ -195,6 +195,8 @@ export const en: AppDictionary = {
     filterOnButton: 'Filter ON',
     filterOffButton: 'Filter OFF',
     confirmFilterButton: 'Confirm Filter',
+    workspaceScanTab: '1. Scan & Mark',
+    workspaceRefineTab: (count: number) => `2. Fine Tune (${count})`,
     largePeakCutAirHint:
       "Large peak cut saved — recheck the Air slider if you'd like more openness.",
     dismissHintAria: 'Dismiss hint',
