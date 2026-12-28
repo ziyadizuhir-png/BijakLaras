@@ -49,6 +49,123 @@ export const CIRCULAR_UNVERIFIED_WEIGHT_FACTOR = 0.25;
 /** Weight dampening multiplier for verbatim-accepted `mySound`-seeded sessions (< 0.5 dB change). */
 export const CIRCULAR_VERBATIM_WEIGHT_FACTOR = 0.35;
 
+/** Huber M-estimator transition threshold (dB): residuals <= 1.5 dB keep full linear weight. */
+export const ROBUST_HUBER_DELTA_DB = 1.5;
+/** Maximum IRLS iterations for weighted Huber location estimate (converges cleanly in <= 8 steps). */
+const ROBUST_IRLS_ITERATIONS = 8;
+
+/**
+ * Computes the weighted median of `values` with non-negative `weights`.
+ * Used as a high-breakdown (50%) starting point for robust averaging so a single
+ * extreme outlier IEM cannot hijack the estimate.
+ */
+export function computeWeightedMedian(
+  values: ArrayLike<number>,
+  weights: ArrayLike<number>,
+): number {
+  const n = Math.min(values.length, weights.length);
+  const pairs: Array<{ v: number; w: number }> = [];
+  let totalW = 0;
+
+  for (let i = 0; i < n; i++) {
+    const v = values[i] ?? 0;
+    const w = weights[i] ?? 0;
+    if (Number.isFinite(v) && Number.isFinite(w) && w > 0) {
+      pairs.push({ v, w });
+      totalW += w;
+    }
+  }
+
+  if (pairs.length === 0 || totalW <= 1e-12) {
+    return 0;
+  }
+  if (pairs.length === 1) {
+    return pairs[0]!.v;
+  }
+
+  pairs.sort((a, b) => a.v - b.v);
+
+  const half = totalW * 0.5;
+  let cumW = 0;
+  for (let i = 0; i < pairs.length; i++) {
+    const p = pairs[i]!;
+    const prevCum = cumW;
+    cumW += p.w;
+    if (Math.abs(cumW - half) <= 1e-12 && i + 1 < pairs.length) {
+      // Exact tie at 50% cumulative weight -> midpoint of straddling values
+      return 0.5 * (p.v + pairs[i + 1]!.v);
+    }
+    if (cumW > half && prevCum <= half) {
+      return p.v;
+    }
+  }
+
+  return pairs[pairs.length - 1]!.v;
+}
+
+/**
+ * Computes a robust weighted average via Iteratively Reweighted Least Squares (IRLS)
+ * with a Huber loss initialized at the weighted median:
+ *  - For N <= 2: reduces cleanly to the standard weighted mean.
+ *  - For N >= 3 with tight agreement (|residual| <= huberDeltaDb): matches the smooth weighted mean.
+ *  - For N >= 3 with an outlier (|residual| > huberDeltaDb): smoothly down-weights the outlier
+ *    by `huberDeltaDb / |residual|` so a single bad seal or divergent IEM cannot pull My Sound off-target.
+ */
+export function computeRobustWeightedMean(
+  values: ArrayLike<number>,
+  weights: ArrayLike<number>,
+  huberDeltaDb: number = ROBUST_HUBER_DELTA_DB,
+): number {
+  const n = Math.min(values.length, weights.length);
+  let validCount = 0;
+  let wSum = 0;
+  let vwSum = 0;
+
+  for (let i = 0; i < n; i++) {
+    const v = values[i] ?? 0;
+    const w = weights[i] ?? 0;
+    if (Number.isFinite(v) && Number.isFinite(w) && w > 0) {
+      validCount++;
+      wSum += w;
+      vwSum += w * v;
+    }
+  }
+
+  if (validCount === 0 || wSum <= 1e-12) {
+    return 0;
+  }
+  if (validCount <= 2 || !Number.isFinite(huberDeltaDb) || huberDeltaDb <= 0) {
+    return vwSum / wSum;
+  }
+
+  let mu = computeWeightedMedian(values, weights);
+
+  for (let iter = 0; iter < ROBUST_IRLS_ITERATIONS; iter++) {
+    let num = 0;
+    let den = 0;
+    for (let i = 0; i < n; i++) {
+      const v = values[i] ?? 0;
+      const w = weights[i] ?? 0;
+      if (!Number.isFinite(v) || !Number.isFinite(w) || w <= 0) continue;
+
+      const absRes = Math.abs(v - mu);
+      const huberFactor = absRes <= huberDeltaDb ? 1.0 : huberDeltaDb / absRes;
+      const effW = w * huberFactor;
+      num += effW * v;
+      den += effW;
+    }
+    if (den <= 1e-12) break;
+    const nextMu = num / den;
+    if (Math.abs(nextMu - mu) < 1e-6) {
+      mu = nextMu;
+      break;
+    }
+    mu = nextMu;
+  }
+
+  return mu;
+}
+
 /**
  * Computes the truthful realized frequency response of a tuned IEM:
  *   EffectiveFR(f) = normalize1kHz(RawFR(f) + H_Layer0(f) + H_LayerA(f))
@@ -168,6 +285,7 @@ export function computeEffectiveSessionContribution(session: IEMSessionSnapshot)
 /**
  * Aggregates personal sound preference ("My Sound" v2) across unique IEMs within a single `rigType`.
  *  - Never mixes rigs, never uses Layer B, and never reads `listeningTrimDb`.
+ *  - Uses robust Huber IRLS averaging (seeded from weighted median) to resist single-IEM outliers.
  *  - Computes Effective Sample Size N_eff = (sum(w_i))^2 / sum(w_i^2) strictly over sessions with w_i > 0.
  *  - Sessions with w_i <= 0 never increment `iemCount` or boost confidence.
  *  - Assigns honest overall `profileStatus`: `'provisional'` | `'verified'` | `'high_confidence'`.
@@ -249,21 +367,28 @@ export function computeMySound(
   }
 
   const effectiveSampleSize = weightSqSum > 1e-12 ? (weightSum * weightSum) / weightSqSum : 0;
+  const binValues = new Float64Array(validIemCount);
 
   let highBandPoints = 0;
   for (let i = 0; i < n; i++) {
     let weightedSum = 0;
     for (let s = 0; s < validIemCount; s++) {
-      const w = weights[s] ?? 0;
-      weightedSum += w * (deltas[s]![i] ?? 0);
+      const val = deltas[s]![i] ?? 0;
+      binValues[s] = val;
+      weightedSum += (weights[s] ?? 0) * val;
     }
-    const mean = weightedSum / weightSum;
-    meanDelta[i] = mean;
 
+    // Robust Huber IRLS location estimate resists single-IEM outliers while remaining smooth
+    const robustCenter = computeRobustWeightedMean(binValues, weights, ROBUST_HUBER_DELTA_DB);
+    meanDelta[i] = robustCenter;
+
+    // Keep honest spread (weighted RMS deviation around the sample mean) so outliers still
+    // reflect genuine uncertainty in the Confidence Band instead of being hidden.
+    const sampleMean = weightedSum / weightSum;
     let weightedVarSum = 0;
     for (let s = 0; s < validIemCount; s++) {
       const w = weights[s] ?? 0;
-      const diff = (deltas[s]![i] ?? 0) - mean;
+      const diff = (binValues[s] ?? 0) - sampleMean;
       weightedVarSum += w * diff * diff;
     }
     const sigma = Math.sqrt(Math.max(0, weightedVarSum / weightSum));

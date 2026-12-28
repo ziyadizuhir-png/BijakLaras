@@ -4,6 +4,8 @@ import {
   buildBaseTarget,
   computeDampenedTarget,
   computeMySound,
+  computeRobustWeightedMean,
+  computeWeightedMedian,
   createLayerBFilter,
   createLogGrid,
   DEFAULT_JM1_MODIFIER,
@@ -341,5 +343,67 @@ describe('My Sound aggregation & Confidence Band engine', () => {
     expect(res.profileStatus).not.toBe('high_confidence');
     expect(res.confidence.some((c) => c === 'high')).toBe(false);
     expect(res.effectiveSampleSize).toBeLessThan(2.5);
+  });
+
+  it('uses Huber IRLS robust averaging (seeded by weighted median) so a single outlier IEM cannot pull My Sound off-target', () => {
+    // 1. Direct helper checks
+    expect(computeWeightedMedian([2.0, 2.2, 1.8, -6.0], [1, 1, 1, 1])).toBeCloseTo(1.9, 6);
+    expect(computeWeightedMedian([1.0, 5.0], [3, 1])).toBe(1.0);
+
+    // Tight agreement (residuals <= 1.5 dB) matches exact weighted mean
+    expect(computeRobustWeightedMean([3.0, 3.2, 2.8], [1, 1, 1])).toBeCloseTo(3.0, 6);
+
+    // Extreme outlier (-6.0) vs consensus (~2.0): naive mean is 0.0, robust mean stays near consensus (> 1.4 dB)
+    const robustOutlier = computeRobustWeightedMean([2.0, 2.2, 1.8, -6.0], [1, 1, 1, 1]);
+    expect(robustOutlier).toBeGreaterThan(1.4);
+    expect(robustOutlier).toBeLessThan(2.1);
+
+    // 2. Full computeMySound() check with 3 consistent bass-loving IEMs (~+2.5 dB) + 1 divergent outlier (-4.0 dB)
+    const base = makeBaseTarget('BK-5128');
+    const iem1 = makeSession({
+      iemId: 'iem-1',
+      sessionId: 's1',
+      rigType: 'BK-5128',
+      baseTarget: base,
+      layerA: { ...DEFAULT_LAYER_A, bass: 2.5 },
+      confirmedAt: 10,
+    });
+    const iem2 = makeSession({
+      iemId: 'iem-2',
+      sessionId: 's2',
+      rigType: 'BK-5128',
+      baseTarget: base,
+      layerA: { ...DEFAULT_LAYER_A, bass: 2.7 },
+      confirmedAt: 20,
+    });
+    const iem3 = makeSession({
+      iemId: 'iem-3',
+      sessionId: 's3',
+      rigType: 'BK-5128',
+      baseTarget: base,
+      layerA: { ...DEFAULT_LAYER_A, bass: 2.3 },
+      confirmedAt: 30,
+    });
+    const outlier = makeSession({
+      iemId: 'iem-outlier',
+      sessionId: 's4',
+      rigType: 'BK-5128',
+      baseTarget: base,
+      layerA: { ...DEFAULT_LAYER_A, bass: -4.0 },
+      confirmedAt: 40,
+    });
+
+    const res = computeMySound([iem1, iem2, iem3, outlier], 'BK-5128', base);
+    expect(res.iemCount).toBe(4);
+
+    // Inspect low bass (~40 Hz): naive mean would be (2.5+2.7+2.3-4.0)/4 = +0.875 dB;
+    // robust averaging stays close to consensus (> +1.7 dB), while stdDev honestly reflects the outlier spread.
+    let idx40 = 0;
+    for (let i = 1; i < res.freqs.length; i++) {
+      if (Math.abs(res.freqs[i]! - 40) < Math.abs(res.freqs[idx40]! - 40)) idx40 = i;
+    }
+    expect(res.meanDelta[idx40]!).toBeGreaterThan(1.7);
+    expect(res.meanDelta[idx40]!).toBeLessThan(2.6);
+    expect(res.stdDev[idx40]!).toBeGreaterThan(2.0);
   });
 });
