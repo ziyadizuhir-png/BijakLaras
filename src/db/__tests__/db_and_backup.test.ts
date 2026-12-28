@@ -1,0 +1,362 @@
+import 'fake-indexeddb/auto';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { FRCurve, RigType } from '../../types/index.ts';
+import {
+  computeMySound,
+  consolidatePEQ,
+  createDefaultTargetRegistry,
+  createLayerBFilter,
+  createLogGrid,
+  DEFAULT_LAYER_A,
+  getTargetReferenceForRig,
+  resolveBaseTarget,
+} from '../../dsp/index.ts';
+import {
+  addConfirmedSession,
+  computeTargetChecksum,
+  createDatabase,
+  deleteIEM,
+  deleteSession,
+  deserializeFRCurve,
+  exportBackupPayload,
+  getIEM,
+  getSetting,
+  listCustomTargets,
+  listIEMs,
+  listSessions,
+  parseAndValidateBackup,
+  resetAllData,
+  restoreBackup,
+  serializeFRCurve,
+  setSetting,
+  SETTING_KEYS,
+  toIEMSessionSnapshot,
+  updateIEMListeningTrim,
+  upsertCustomTarget,
+  upsertIEM,
+  type BijakLarasDB,
+  type CustomTargetRecord,
+  type IEMRecord,
+  type SessionRecord,
+} from '../index.ts';
+
+function makeFR(offsetDb = 0, rigType: RigType = 'BK-5128'): FRCurve {
+  const freqs = createLogGrid();
+  const spl = new Float64Array(freqs.length);
+  for (let i = 0; i < freqs.length; i++) {
+    // 0 dB at 1 kHz, gentle slope controlled by offsetDb
+    spl[i] = offsetDb * Math.log2(freqs[i]! / 1000);
+  }
+  return {
+    freqs,
+    spl,
+    ppo: 48,
+    rigType,
+    sourceName: 'Test FR',
+    normalizedAtHz: 1000,
+    extrapolatedLow: false,
+    extrapolatedHigh: false,
+  };
+}
+
+function makeIemRecord(id: string, overrides: Partial<IEMRecord> = {}): IEMRecord {
+  const now = 1700000000000;
+  return {
+    id,
+    name: `IEM ${id}`,
+    rigType: 'BK-5128',
+    notes: 'Silicone M',
+    rawFR: serializeFRCurve(makeFR(-0.5, 'BK-5128')),
+    layer0Filters: [{ id: 'l0-1', enabled: true, type: 'PK', fc: 200, gain: 1.5, q: 1.2 }],
+    draftLayerA: { bass: 2.0, tilt: 0.5, vocal: -0.5, air: 1.0 },
+    draftLayerB: [createLayerBFilter('peak', 7800, 0, { id: 'b1', gain: -3.5, q: 6.0 })],
+    tunedAtLayerA: { bass: 2.0, tilt: 0.5, vocal: -0.5, air: 1.0 },
+    listeningTrimDb: -10.5,
+    targetId: 'user-provided-bk-5128-jm1-tilt-n1-b105-p2',
+    targetChecksum: 'a1b2c3d4',
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function makeSessionRecord(
+  sessionId: string,
+  iemId: string,
+  overrides: Partial<SessionRecord> = {},
+): SessionRecord {
+  return {
+    sessionId,
+    iemId,
+    rigType: 'BK-5128',
+    rawFR: serializeFRCurve(makeFR(0, 'BK-5128')),
+    layer0Filters: [],
+    layerA: { bass: 2.5, tilt: 0, vocal: 0, air: 0 },
+    layerB: [],
+    tunedAtLayerA: null,
+    listeningTrimDb: -8.0,
+    targetId: 'user-provided-bk-5128-jm1-tilt-n1-b105-p2',
+    targetChecksum: 'a1b2c3d4',
+    qualityWeight: 1.0,
+    blindVerified: true,
+    consolidatedBandCount: 1,
+    consolidatedPreampDb: -3.0,
+    confirmedAt: 1700000001000,
+    ...overrides,
+  };
+}
+
+const openDbs: BijakLarasDB[] = [];
+function openFreshDb(label: string): BijakLarasDB {
+  const db = createDatabase(`test-${label}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+  openDbs.push(db);
+  return db;
+}
+
+afterEach(async () => {
+  while (openDbs.length > 0) {
+    const db = openDbs.pop()!;
+    await db.delete();
+  }
+});
+
+describe('FR serialization & validation', () => {
+  it('round-trips Float64Array FRCurve accurately and rejects NaN / mismatched lengths', () => {
+    const orig = makeFR(-0.8, 'IEC-711');
+    const serialized = serializeFRCurve(orig);
+    expect(Array.isArray(serialized.freqs)).toBe(true);
+    expect(serialized.ppo).toBe(48);
+    expect(serialized.normalizedAtHz).toBe(1000);
+
+    const restored = deserializeFRCurve(serialized);
+    expect(restored.freqs).toBeInstanceOf(Float64Array);
+    expect(restored.spl).toBeInstanceOf(Float64Array);
+    expect(restored.freqs.length).toBe(orig.freqs.length);
+    for (let i = 0; i < orig.spl.length; i++) {
+      expect(restored.spl[i]).toBe(orig.spl[i]);
+    }
+
+    // Reject NaN
+    const badCurve = makeFR();
+    badCurve.spl[10] = Number.NaN;
+    expect(() => serializeFRCurve(badCurve)).toThrow(/NaN|Infinity/i);
+
+    // Reject mismatched lengths on deserialize
+    const mismatched = { ...serialized, spl: serialized.spl.slice(0, 10) };
+    expect(() => deserializeFRCurve(mismatched)).toThrow(/tidak sepadan|pendek/i);
+  });
+});
+
+describe('Dexie repositories, cascading delete, session fallback & listeningTrimDb isolation', () => {
+  it('handles full CRUD, transactional cascade delete, and My Sound fallback when deleting latest session', async () => {
+    const db = openFreshDb('crud');
+    const reg = createDefaultTargetRegistry();
+    const baseTarget = resolveBaseTarget(getTargetReferenceForRig(reg, 'BK-5128'));
+
+    const iem1 = makeIemRecord('iem-1');
+    const iem2 = makeIemRecord('iem-2');
+    await upsertIEM(iem1, db);
+    await upsertIEM(iem2, db);
+    await setSetting(SETTING_KEYS.ACTIVE_IEM_ID, 'iem-1', db);
+
+    expect((await listIEMs(db)).length).toBe(2);
+    expect(await getSetting(SETTING_KEYS.ACTIVE_IEM_ID, null, db)).toBe('iem-1');
+
+    // Add 2 sessions for iem-1: older (+1.0 dB bass), newer (+5.0 dB bass)
+    const older = makeSessionRecord('s-old', 'iem-1', {
+      rawFR: serializeFRCurve(baseTarget),
+      layerA: { ...DEFAULT_LAYER_A, bass: 1.0 },
+      confirmedAt: 1000,
+    });
+    const newer = makeSessionRecord('s-new', 'iem-1', {
+      rawFR: serializeFRCurve(baseTarget),
+      layerA: { ...DEFAULT_LAYER_A, bass: 5.0 },
+      confirmedAt: 2000,
+    });
+    await addConfirmedSession(older, db);
+    await addConfirmedSession(newer, db);
+
+    const beforeDelete = computeMySound(
+      (await listSessions('BK-5128', db)).map(toIEMSessionSnapshot),
+      'BK-5128',
+      baseTarget,
+    );
+    expect(beforeDelete.meanDelta[0]!).toBeGreaterThan(4.0);
+
+    // Delete latest confirmed session -> My Sound must fall back cleanly to older (+1.0 dB bass)
+    await deleteSession('s-new', db);
+    const afterDelete = computeMySound(
+      (await listSessions('BK-5128', db)).map(toIEMSessionSnapshot),
+      'BK-5128',
+      baseTarget,
+    );
+    expect(afterDelete.iemCount).toBe(1);
+    expect(afterDelete.meanDelta[0]!).toBeCloseTo(1.0, 0.3);
+
+    // Transactional cascade delete of iem-1 removes remaining session and clears activeIemId
+    await deleteIEM('iem-1', { deleteSessions: true }, db);
+    expect(await getIEM('iem-1', db)).toBeUndefined();
+    expect((await listSessions('BK-5128', db)).length).toBe(0);
+    expect(await getSetting(SETTING_KEYS.ACTIVE_IEM_ID, null, db)).toBeNull();
+  });
+
+  it('persists listeningTrimDb per IEM while keeping computeMySound and consolidatePEQ 100% invariant', async () => {
+    const db = openFreshDb('trim-isolation');
+    const reg = createDefaultTargetRegistry();
+    const baseTarget = resolveBaseTarget(getTargetReferenceForRig(reg, 'BK-5128'));
+
+    const iem = makeIemRecord('iem-trim', { listeningTrimDb: -2.0 });
+    await upsertIEM(iem, db);
+    const sessA = makeSessionRecord('s-a', 'iem-trim', {
+      rawFR: serializeFRCurve(baseTarget),
+      listeningTrimDb: -2.0,
+      confirmedAt: 100,
+    });
+    await addConfirmedSession(sessA, db);
+
+    const mySoundBefore = computeMySound(
+      (await listSessions('BK-5128', db)).map(toIEMSessionSnapshot),
+      'BK-5128',
+      baseTarget,
+    );
+    const peqBefore = consolidatePEQ({
+      layer0Filters: iem.layer0Filters,
+      layerA: iem.draftLayerA,
+      layerBFilters: iem.draftLayerB,
+      freqs: baseTarget.freqs,
+      mode: 'full',
+    });
+
+    // Change listeningTrimDb drastically from -2 dB to -28 dB
+    await updateIEMListeningTrim('iem-trim', -28.0, db);
+    const reloaded = await getIEM('iem-trim', db);
+    expect(reloaded?.listeningTrimDb).toBe(-28.0);
+
+    await addConfirmedSession({ ...sessA, listeningTrimDb: -28.0 }, db);
+    const mySoundAfter = computeMySound(
+      (await listSessions('BK-5128', db)).map(toIEMSessionSnapshot),
+      'BK-5128',
+      baseTarget,
+    );
+    const peqAfter = consolidatePEQ({
+      layer0Filters: reloaded!.layer0Filters,
+      layerA: reloaded!.draftLayerA,
+      layerBFilters: reloaded!.draftLayerB,
+      freqs: baseTarget.freqs,
+      mode: 'full',
+    });
+
+    expect(Array.from(mySoundAfter.mySound)).toEqual(Array.from(mySoundBefore.mySound));
+    expect(peqAfter.preampDb).toBe(peqBefore.preampDb);
+    expect(peqAfter.filters).toEqual(peqBefore.filters);
+  });
+});
+
+describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', () => {
+  it('round-trips full DB via export -> validate -> replace into a fresh DB', async () => {
+    const db1 = openFreshDb('backup-src');
+    const iem = makeIemRecord('iem-alpha', { listeningTrimDb: -14.5 });
+    const sess = makeSessionRecord('sess-alpha-1', 'iem-alpha', { listeningTrimDb: -14.5 });
+    const customFR = makeFR(-0.3, 'OTHER');
+    const target: CustomTargetRecord = {
+      id: 'custom-other-1',
+      name: 'Target Lain Ujian',
+      rigType: 'OTHER',
+      targetKind: 'raw_df',
+      curve: serializeFRCurve(customFR),
+      checksum: computeTargetChecksum(customFR, 'raw_df'),
+      importedAt: 1700000005000,
+    };
+
+    await upsertIEM(iem, db1);
+    await addConfirmedSession(sess, db1);
+    await upsertCustomTarget(target, db1);
+    await setSetting(SETTING_KEYS.ACTIVE_IEM_ID, 'iem-alpha', db1);
+
+    const payload = await exportBackupPayload(db1);
+    const json = JSON.stringify(payload);
+    const parsed = parseAndValidateBackup(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.summary).toMatchObject({
+      iemCount: 1,
+      sessionCount: 1,
+      targetCount: 1,
+    });
+
+    const db2 = openFreshDb('backup-dest');
+    const restoredCounts = await restoreBackup(db2, parsed.backup, 'replace');
+    expect(restoredCounts).toEqual({ iemCount: 1, sessionCount: 1, targetCount: 1 });
+
+    const restoredIem = await getIEM('iem-alpha', db2);
+    expect(restoredIem).toEqual(iem);
+    expect(await listSessions(undefined, db2)).toEqual([sess]);
+    expect(await listCustomTargets(db2)).toEqual([target]);
+    expect(await getSetting(SETTING_KEYS.ACTIVE_IEM_ID, null, db2)).toBe('iem-alpha');
+
+    await resetAllData(db2);
+    expect((await listIEMs(db2)).length).toBe(0);
+    expect((await listSessions(undefined, db2)).length).toBe(0);
+  });
+
+  it('merges backups without duplicating sessionIds and preserves newer IEM updatedAt', async () => {
+    const db = openFreshDb('backup-merge');
+
+    // Local DB has newer iem-1 (updatedAt: 5000) and existing session s-1
+    await upsertIEM(makeIemRecord('iem-1', { name: 'Local Newer', updatedAt: 5000 }), db);
+    await addConfirmedSession(makeSessionRecord('s-1', 'iem-1', { confirmedAt: 2000 }), db);
+
+    // Backup contains older iem-1 (updatedAt: 1000), brand new iem-2, duplicate s-1, and new s-2
+    const srcDb = openFreshDb('backup-merge-src');
+    await upsertIEM(makeIemRecord('iem-1', { name: 'Backup Older', updatedAt: 1000 }), srcDb);
+    await upsertIEM(makeIemRecord('iem-2', { name: 'Backup New', updatedAt: 3000 }), srcDb);
+    await addConfirmedSession(makeSessionRecord('s-1', 'iem-1', { confirmedAt: 1000 }), srcDb);
+    await addConfirmedSession(makeSessionRecord('s-2', 'iem-2', { confirmedAt: 4000 }), srcDb);
+
+    const backup = await exportBackupPayload(srcDb);
+    const merged = await restoreBackup(db, backup, 'merge');
+
+    expect(merged).toEqual({ iemCount: 2, sessionCount: 2, targetCount: 0 });
+    expect((await getIEM('iem-1', db))?.name).toBe('Local Newer');
+    expect((await getIEM('iem-2', db))?.name).toBe('Backup New');
+    expect((await listSessions(undefined, db)).map((s) => s.sessionId).sort()).toEqual(['s-1', 's-2']);
+  });
+
+  it('rejects malformed JSON, wrong app, unsupported schemaVersion, NaN curves, and >10 Layer B filters', async () => {
+    expect(parseAndValidateBackup('{not json').ok).toBe(false);
+
+    const db = openFreshDb('backup-invalid');
+    await upsertIEM(makeIemRecord('iem-1'), db);
+    const valid = await exportBackupPayload(db);
+
+    // Wrong app
+    expect(parseAndValidateBackup(JSON.stringify({ ...valid, app: 'other-app' })).ok).toBe(false);
+
+    // Unsupported schemaVersion
+    expect(parseAndValidateBackup(JSON.stringify({ ...valid, schemaVersion: 99 })).ok).toBe(false);
+
+    // Corrupt curve containing null/NaN (JSON serializes NaN as null)
+    const corruptCurve = structuredClone(valid);
+    corruptCurve.data.iems[0]!.rawFR.spl[5] = Number.NaN;
+    const resNaN = parseAndValidateBackup(JSON.stringify(corruptCurve));
+    expect(resNaN.ok).toBe(false);
+
+    // > 10 Layer B filters rejected
+    const tooManyLayerB = structuredClone(valid);
+    tooManyLayerB.data.iems[0]!.draftLayerB = Array.from({ length: 11 }, (_, idx) => ({
+      id: `b-${idx}`,
+      enabled: true,
+      type: 'PK' as const,
+      kind: 'peak' as const,
+      fc: 5000 + idx * 500,
+      gain: -3.0,
+      q: 6.0,
+    }));
+    const resCap = parseAndValidateBackup(JSON.stringify(tooManyLayerB));
+    expect(resCap.ok).toBe(false);
+    if (!resCap.ok) {
+      expect(resCap.error).toMatch(/10/);
+    }
+  });
+});

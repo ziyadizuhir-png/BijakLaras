@@ -10,6 +10,17 @@ import { SettingsSheet } from './features/SettingsSheet.tsx';
 function BijakLarasContent() {
   const { state } = useAppStore();
 
+  // Fast OLED #000000 hydration gate (zero white flash while IndexedDB hydrates)
+  if (!state.isHydrated) {
+    return (
+      <div className="h-[100dvh] w-full bg-[var(--color-canvas)] text-[var(--color-text-muted)] flex items-center justify-center">
+        <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]/80">
+          Bijak Laras
+        </span>
+      </div>
+    );
+  }
+
   return (
     <AppShell>
       {state.activeTab === 'laras' && <LarasScreen />}

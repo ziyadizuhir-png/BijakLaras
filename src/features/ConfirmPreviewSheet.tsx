@@ -55,9 +55,9 @@ export function ConfirmPreviewSheet() {
     ? consolidationResult.preampDb
     : state.engineStatus.preampFullDb;
 
-  const handleSave = (asNeutral: boolean) => {
+  const handleSave = async (asNeutral: boolean) => {
     if (!evaluation) return;
-    saveConfirmedSession({
+    await saveConfirmedSession({
       qualityWeight: evaluation.qualityWeight,
       blindVerified: evaluation.blindVerified,
       saveAsNeutral: asNeutral,

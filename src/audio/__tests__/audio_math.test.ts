@@ -43,6 +43,12 @@ describe('Master Volume logarithmic scaling (engine-only)', () => {
 
     expect(masterDbToSlider(-20)).toBeCloseTo(0.5, 10);
     expect(masterDbToSlider(-Infinity)).toBe(0);
+    expect(masterDbToSlider(-40)).toBe(0);
+    expect(masterDbToSlider(3)).toBe(1);
+
+    for (const x of [0, 0.25, 0.5, 0.8, 1.0]) {
+      expect(masterDbToSlider(sliderToMasterDb(x))).toBeCloseTo(x, 10);
+    }
 
     let prev = -1;
     for (let i = 0; i <= 20; i++) {

@@ -78,6 +78,16 @@ export function AppShell({ children }: AppShellProps) {
           </button>
         </header>
 
+        {/* Calm non-blocking IndexedDB fallback notice if private browsing blocks storage */}
+        {state.storageWarning && (
+          <div
+            role="status"
+            className="mx-5 mb-2 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3.5 py-2 text-[11px] text-[var(--color-text-muted)]"
+          >
+            {state.storageWarning}
+          </div>
+        )}
+
         {/* Dismissible Error Banner */}
         {state.errorMessage && (
           <div

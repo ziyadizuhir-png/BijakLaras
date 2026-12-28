@@ -1,16 +1,35 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import type { RigType, TargetKind } from '../types/index.ts';
+import {
+  computeTargetChecksum,
+  parseAndValidateBackup,
+  type BackupSummary,
+  type BijakLarasBackup,
+} from '../db/index.ts';
 import { useAppStore } from '../store/appStore.tsx';
 import { ms } from '../i18n/ms.ts';
 import { BottomSheet } from '../components/BottomSheet.tsx';
 
 const RIG_OPTIONS: RigType[] = ['BK-5128', 'IEC-711', 'OTHER'];
 
+function formatDateShort(ts: number): string {
+  try {
+    return new Date(ts).toLocaleDateString('ms-MY', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch {
+    return new Date(ts).toISOString().slice(0, 10);
+  }
+}
+
 /**
  * Compact dark OLED Settings sheet:
- *  - Live audio engine status (sampleRate, AudioWorklet vs Fallback, Track Loudness Trim)
- *  - Active JM-1 / DF target inspection per rig (showing source & targetKind:
- *    'Base Target Siap' vs 'DF Mentah + Modifier') plus optional custom .txt override.
+ *  - Audio engine telemetry & Track Loudness Trim toggle
+ *  - Active JM-1 / DF target inspection per rig (with persisted IndexedDB custom targets & checksum)
+ *  - Versioned JSON Backup & Restore (preview -> Gabung Data vs Ganti Semua)
+ *  - Double-confirmed Reset Semua Data
  */
 export function SettingsSheet() {
   const {
@@ -18,17 +37,50 @@ export function SettingsSheet() {
     setActiveSheet,
     setTrackNormalizeEnabled,
     importCustomDFFile,
-    resetTargetToDefault,
+    removeCustomTarget,
+    exportBackup,
+    applyBackupRestore,
+    resetAllAppData,
   } = useAppStore();
 
   const [selectedRig, setSelectedRig] = useState<RigType>(state.activeIem.rigType);
   const [importKind, setImportKind] = useState<TargetKind>('final_base_target');
+  const [pendingBackup, setPendingBackup] = useState<{
+    backup: BijakLarasBackup;
+    summary: BackupSummary;
+  } | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const [confirmResetStep, setConfirmResetStep] = useState(false);
+
   const dfFileInputRef = useRef<HTMLInputElement | null>(null);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const open = state.activeSheet === 'settings';
-  const close = () => setActiveSheet('none');
+  const close = () => {
+    setPendingBackup(null);
+    setBackupError(null);
+    setConfirmReplace(false);
+    setConfirmResetStep(false);
+    setActiveSheet('none');
+  };
 
   const selectedTarget = state.targetRegistry[selectedRig];
+  const activeCustomRecord = useMemo(
+    () =>
+      selectedTarget.source === 'custom_import'
+        ? state.customTargetRecords.find((r) => r.id === selectedTarget.id) ?? null
+        : null,
+    [selectedTarget, state.customTargetRecords],
+  );
+
+  const selectedChecksum = useMemo(
+    () =>
+      selectedTarget.isPlaceholder
+        ? null
+        : computeTargetChecksum(selectedTarget.curve, selectedTarget.targetKind),
+    [selectedTarget],
+  );
 
   const sourceLabel = selectedTarget.isPlaceholder
     ? ms.settingsSheet.sourcePlaceholder
@@ -48,6 +100,41 @@ export function SettingsSheet() {
     await importCustomDFFile(file, selectedRig, importKind);
   };
 
+  const handleBackupFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBackupError(null);
+    setConfirmReplace(false);
+
+    try {
+      const text = await file.text();
+      const parsed = parseAndValidateBackup(text);
+      if (!parsed.ok) {
+        setPendingBackup(null);
+        setBackupError(parsed.error);
+        return;
+      }
+      setPendingBackup({ backup: parsed.backup, summary: parsed.summary });
+    } catch {
+      setPendingBackup(null);
+      setBackupError('Gagal membaca fail backup JSON.');
+    }
+  };
+
+  const handleRestore = async (mode: 'merge' | 'replace') => {
+    if (!pendingBackup) return;
+    await applyBackupRestore(pendingBackup.backup, mode);
+    setPendingBackup(null);
+    setConfirmReplace(false);
+  };
+
+  const handleResetAll = async () => {
+    await resetAllAppData();
+    setConfirmResetStep(false);
+    close();
+  };
+
   return (
     <BottomSheet
       open={open}
@@ -55,7 +142,7 @@ export function SettingsSheet() {
       closeAriaLabel={ms.settingsSheet.closeAria}
       onClose={close}
     >
-      {/* Audio Engine Telemetry */}
+      {/* 1. Audio Engine Telemetry */}
       <section className="space-y-2.5">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
           {ms.settingsSheet.audioEngineHeading}
@@ -110,7 +197,7 @@ export function SettingsSheet() {
         </div>
       </section>
 
-      {/* Active JM-1 Target Inspection & Optional Custom Override */}
+      {/* 2. Active JM-1 Target Inspection & Persisted Custom Override */}
       <section className="space-y-2.5 pt-1">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
           {ms.settingsSheet.targetHeading}
@@ -136,7 +223,7 @@ export function SettingsSheet() {
           ))}
         </div>
 
-        <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-3">
+        <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
           <div className="flex items-start justify-between gap-2 text-[12px]">
             <span className="font-medium text-[var(--color-text-primary)] leading-snug">
               {selectedTarget.name}
@@ -157,7 +244,17 @@ export function SettingsSheet() {
             <span className="font-medium text-[var(--color-text-primary)]">{kindLabel}</span>
           </div>
 
-          {/* Optional Custom Override Kind Selector */}
+          {selectedChecksum && (
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--color-text-muted)]">
+                {ms.settingsSheet.targetChecksumLabel}
+              </span>
+              <span className="font-mono tabular-nums text-[var(--color-text-muted)]">
+                {selectedChecksum}
+              </span>
+            </div>
+          )}
+
           <div className="space-y-1.5 pt-1">
             <span className="block text-[11px] text-[var(--color-text-muted)]">
               {ms.settingsSheet.customKindPrompt}
@@ -205,10 +302,10 @@ export function SettingsSheet() {
               {ms.settingsSheet.importDfButton}
             </button>
 
-            {selectedTarget.source === 'custom_import' && (
+            {activeCustomRecord && (
               <button
                 type="button"
-                onClick={() => resetTargetToDefault(selectedRig)}
+                onClick={() => void removeCustomTarget(activeCustomRecord.id, selectedRig)}
                 className="h-10 px-3 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition"
               >
                 {ms.settingsSheet.resetTargetButton}
@@ -216,6 +313,141 @@ export function SettingsSheet() {
             )}
           </div>
         </div>
+      </section>
+
+      {/* 3. Versioned JSON Backup & Restore */}
+      <section className="space-y-2.5 pt-2 border-t border-[var(--color-border-hairline)]">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+          {ms.settingsSheet.backupHeading}
+        </h2>
+        <p className="text-[12px] leading-relaxed text-[var(--color-text-muted)]">
+          {ms.settingsSheet.backupDesc}
+        </p>
+
+        <input
+          ref={backupFileInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handleBackupFileChange}
+          className="hidden"
+        />
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => void exportBackup()}
+            className="h-10 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-semibold text-[var(--color-text-primary)] hover:bg-white/[0.08] transition"
+          >
+            {ms.settingsSheet.exportBackupButton}
+          </button>
+          <button
+            type="button"
+            onClick={() => backupFileInputRef.current?.click()}
+            className="h-10 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-semibold text-[var(--color-accent)] hover:bg-white/[0.08] transition"
+          >
+            {ms.settingsSheet.importBackupButton}
+          </button>
+        </div>
+
+        {backupError && (
+          <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3 py-2 text-[12px] text-[var(--color-caution)]">
+            {backupError}
+          </div>
+        )}
+
+        {pendingBackup && (
+          <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-accent)]/35 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between text-[12px]">
+              <span className="font-semibold text-[var(--color-text-primary)]">
+                {ms.settingsSheet.backupPreviewTitle}
+              </span>
+              <span className="text-[11px] tabular-nums text-[var(--color-text-muted)]">
+                {formatDateShort(pendingBackup.summary.exportedAt)}
+              </span>
+            </div>
+            <p className="text-[12px] tabular-nums text-[var(--color-text-muted)]">
+              {ms.settingsSheet.backupPreviewCounts(
+                pendingBackup.summary.iemCount,
+                pendingBackup.summary.sessionCount,
+                pendingBackup.summary.targetCount,
+              )}
+            </p>
+
+            {!confirmReplace ? (
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleRestore('merge')}
+                  className="h-10 rounded-xl bg-[var(--color-accent)] text-white text-[12px] font-semibold"
+                >
+                  {ms.settingsSheet.restoreMergeButton}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReplace(true)}
+                  className="h-10 rounded-xl bg-[var(--color-caution)]/15 border border-[var(--color-caution)]/35 text-[var(--color-caution)] text-[12px] font-semibold"
+                >
+                  {ms.settingsSheet.restoreReplaceButton}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleRestore('replace')}
+                  className="w-full h-10 rounded-xl bg-[var(--color-caution)] text-black text-[12px] font-semibold"
+                >
+                  Sahkan: {ms.settingsSheet.restoreReplaceButton}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReplace(false)}
+                  className="w-full h-9 rounded-lg bg-[var(--color-surface-1)] text-[12px] text-[var(--color-text-muted)]"
+                >
+                  {ms.settingsSheet.restoreCancelButton}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 4. Double-Confirmed Reset All Data */}
+      <section className="space-y-2 pt-2 border-t border-[var(--color-border-hairline)]">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+          {ms.settingsSheet.resetHeading}
+        </h2>
+        {!confirmResetStep ? (
+          <button
+            type="button"
+            onClick={() => setConfirmResetStep(true)}
+            className="w-full h-10 rounded-xl bg-[var(--color-caution)]/10 border border-[var(--color-caution)]/25 text-[12px] font-semibold text-[var(--color-caution)] hover:bg-[var(--color-caution)]/20 transition"
+          >
+            {ms.settingsSheet.resetAllButton}
+          </button>
+        ) : (
+          <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/35 p-3.5 space-y-2.5">
+            <p className="text-[12px] leading-relaxed text-[var(--color-caution)]">
+              {ms.settingsSheet.resetConfirmPrompt}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmResetStep(false)}
+                className="h-10 rounded-xl bg-[var(--color-surface-2)] text-[12px] font-medium text-[var(--color-text-primary)]"
+              >
+                {ms.settingsSheet.restoreCancelButton}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleResetAll()}
+                className="h-10 rounded-xl bg-[var(--color-caution)] text-black text-[12px] font-semibold"
+              >
+                {ms.settingsSheet.resetConfirmFinalButton}
+              </button>
+            </div>
+          </div>
+        )}
       </section>
     </BottomSheet>
   );
