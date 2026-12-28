@@ -184,6 +184,9 @@ export const ms = {
     filterOnButton: 'Filter ON',
     filterOffButton: 'Filter OFF',
     confirmFilterButton: 'Sahkan Penapis',
+    largePeakCutAirHint:
+      'Potongan peak besar disimpan — semak semula slider Air jika mahu rasa lebih terbuka.',
+    dismissHintAria: 'Tutup petua',
     activeFiltersHeading: 'Penapis Peak & Dip Aktif',
     noFiltersEmpty: 'Belum ada potongan Peak atau isian Dip.',
     peakTag: 'Peak',

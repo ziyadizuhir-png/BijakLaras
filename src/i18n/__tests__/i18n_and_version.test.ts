@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import pkg from '../../../package.json';
 import { en, getDictionary, ms } from '../index.tsx';
 import { APP_VERSION, APP_VERSION_LABEL } from '../../version.ts';
+import { LAYER_A_SLIDER_ORDER, LOOP_PRESET_ORDER } from '../../features/LarasScreen.tsx';
+import { shouldShowLargePeakCutAirHint } from '../../features/PeakDipSheet.tsx';
 
 function collectKeysAndCheckValues(
   obj: Record<string, unknown>,
@@ -74,5 +76,40 @@ describe('Bilingual i18n Parity (BM / EN) & Single Source of Truth Version (v1.0
 
     expect(JSON.stringify(ms)).not.toMatch(/v?1\.0\.[01]/);
     expect(JSON.stringify(en)).not.toMatch(/v?1\.0\.[01]/);
+  });
+
+  it('aligns Layer A slider visual order (Tone -> Bass -> Vocal -> Air) with Smart Loop pills (Full | Bass | Vocal | Treble)', () => {
+    expect(LAYER_A_SLIDER_ORDER).toEqual(['tilt', 'bass', 'vocal', 'air']);
+    expect(LOOP_PRESET_ORDER).toEqual(['full', 'bass', 'vocal', 'treble']);
+    expect(LAYER_A_SLIDER_ORDER.map((axis) => ms.laras.sliders[axis].label)).toEqual([
+      'Tona',
+      'Bass',
+      'Vokal',
+      'Air',
+    ]);
+    expect(LAYER_A_SLIDER_ORDER.map((axis) => en.laras.sliders[axis].label)).toEqual([
+      'Tone',
+      'Bass',
+      'Vocal',
+      'Air',
+    ]);
+  });
+
+  it('shows post-peak Air hint ONLY when saving an enabled Peak cut with gain <= -4 dB (never for small cuts or dips)', () => {
+    expect(shouldShowLargePeakCutAirHint({ kind: 'peak', gain: -4.0, enabled: true })).toBe(true);
+    expect(shouldShowLargePeakCutAirHint({ kind: 'peak', gain: -5.5, enabled: true })).toBe(true);
+
+    expect(shouldShowLargePeakCutAirHint({ kind: 'peak', gain: -3.75, enabled: true })).toBe(false);
+    expect(shouldShowLargePeakCutAirHint({ kind: 'peak', gain: -3.0, enabled: true })).toBe(false);
+    expect(shouldShowLargePeakCutAirHint({ kind: 'peak', gain: -5.0, enabled: false })).toBe(false);
+    expect(shouldShowLargePeakCutAirHint({ kind: 'dip', gain: 2.0, enabled: true })).toBe(false);
+    expect(shouldShowLargePeakCutAirHint({ kind: 'dip', gain: 4.0, enabled: true })).toBe(false);
+
+    expect(ms.peakDipSheet.largePeakCutAirHint).toBe(
+      'Potongan peak besar disimpan — semak semula slider Air jika mahu rasa lebih terbuka.',
+    );
+    expect(en.peakDipSheet.largePeakCutAirHint).toBe(
+      "Large peak cut saved — recheck the Air slider if you'd like more openness.",
+    );
   });
 });

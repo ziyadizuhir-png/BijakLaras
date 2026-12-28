@@ -186,6 +186,9 @@ export const en: AppDictionary = {
     filterOnButton: 'Filter ON',
     filterOffButton: 'Filter OFF',
     confirmFilterButton: 'Confirm Filter',
+    largePeakCutAirHint:
+      "Large peak cut saved — recheck the Air slider if you'd like more openness.",
+    dismissHintAria: 'Dismiss hint',
     activeFiltersHeading: 'Active Peak & Dip Filters',
     noFiltersEmpty: 'No Peak cuts or Dip fills yet.',
     peakTag: 'Peak',

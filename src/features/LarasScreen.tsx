@@ -5,6 +5,10 @@ import { useI18n } from '../i18n/index.tsx';
 import { SlimVolumeBar } from '../components/SlimVolumeBar.tsx';
 import { ThumbSlider } from '../components/ThumbSlider.tsx';
 
+export const LOOP_PRESET_ORDER: readonly LoopPreset[] = ['full', 'bass', 'vocal', 'treble'];
+
+export const LAYER_A_SLIDER_ORDER = ['tilt', 'bass', 'vocal', 'air'] as const;
+
 const LOOP_SHIFT_STEP_SEC = 4;
 
 /**
@@ -81,12 +85,10 @@ export function LarasScreen() {
     ? Math.max(0, Math.min(100 - loopLeftPct, ((activeWin.endSec - activeWin.startSec) / duration) * 100))
     : 0;
 
-  const loopPills: Array<{ id: LoopPreset; label: string }> = [
-    { id: 'full', label: t.laras.loopPresets.full },
-    { id: 'bass', label: t.laras.loopPresets.bass },
-    { id: 'vocal', label: t.laras.loopPresets.vocal },
-    { id: 'treble', label: t.laras.loopPresets.treble },
-  ];
+  const loopPills: Array<{ id: LoopPreset; label: string }> = LOOP_PRESET_ORDER.map((id) => ({
+    id,
+    label: t.laras.loopPresets[id],
+  }));
 
   return (
     <div className="flex-1 min-h-0 flex flex-col px-5 pb-3">
@@ -231,45 +233,21 @@ export function LarasScreen() {
         </div>
       </section>
 
-      {/* BOTTOM ~65% ACTIVE THUMB ZONE: 4 FIXED MACRO CONTROLS */}
+      {/* BOTTOM ~65% ACTIVE THUMB ZONE: 4 FIXED MACRO CONTROLS (Tone -> Bass -> Vocal -> Air) */}
       <section className="flex-1 min-h-0 flex flex-col justify-between pt-3">
         <div className="flex-1 flex flex-col justify-evenly gap-1">
-          <ThumbSlider
-            label={t.laras.sliders.bass.label}
-            lowLabel={t.laras.sliders.bass.low}
-            highLabel={t.laras.sliders.bass.high}
-            value={state.layerA.bass}
-            min={LAYER_A_BOUNDS.bass.min}
-            max={LAYER_A_BOUNDS.bass.max}
-            onChange={(v) => setLayerAField('bass', v)}
-          />
-          <ThumbSlider
-            label={t.laras.sliders.tilt.label}
-            lowLabel={t.laras.sliders.tilt.low}
-            highLabel={t.laras.sliders.tilt.high}
-            value={state.layerA.tilt}
-            min={LAYER_A_BOUNDS.tilt.min}
-            max={LAYER_A_BOUNDS.tilt.max}
-            onChange={(v) => setLayerAField('tilt', v)}
-          />
-          <ThumbSlider
-            label={t.laras.sliders.vocal.label}
-            lowLabel={t.laras.sliders.vocal.low}
-            highLabel={t.laras.sliders.vocal.high}
-            value={state.layerA.vocal}
-            min={LAYER_A_BOUNDS.vocal.min}
-            max={LAYER_A_BOUNDS.vocal.max}
-            onChange={(v) => setLayerAField('vocal', v)}
-          />
-          <ThumbSlider
-            label={t.laras.sliders.air.label}
-            lowLabel={t.laras.sliders.air.low}
-            highLabel={t.laras.sliders.air.high}
-            value={state.layerA.air}
-            min={LAYER_A_BOUNDS.air.min}
-            max={LAYER_A_BOUNDS.air.max}
-            onChange={(v) => setLayerAField('air', v)}
-          />
+          {LAYER_A_SLIDER_ORDER.map((axis) => (
+            <ThumbSlider
+              key={axis}
+              label={t.laras.sliders[axis].label}
+              lowLabel={t.laras.sliders[axis].low}
+              highLabel={t.laras.sliders[axis].high}
+              value={state.layerA[axis]}
+              min={LAYER_A_BOUNDS[axis].min}
+              max={LAYER_A_BOUNDS[axis].max}
+              onChange={(v) => setLayerAField(axis, v)}
+            />
+          ))}
         </div>
 
         {/* Thumb-Zone Bottom Actions */}

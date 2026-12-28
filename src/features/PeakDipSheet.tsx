@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import type { LayerBKind } from '../types/index.ts';
+import type { LayerBFilter, LayerBKind } from '../types/index.ts';
 import {
   detectLayerBOverlap,
   evaluateStartTopEndMarkers,
@@ -25,6 +25,24 @@ import { useI18n } from '../i18n/index.tsx';
 import { BottomSheet } from '../components/BottomSheet.tsx';
 import { SlimVolumeBar } from '../components/SlimVolumeBar.tsx';
 import { PersonalPEQCard } from '../components/PersonalPEQCard.tsx';
+
+export const LARGE_PEAK_CUT_AIR_HINT_THRESHOLD_DB = -4.0;
+
+/**
+ * Returns true only when a saved Layer B filter is an enabled Peak cut with gain <= -4.0 dB.
+ * Never triggers for smaller cuts (> -4.0 dB), disabled filters, or Dip fills.
+ */
+export function shouldShowLargePeakCutAirHint(
+  filter: Pick<LayerBFilter, 'kind' | 'gain' | 'enabled'> | null | undefined,
+): boolean {
+  return Boolean(
+    filter &&
+      filter.enabled &&
+      filter.kind === 'peak' &&
+      Number.isFinite(filter.gain) &&
+      filter.gain <= LARGE_PEAK_CUT_AIR_HINT_THRESHOLD_DB + 1e-9,
+  );
+}
 
 function logNormToFreq(norm01: number, minHz: number, maxHz: number): number {
   const clamped = Math.max(0, Math.min(1, norm01));
@@ -86,6 +104,7 @@ export function PeakDipSheet() {
   const [showOptions, setShowOptions] = useState(false);
   const [expandedFilterId, setExpandedFilterId] = useState<string | null>(null);
   const [showDipCaution, setShowDipCaution] = useState(false);
+  const [showLargePeakAirHint, setShowLargePeakAirHint] = useState(false);
   const [localSweepBounds, setLocalSweepBounds] = useState<{ minHz: number; maxHz: number } | null>(
     null,
   );
@@ -115,6 +134,7 @@ export function PeakDipSheet() {
       setExpandedFilterId(null);
       setLocalSweepBounds(null);
       setPendingOverlap(null);
+      setShowLargePeakAirHint(false);
       return;
     }
     const shouldLock = expandedFilter !== null;
@@ -255,6 +275,7 @@ export function PeakDipSheet() {
 
   const handleCreateFilter = (kind: LayerBKind) => {
     setShowDipCaution(kind === 'dip');
+    setShowLargePeakAirHint(false);
     const ste = kind === 'peak' ? stePeakEval : steDipEval;
     const targetFc = ste && ste.ok ? ste.fc : (markerTopHz ?? clampedFc);
     const overrides = ste && ste.ok ? { q: ste.estimatedQ, gain: ste.defaultGain } : undefined;
@@ -291,10 +312,11 @@ export function PeakDipSheet() {
     }
   };
 
-  const handleConfirmFilter = () => {
+  const handleConfirmFilter = (confirmedFilter: LayerBFilter) => {
     setLocalSweepBounds(null);
     setExpandedFilterId(null);
     setRefinementHeadroomLock(false);
+    setShowLargePeakAirHint(shouldShowLargePeakCutAirHint(confirmedFilter));
   };
 
   const handleMusicCheck = async (bypassLayerB: boolean) => {
@@ -1119,7 +1141,7 @@ export function PeakDipSheet() {
 
                       <button
                         type="button"
-                        onClick={handleConfirmFilter}
+                        onClick={() => handleConfirmFilter(filter)}
                         className="w-full h-10 rounded-xl bg-[var(--color-accent)] text-white text-[13px] font-semibold active:scale-[0.98] transition"
                       >
                         {ms.peakDipSheet.confirmFilterButton}
@@ -1129,6 +1151,20 @@ export function PeakDipSheet() {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {showLargePeakAirHint && (
+          <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3 py-2 flex items-center justify-between gap-2 text-[11px] leading-snug text-[var(--color-text-muted)]">
+            <span>{ms.peakDipSheet.largePeakCutAirHint}</span>
+            <button
+              type="button"
+              onClick={() => setShowLargePeakAirHint(false)}
+              aria-label={ms.peakDipSheet.dismissHintAria}
+              className="h-5 w-5 shrink-0 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] flex items-center justify-center text-[11px]"
+            >
+              ✕
+            </button>
           </div>
         )}
       </section>
