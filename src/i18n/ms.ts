@@ -80,8 +80,8 @@ export const ms = {
       `Talaan anda dipilih ${wins}/${total} kali — disahkan ujian buta.`,
     outcomeBaseline: (wins: number, total: number) =>
       `Rujukan asal dipilih ${wins}/${total} kali — asas neutral mungkin lebih selesa.`,
-    outcomeInconclusive: (ties: number, total: number) =>
-      `Tiada pemenang jelas (${ties}/${total} tiada beza) — disimpan tanpa status disahkan.`,
+    outcomeInconclusive: (bestWins: number, total: number) =>
+      `Keputusan belum konsisten (${bestWins}/${total}, perlu ${total}/${total} untuk disahkan) — disimpan tanpa status disahkan.`,
     outcomeSkipped: 'Disimpan tanpa ujian buta · pemberat 0.5',
     losingTunedWarning:
       'Jika anda tetap simpan Talaan walaupun rujukan asal menang, sesi ini akan ditanda Tidak Disahkan (pemberat rendah).',

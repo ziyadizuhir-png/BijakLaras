@@ -59,7 +59,7 @@ export function ThumbSlider({
   onChange,
 }: ThumbSliderProps) {
   const railRef = useRef<HTMLDivElement | null>(null);
-  const lastTapRef = useRef<number>(0);
+  const lastTapRef = useRef({ time: 0, x: 0 });
   const prevWasZeroRef = useRef<boolean>(value === 0);
 
   const commitValue = useCallback(
@@ -89,14 +89,15 @@ export function ThumbSlider({
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     const now = performance.now();
-    if (now - lastTapRef.current < 280) {
-      // Double-tap resets cleanly to neutral 0
-      lastTapRef.current = 0;
+    const last = lastTapRef.current;
+    // Double-tap: cepat DAN di tempat yang hampir sama
+    if (now - last.time < 280 && Math.abs(e.clientX - last.x) < 24) {
+      lastTapRef.current = { time: 0, x: 0 };
       prevWasZeroRef.current = false;
       commitValue(0);
       return;
     }
-    lastTapRef.current = now;
+    lastTapRef.current = { time: now, x: e.clientX };
 
     e.currentTarget.setPointerCapture(e.pointerId);
     updateFromClientX(e.clientX);

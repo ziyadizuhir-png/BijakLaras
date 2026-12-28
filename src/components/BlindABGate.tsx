@@ -18,7 +18,7 @@ export interface BlindABGateProps {
 }
 
 /**
- * Randomized 3-Trial Blind A/B Verification Gate (v1.0.1):
+ * Randomized 5-Trial Blind A/B Verification Gate (v1.0.1):
  *  1. Requires a loaded local track AND active audition of BOTH Slot A and Slot B before Confirm.
  *  2. Strictly isolates Layer B (`layerBBypassed = true`) during comparison so only
  *     Base (`Layer 0` / `raw`) vs `Layer 0 + Layer A` tonal taste is evaluated.
@@ -59,16 +59,20 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
   const totalTrials = trials.length;
   const hasTrack = state.track !== null;
 
-  // Immediately engage each trial's freshly randomized Pilihan A on Branch A (with Layer B bypassed)
+  const playingRef = useRef(false);
+  playingRef.current = hasTrack && state.isPlaying;
+
+  // Reset hanya apabila pusingan bertukar, bukan apabila play/pause
   useEffect(() => {
-    if (!currentTrial) return;
-    const routing = getBlindABSlotRouting(currentTrial, 'A');
+    const trial = trials[trialIndex];
+    if (!trial) return;
+    const routing = getBlindABSlotRouting(trial, 'A');
     setPreview10Band(routing.preview10Band);
     setLayerBBypassed(routing.layerBBypassed);
     setAuditionMode(routing.auditionMode);
-    setSelectedChoice(hasTrack && state.isPlaying ? 'A' : null);
-    setAuditioned({ A: hasTrack && state.isPlaying, B: false });
-  }, [currentTrial, hasTrack, state.isPlaying, setPreview10Band, setLayerBBypassed, setAuditionMode]);
+    setSelectedChoice(playingRef.current ? 'A' : null);
+    setAuditioned({ A: playingRef.current, B: false });
+  }, [trialIndex, setPreview10Band, setLayerBBypassed, setAuditionMode]);
 
   const handleSelectSlot = async (slot: BlindABSlot) => {
     if (!currentTrial || !hasTrack) return;

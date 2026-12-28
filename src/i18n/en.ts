@@ -82,8 +82,8 @@ export const en: AppDictionary = {
       `Your tuning was chosen ${wins}/${total} times — blind verified.`,
     outcomeBaseline: (wins: number, total: number) =>
       `Baseline reference was chosen ${wins}/${total} times — neutral may sound more natural.`,
-    outcomeInconclusive: (ties: number, total: number) =>
-      `No clear winner (${ties}/${total} no difference) — saved as unverified.`,
+    outcomeInconclusive: (bestWins: number, total: number) =>
+      `Result not yet consistent (${bestWins}/${total}, requires ${total}/${total} to verify) — saved as unverified.`,
     outcomeSkipped: 'Saved without blind test · weight 0.5',
     losingTunedWarning:
       'If you still save your Tuned curve after Baseline won, this session will be marked Unverified (low weight).',

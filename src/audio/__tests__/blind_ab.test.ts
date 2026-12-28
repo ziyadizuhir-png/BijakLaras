@@ -1,23 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BLIND_AB_TRIAL_COUNT,
   canConfirmBlindABTrial,
   createBlindABSession,
   evaluateBlindAB,
   getBlindABSlotRouting,
   getTrialSlotAuditionMode,
+  INCONCLUSIVE_SAVE_WEIGHT,
   LOSING_TUNED_SAVE_WEIGHT,
   recordBlindABChoice,
   resolveBlindABSaveMetadata,
 } from '../index.ts';
 
-describe('Randomized 3-Trial Blind A/B Verification Gate (v1.0.1 Honesty Guards)', () => {
-  it('shuffles slotA / slotB across both orientations deterministically and masks baseline mode', () => {
-    const seq = [0.2, 0.8, 0.1]; // A=tuned, B=tuned, A=tuned
+describe('Randomized 5-Trial Blind A/B Verification Gate (Unanimous 5/5 Guard)', () => {
+  it('defaults to BLIND_AB_TRIAL_COUNT (5), shuffles slotA/slotB deterministically, and masks baseline mode', () => {
+    const seq = [0.2, 0.8, 0.1, 0.9, 0.3]; // A=tuned, B=tuned, A=tuned, B=tuned, A=tuned
     let idx = 0;
     const rng = () => seq[idx++] ?? 0.5;
 
-    const withLayer0 = createBlindABSession(true, rng, 3);
-    expect(withLayer0).toHaveLength(3);
+    const withLayer0 = createBlindABSession(true, rng);
+    expect(withLayer0).toHaveLength(BLIND_AB_TRIAL_COUNT);
+    expect(BLIND_AB_TRIAL_COUNT).toBe(5);
     expect(withLayer0[0]!.slotA).toBe('tuned');
     expect(withLayer0[0]!.slotB).toBe('baseline');
     expect(withLayer0[1]!.slotA).toBe('baseline');
@@ -26,7 +29,8 @@ describe('Randomized 3-Trial Blind A/B Verification Gate (v1.0.1 Honesty Guards)
     expect(getTrialSlotAuditionMode(withLayer0[0]!, 'B')).toBe('jm1Base');
 
     // Without Layer 0, baseline falls back to 'raw'
-    const noLayer0 = createBlindABSession(false, () => 0.1, 3);
+    const noLayer0 = createBlindABSession(false, () => 0.1);
+    expect(noLayer0).toHaveLength(BLIND_AB_TRIAL_COUNT);
     expect(getTrialSlotAuditionMode(noLayer0[0]!, 'B')).toBe('raw');
   });
 
@@ -68,14 +72,14 @@ describe('Randomized 3-Trial Blind A/B Verification Gate (v1.0.1 Honesty Guards)
     expect(emptyEval.completedTrials).toBe(0);
 
     // Unanswered trials -> NEVER verified, qualityWeight === 0
-    const unplayed = createBlindABSession(true, () => 0.2, 3);
+    const unplayed = createBlindABSession(true, () => 0.2);
     const unplayedEval = evaluateBlindAB(unplayed, false);
     expect(unplayedEval.blindVerified).toBe(false);
     expect(unplayedEval.qualityWeight).toBe(0);
   });
 
   it('strictly excludes Layer B from both Blind A/B taste-check slots (Layer 0 vs Layer 0 + Layer A only)', () => {
-    const trials = createBlindABSession(true, () => 0.2, 3);
+    const trials = createBlindABSession(true, () => 0.2);
     const routeA = getBlindABSlotRouting(trials[0]!, 'A');
     const routeB = getBlindABSlotRouting(trials[0]!, 'B');
 
@@ -87,34 +91,68 @@ describe('Randomized 3-Trial Blind A/B Verification Gate (v1.0.1 Honesty Guards)
     expect(routeB.auditionMode).toBe('jm1Base');
   });
 
-  it('scores >= 2/3 tuned picks as tuned_preferred (weight 1.0, verified) and does not mutate input trials', () => {
-    const initial = createBlindABSession(true, () => 0.2, 3); // slotA = tuned, slotB = baseline
-    const t1 = recordBlindABChoice(initial, 0, 'A'); // tuned
-    const t2 = recordBlindABChoice(t1, 1, 'B'); // baseline
-    const t3 = recordBlindABChoice(t2, 2, 'A'); // tuned
+  it('requires unanimous 5/5 tuned picks for tuned_preferred (weight 1.0, verified) and does not mutate input trials', () => {
+    const initial = createBlindABSession(true, () => 0.2); // slotA = tuned, slotB = baseline
+    let current = initial;
+    for (let i = 0; i < BLIND_AB_TRIAL_COUNT; i++) {
+      current = recordBlindABChoice(current, i, 'A');
+    }
 
     expect(initial[0]!.chosenSlot).toBeNull();
 
-    const result = evaluateBlindAB(t3, false);
+    const result = evaluateBlindAB(current, false);
     expect(result).toEqual({
       outcome: 'tuned_preferred',
       qualityWeight: 1.0,
       blindVerified: true,
-      tunedWins: 2,
-      baselineWins: 1,
+      tunedWins: 5,
+      baselineWins: 0,
       tieCount: 0,
-      completedTrials: 3,
-      totalTrials: 3,
+      completedTrials: 5,
+      totalTrials: 5,
     });
   });
 
-  it('never marks a losing Tuned profile as blindVerified when Baseline wins', () => {
-    const initial = createBlindABSession(true, () => 0.9, 3); // slotA = baseline, slotB = tuned
-    const done = recordBlindABChoice(
-      recordBlindABChoice(recordBlindABChoice(initial, 0, 'A'), 1, 'A'),
-      2,
-      'B',
-    );
+  it('marks 4/5 split (0 ties) and fewer-than-5 unanimous runs as inconclusive (unverified)', () => {
+    // 4/5 tuned, 1 baseline, 0 ties -> inconclusive
+    const initial = createBlindABSession(true, () => 0.2); // slotA = tuned, slotB = baseline
+    let fourOfFive = initial;
+    fourOfFive = recordBlindABChoice(fourOfFive, 0, 'A');
+    fourOfFive = recordBlindABChoice(fourOfFive, 1, 'A');
+    fourOfFive = recordBlindABChoice(fourOfFive, 2, 'B'); // baseline
+    fourOfFive = recordBlindABChoice(fourOfFive, 3, 'A');
+    fourOfFive = recordBlindABChoice(fourOfFive, 4, 'A');
+
+    const splitEval = evaluateBlindAB(fourOfFive, false);
+    expect(splitEval).toEqual({
+      outcome: 'inconclusive',
+      qualityWeight: INCONCLUSIVE_SAVE_WEIGHT,
+      blindVerified: false,
+      tunedWins: 4,
+      baselineWins: 1,
+      tieCount: 0,
+      completedTrials: 5,
+      totalTrials: 5,
+    });
+
+    // 3/3 unanimous is still < BLIND_AB_TRIAL_COUNT -> inconclusive
+    const shortSession = createBlindABSession(true, () => 0.2, 3);
+    let threeOfThree = shortSession;
+    for (let i = 0; i < 3; i++) {
+      threeOfThree = recordBlindABChoice(threeOfThree, i, 'A');
+    }
+    const shortEval = evaluateBlindAB(threeOfThree, false);
+    expect(shortEval.outcome).toBe('inconclusive');
+    expect(shortEval.blindVerified).toBe(false);
+    expect(shortEval.qualityWeight).toBe(INCONCLUSIVE_SAVE_WEIGHT);
+  });
+
+  it('never marks a losing Tuned profile as blindVerified when Baseline wins 5/5', () => {
+    const initial = createBlindABSession(true, () => 0.9); // slotA = baseline, slotB = tuned
+    let done = initial;
+    for (let i = 0; i < BLIND_AB_TRIAL_COUNT; i++) {
+      done = recordBlindABChoice(done, i, 'A');
+    }
 
     const evalRes = evaluateBlindAB(done, false);
     expect(evalRes.outcome).toBe('baseline_preferred');
@@ -132,22 +170,23 @@ describe('Randomized 3-Trial Blind A/B Verification Gate (v1.0.1 Honesty Guards)
   });
 
   it('supports No Difference (tie) picks cleanly without false verification', () => {
-    const initial = createBlindABSession(true, () => 0.2, 3);
-    const tied = recordBlindABChoice(
-      recordBlindABChoice(recordBlindABChoice(initial, 0, 'tie'), 1, 'tie'),
-      2,
-      'A',
-    );
+    const initial = createBlindABSession(true, () => 0.2);
+    let tied = initial;
+    tied = recordBlindABChoice(tied, 0, 'tie');
+    tied = recordBlindABChoice(tied, 1, 'tie');
+    tied = recordBlindABChoice(tied, 2, 'A');
+    tied = recordBlindABChoice(tied, 3, 'A');
+    tied = recordBlindABChoice(tied, 4, 'A');
 
     const result = evaluateBlindAB(tied, false);
     expect(result.outcome).toBe('inconclusive');
     expect(result.blindVerified).toBe(false);
     expect(result.tieCount).toBe(2);
-    expect(result.completedTrials).toBe(3);
+    expect(result.completedTrials).toBe(5);
   });
 
   it('scores skipped sessions as skipped with qualityWeight = 0.5 and blindVerified = false', () => {
-    const initial = createBlindABSession(false, () => 0.2, 3);
+    const initial = createBlindABSession(false, () => 0.2);
     const partial = recordBlindABChoice(initial, 0, 'A');
 
     const result = evaluateBlindAB(partial, true);

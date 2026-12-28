@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_LAYER_A } from '../dsp/index.ts';
 import {
+  BLIND_AB_TRIAL_COUNT,
   resolveBlindABSaveMetadata,
   type AuditionMode,
   type BlindABEvaluation,
@@ -13,7 +14,7 @@ import { PersonalPEQCard } from '../components/PersonalPEQCard.tsx';
 
 /**
  * Two-step Sahkan Bunyi flow:
- *   Step 1: Randomized 3-trial Blind A/B Gate (music required, Layer B isolated, No Difference supported)
+ *   Step 1: Randomized 5-trial Blind A/B Gate (music required, Layer B isolated, No Difference supported)
  *   Step 2: Reveal & Confirm Result with honest verification metadata (losing Tuned save is NEVER verified),
  *           Asal / Asas JM-1 (or Asas My Sound) / Talaan compare switcher,
  *           and full Hardware-Aware PersonalPEQCard (Salin / AutoEq .txt / Wavelet .txt).
@@ -96,14 +97,22 @@ export function ConfirmPreviewSheet() {
           {evaluation.outcome === 'tuned_preferred' && (
             <div className="rounded-xl bg-[var(--color-verified)]/12 border border-[var(--color-verified)]/30 px-3.5 py-2.5 flex items-center gap-2.5 text-[12px] font-medium text-[var(--color-verified)]">
               <span className="h-2 w-2 rounded-full bg-[var(--color-verified)] shrink-0" />
-              <span>{t.blindAB.outcomeTuned(evaluation.tunedWins, evaluation.totalTrials || 3)}</span>
+              <span>
+                {t.blindAB.outcomeTuned(
+                  evaluation.tunedWins,
+                  evaluation.totalTrials || BLIND_AB_TRIAL_COUNT,
+                )}
+              </span>
             </div>
           )}
 
           {evaluation.outcome === 'baseline_preferred' && (
             <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
               <p className="text-[12px] leading-relaxed text-[var(--color-text-primary)]">
-                {t.blindAB.outcomeBaseline(evaluation.baselineWins, evaluation.totalTrials || 3)}
+                {t.blindAB.outcomeBaseline(
+                  evaluation.baselineWins,
+                  evaluation.totalTrials || BLIND_AB_TRIAL_COUNT,
+                )}
               </p>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
@@ -141,7 +150,10 @@ export function ConfirmPreviewSheet() {
 
           {evaluation.outcome === 'inconclusive' && (
             <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 text-[12px] text-[var(--color-text-muted)]">
-              {t.blindAB.outcomeInconclusive(evaluation.tieCount, evaluation.totalTrials || 3)}
+              {t.blindAB.outcomeInconclusive(
+                Math.max(evaluation.tunedWins, evaluation.baselineWins),
+                evaluation.totalTrials || BLIND_AB_TRIAL_COUNT,
+              )}
             </div>
           )}
 

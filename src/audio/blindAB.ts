@@ -1,12 +1,13 @@
 /**
- * Randomized 3–4 Trial Blind A/B Verification Gate logic (pure TypeScript).
+ * Randomized 5-Trial Unanimous Blind A/B Verification Gate logic (pure TypeScript).
  *
  * Scientific honesty guarantees (v1.0.1):
  *  1. Music MUST be loaded and both Slot A & Slot B MUST be auditioned before confirming a trial.
  *  2. Empty / 0-completed-trial evaluation returns `blindVerified: false` and `qualityWeight: 0`.
  *  3. Taste comparison strictly isolates Layer B (`layerBBypassed: true`), comparing
  *     `Layer 0` (or `raw`) against `Layer 0 + Layer A` ONLY.
- *  4. If Baseline wins and the user still insists on saving Tuned, `resolveBlindABSaveMetadata`
+ *  4. Verification requires unanimous 5/5 agreement (`BLIND_AB_TRIAL_COUNT = 5`, p = 1/32 ≈ 3.1%).
+ *     If Baseline wins and the user still insists on saving Tuned, `resolveBlindABSaveMetadata`
  *     forces `blindVerified: false` with low `qualityWeight` (0.25) — never transferring verified status.
  *  5. Supports an explicit `"Tiada Beza" / "No Difference"` (`'tie'`) option so users never guess randomly.
  */
@@ -57,6 +58,7 @@ export interface BlindABConfirmGuardInput {
   selectedChoice: BlindABChoice | null;
 }
 
+export const BLIND_AB_TRIAL_COUNT = 5;
 export const LOSING_TUNED_SAVE_WEIGHT = 0.25;
 export const INCONCLUSIVE_SAVE_WEIGHT = 0.35;
 export const SKIPPED_SAVE_WEIGHT = 0.5;
@@ -77,14 +79,14 @@ export function canConfirmBlindABTrial(input: BlindABConfirmGuardInput): boolean
 }
 
 /**
- * Creates a randomized 3-trial (or 4-trial) Blind A/B session.
+ * Creates a randomized 5-trial Blind A/B session (`BLIND_AB_TRIAL_COUNT = 5`).
  */
 export function createBlindABSession(
   hasLayer0: boolean,
   rng: () => number = Math.random,
-  trialCount: number = 3,
+  trialCount: number = BLIND_AB_TRIAL_COUNT,
 ): BlindABTrial[] {
-  const safeCount = Math.max(1, Math.min(4, Math.round(trialCount)));
+  const safeCount = Math.max(1, Math.min(BLIND_AB_TRIAL_COUNT, Math.round(trialCount)));
   const baselineMode: 'jm1Base' | 'raw' = hasLayer0 ? 'jm1Base' : 'raw';
   const trials: BlindABTrial[] = [];
 
@@ -148,8 +150,8 @@ export function recordBlindABChoice(
  * Evaluates completed (or skipped) Blind A/B trials to determine qualityWeight and verification status.
  *  - Empty / 0 completed trials (when not skipped): `blindVerified: false`, `qualityWeight: 0`.
  *  - Skipped: `blindVerified: false`, `qualityWeight: 0.5`.
- *  - Strict majority (>= ceil(n/2) and > opponent): `tuned_preferred` or `baseline_preferred` (`blindVerified: true`, `1.0`).
- *  - Ties / split decisions: `inconclusive` (`blindVerified: false`, `0.35`).
+ *  - Unanimous win across at least `BLIND_AB_TRIAL_COUNT` (5/5) trials: `tuned_preferred` or `baseline_preferred` (`blindVerified: true`, `1.0`).
+ *  - Split decisions, ties, or fewer than `BLIND_AB_TRIAL_COUNT` trials: `inconclusive` (`blindVerified: false`, `0.35`).
  */
 export function evaluateBlindAB(
   trials: readonly BlindABTrial[],
@@ -203,9 +205,9 @@ export function evaluateBlindAB(
     };
   }
 
-  const majority = Math.floor(totalTrials / 2) + 1;
+  const enoughTrials = totalTrials >= BLIND_AB_TRIAL_COUNT;
 
-  if (tunedWins >= majority && tunedWins > baselineWins) {
+  if (enoughTrials && tunedWins === totalTrials) {
     return {
       outcome: 'tuned_preferred',
       qualityWeight: 1.0,
@@ -218,7 +220,7 @@ export function evaluateBlindAB(
     };
   }
 
-  if (baselineWins >= majority && baselineWins > tunedWins) {
+  if (enoughTrials && baselineWins === totalTrials) {
     return {
       outcome: 'baseline_preferred',
       qualityWeight: 1.0,
