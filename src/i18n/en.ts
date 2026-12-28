@@ -74,8 +74,10 @@ export const en: AppDictionary = {
     optionB: 'Option B',
     noDifference: 'No Difference',
     confirmPick: 'Confirm Pick',
+    pickLabel: 'Your Pick',
     pickHint: 'Tap Option A or Option B to audition live first.',
-    listenBothHint: 'Listen to both Option A and Option B while music is playing before confirming.',
+    listenBothHint:
+      'Listen to both Option A and Option B for at least 3 seconds while music is playing before choosing.',
     noTrackWarning:
       'No track loaded — load a local track on the Tune tab for blind A/B, or skip the test.',
     startMusicButton: 'Play Track to Compare',
@@ -180,6 +182,8 @@ export const en: AppDictionary = {
       `Existing filter at ${Math.round(existingFcHz).toLocaleString('en-US')} Hz still contributes ${responseDb > 0 ? `+${responseDb.toFixed(1)}` : responseDb.toFixed(1)} dB here.`,
     overlapLimitWarning: (combinedDb: number, limitDb: number) =>
       `Warning: combined gain (${combinedDb > 0 ? `+${combinedDb.toFixed(1)}` : combinedDb.toFixed(1)} dB) exceeds the practical limit (${limitDb > 0 ? `+${limitDb.toFixed(1)}` : limitDb.toFixed(1)} dB).`,
+    overlapCancellationWarning: (existingFcHz: number, responseDb: number) =>
+      `Cancellation warning: an opposite-polarity filter at ${Math.round(existingFcHz).toLocaleString('en-US')} Hz (${responseDb > 0 ? `+${responseDb.toFixed(1)}` : responseDb.toFixed(1)} dB) overlaps this band.`,
     overlapEditExisting: 'Edit Existing Filter',
     overlapAddSeparately: 'Add Separately',
     overlapCancel: 'Cancel',
@@ -385,7 +389,13 @@ export const en: AppDictionary = {
     customPkOnly: 'PK Only',
     customPkShelf: 'PK + Shelf',
     customGainRangeLabel: 'Gain Limits (dB)',
+    customMinGainLabel: 'Min Gain (dB)',
+    customMaxGainLabel: 'Max Gain (dB)',
     customQRangeLabel: 'Q Limits',
+    customMinQLabel: 'Min Q',
+    customMaxQLabel: 'Max Q',
+    branchPreview: (bands: number, pkOnly: boolean) =>
+      `${bands}-Band${pkOnly ? ' PK' : ''} PEQ Preview`,
     loadToPreviewHint: 'Load this IEM to preview audio',
     sweepOnTunedNote: 'Dialed on top of active tuning — Full mode is the exact match.',
     flatNotice: 'Flat response — no filters needed (Preamp: 0.0 dB).',

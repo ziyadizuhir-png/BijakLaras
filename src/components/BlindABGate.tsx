@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  BLIND_AB_MIN_AUDITION_MS,
+  BLIND_AB_TRIAL_COUNT,
   canConfirmBlindABTrial,
   createBlindABSession,
   evaluateBlindAB,
   getBlindABSlotRouting,
+  isSlotAuditionComplete,
   recordBlindABChoice,
   resolveRecommendedBlindABLoopPreset,
   type BlindABChoice,
@@ -22,13 +25,13 @@ export interface BlindABGateProps {
 const EXCERPT_ORDER: readonly BlindABExcerptPreset[] = ['full', 'bass', 'vocal', 'treble'];
 
 /**
- * Randomized 5-Trial Blind A/B Verification Gate:
- *  1. Requires a loaded local track AND active audition of BOTH Slot A and Slot B before Confirm.
- *  2. Strictly isolates Layer B (`layerBBypassed = true`) during comparison so only
+ * Balanced Randomized Blind A/B Verification Gate (5 real trials + 1 identical-EQ catch trial):
+ *  1. Requires a loaded local track AND >= 3.0 s of active (unpaused, unmuted) listening
+ *     on BOTH Slot A and Slot B before selecting/confirming a pick.
+ *  2. Separates live auditioning (`activeSlot`) from tentative choice (`tentativeChoice`)
+ *     and final confirmation (`handleConfirmPick`).
+ *  3. Strictly isolates Layer B (`layerBBypassed = true`) during comparison so only
  *     Base (`Layer 0` / `raw`) vs `Layer 0 + Layer A` tonal taste is evaluated.
- *  3. Automatically plays the active or dominant Smart Loop excerpt (e.g. Bass excerpt when
- *     verifying a Bass adjustment) and lets the listener switch excerpts mid-test while keeping
- *     the exact same loop window between Slot A and Slot B.
  *  4. Provides an honest "Tiada Beza" / "No Difference" option so users never guess randomly.
  */
 export function BlindABGate({ onComplete }: BlindABGateProps) {
@@ -44,13 +47,16 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
   const { t } = useI18n();
 
   const [trials, setTrials] = useState<BlindABTrial[]>(() =>
-    createBlindABSession(hasLayer0Active),
+    createBlindABSession(hasLayer0Active, Math.random, BLIND_AB_TRIAL_COUNT, {
+      includeCatchTrial: true,
+    }),
   );
   const [trialIndex, setTrialIndex] = useState<number>(0);
-  const [selectedChoice, setSelectedChoice] = useState<BlindABChoice | null>(null);
-  const [auditioned, setAuditioned] = useState<{ A: boolean; B: boolean }>({
-    A: false,
-    B: false,
+  const [activeSlot, setActiveSlot] = useState<BlindABSlot | null>('A');
+  const [tentativeChoice, setTentativeChoice] = useState<BlindABChoice | null>(null);
+  const [auditionMs, setAuditionMs] = useState<{ A: number; B: number }>({
+    A: 0,
+    B: 0,
   });
 
   // Preserve & restore previous Layer B bypass state cleanly on exit
@@ -66,9 +72,10 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
   const currentTrial = trials[trialIndex];
   const totalTrials = trials.length;
   const hasTrack = state.track !== null;
+  const isActivelyAudible =
+    hasTrack && state.isPlaying && state.masterVolumeNorm > 0 && state.errorMessage === null;
 
-  // Auto-select relevant Smart Loop excerpt once when Blind A/B opens (preserves active Smart Loop
-  // or auto-focuses dominant Layer A band once FFT analysis is ready).
+  // Auto-select relevant Smart Loop excerpt once when Blind A/B opens
   const autoExcerptAppliedRef = useRef(false);
   const userChangedExcerptRef = useRef(false);
   const initialLayerARef = useRef(state.layerA);
@@ -88,10 +95,7 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
     }
   }, [hasTrack, state.loopAnalyzing, state.activeLoopPreset, selectLoopPreset]);
 
-  const playingRef = useRef(false);
-  playingRef.current = hasTrack && state.isPlaying;
-
-  // Reset hanya apabila pusingan bertukar, bukan apabila play/pause
+  // Reset per-trial audition timers and tentative choice ONLY when trialIndex changes
   useEffect(() => {
     const trial = trials[trialIndex];
     if (!trial) return;
@@ -99,9 +103,30 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
     setPreview10Band(routing.preview10Band);
     setLayerBBypassed(routing.layerBBypassed);
     setAuditionMode(routing.auditionMode);
-    setSelectedChoice(playingRef.current ? 'A' : null);
-    setAuditioned({ A: playingRef.current, B: false });
-  }, [trialIndex, setPreview10Band, setLayerBBypassed, setAuditionMode]);
+    setActiveSlot('A');
+    setTentativeChoice(null);
+    setAuditionMs({ A: 0, B: 0 });
+  }, [trialIndex, trials, setPreview10Band, setLayerBBypassed, setAuditionMode]);
+
+  // Accumulate active listening duration ONLY when music is actually playing & audible
+  useEffect(() => {
+    if (!isActivelyAudible || !activeSlot) return;
+    let lastTs = performance.now();
+    const id = window.setInterval(() => {
+      const now = performance.now();
+      const delta = Math.max(0, Math.min(500, now - lastTs));
+      lastTs = now;
+      setAuditionMs((prev) => {
+        const cur = prev[activeSlot];
+        if (cur >= BLIND_AB_MIN_AUDITION_MS) return prev;
+        return {
+          ...prev,
+          [activeSlot]: Math.min(BLIND_AB_MIN_AUDITION_MS, cur + delta),
+        };
+      });
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [isActivelyAudible, activeSlot]);
 
   const handleSelectExcerpt = (preset: BlindABExcerptPreset) => {
     if (!hasTrack) return;
@@ -109,31 +134,35 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
     selectLoopPreset(preset);
   };
 
-  const handleSelectSlot = async (slot: BlindABSlot) => {
+  const handleAuditionSlot = async (slot: BlindABSlot) => {
     if (!currentTrial || !hasTrack) return;
     const routing = getBlindABSlotRouting(currentTrial, slot);
     setPreview10Band(routing.preview10Band);
     setLayerBBypassed(routing.layerBBypassed);
     setAuditionMode(routing.auditionMode);
+    setActiveSlot(slot);
 
     if (!state.isPlaying) {
       await ensureMusicPlaying();
     }
-
-    setSelectedChoice(slot);
-    setAuditioned((prev) => ({ ...prev, [slot]: true }));
   };
+
+  const auditionedA = isSlotAuditionComplete(auditionMs.A);
+  const auditionedB = isSlotAuditionComplete(auditionMs.B);
+  const bothAuditioned = auditionedA && auditionedB;
 
   const canConfirm = canConfirmBlindABTrial({
     hasTrack,
-    auditionedA: auditioned.A,
-    auditionedB: auditioned.B,
-    selectedChoice,
+    auditionedA,
+    auditionedB,
+    auditionMsA: auditionMs.A,
+    auditionMsB: auditionMs.B,
+    selectedChoice: tentativeChoice,
   });
 
   const handleConfirmPick = () => {
-    if (!canConfirm || !selectedChoice || !currentTrial) return;
-    const updated = recordBlindABChoice(trials, trialIndex, selectedChoice);
+    if (!canConfirm || !tentativeChoice || !currentTrial) return;
+    const updated = recordBlindABChoice(trials, trialIndex, tentativeChoice);
     setTrials(updated);
 
     if (trialIndex + 1 < totalTrials) {
@@ -223,19 +252,21 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
         </div>
       )}
 
-      {/* Masked Equal-Styling Pilihan A & Pilihan B Buttons */}
+      {/* Masked Equal-Styling Pilihan A & Pilihan B Audition Buttons */}
       <div className="grid grid-cols-2 gap-3">
         {(['A', 'B'] as const).map((slot) => {
-          const isSelected = selectedChoice === slot;
-          const wasHeard = auditioned[slot];
+          const isListening = activeSlot === slot;
+          const elapsed = auditionMs[slot];
+          const progressPct = Math.min(100, Math.round((elapsed / BLIND_AB_MIN_AUDITION_MS) * 100));
+          const isComplete = isSlotAuditionComplete(elapsed);
           return (
             <button
               key={slot}
               type="button"
               disabled={!hasTrack}
-              onClick={() => void handleSelectSlot(slot)}
-              className={`h-24 rounded-2xl border flex flex-col items-center justify-center gap-1.5 transition active:scale-[0.98] disabled:opacity-40 ${
-                isSelected
+              onClick={() => void handleAuditionSlot(slot)}
+              className={`relative overflow-hidden h-24 rounded-2xl border flex flex-col items-center justify-center gap-1.5 transition active:scale-[0.98] disabled:opacity-40 ${
+                isListening
                   ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-text-primary)]'
                   : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)] hover:border-white/20'
               }`}
@@ -243,36 +274,60 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
               <span className="text-[18px] font-semibold tracking-[-0.02em]">
                 {slot === 'A' ? t.blindAB.optionA : t.blindAB.optionB}
               </span>
+              <span className="text-[11px] tabular-nums text-[var(--color-text-muted)]">
+                {isComplete ? '✓' : `${(elapsed / 1000).toFixed(1)}s / 3.0s`}
+              </span>
+              {/* Subtle 3-second active listening progress bar */}
               <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  isSelected
-                    ? 'bg-[var(--color-accent)]'
-                    : wasHeard
-                      ? 'bg-[var(--color-verified)]/70'
-                      : 'bg-white/20'
-                }`}
                 aria-hidden="true"
-              />
+                className="absolute bottom-0 left-0 right-0 h-1 bg-white/10"
+              >
+                <span
+                  className={`block h-full transition-[width] duration-100 ${
+                    isComplete ? 'bg-[var(--color-verified)]' : 'bg-[var(--color-accent)]'
+                  }`}
+                  style={{ width: `${progressPct}%` }}
+                />
+              </span>
             </button>
           );
         })}
       </div>
 
-      {/* Honest "No Difference" Option (prevents forced random guessing) */}
-      <button
-        type="button"
-        disabled={!hasTrack || !(auditioned.A && auditioned.B)}
-        onClick={() => setSelectedChoice('tie')}
-        className={`w-full h-10 rounded-xl border text-[13px] font-medium transition disabled:opacity-35 ${
-          selectedChoice === 'tie'
-            ? 'bg-[var(--color-surface-1)] border-[var(--color-accent)] text-[var(--color-accent)]'
-            : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
-        }`}
-      >
-        {t.blindAB.noDifference}
-      </button>
+      {/* Separated Tentative Choice Selector (A | No Difference | B) */}
+      <div className="space-y-1.5">
+        <span className="block text-[10px] font-medium uppercase tracking-wider text-[var(--color-text-muted)] text-center">
+          {t.blindAB.pickLabel}
+        </span>
+        <div className="grid grid-cols-3 gap-2">
+          {(
+            [
+              { id: 'A' as const, label: t.blindAB.optionA },
+              { id: 'tie' as const, label: t.blindAB.noDifference },
+              { id: 'B' as const, label: t.blindAB.optionB },
+            ] as const
+          ).map((opt) => {
+            const isChosen = tentativeChoice === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={!hasTrack || !bothAuditioned}
+                onClick={() => setTentativeChoice(opt.id)}
+                className={`h-10 rounded-xl border text-[12px] font-medium transition disabled:opacity-35 ${
+                  isChosen
+                    ? 'bg-[var(--color-surface-1)] border-[var(--color-accent)] text-[var(--color-accent)]'
+                    : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-      {hasTrack && !(auditioned.A && auditioned.B) && (
+      {hasTrack && !bothAuditioned && (
         <p className="text-center text-[12px] text-[var(--color-text-muted)]">
           {t.blindAB.listenBothHint}
         </p>

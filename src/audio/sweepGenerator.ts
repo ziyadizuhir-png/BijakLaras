@@ -292,20 +292,27 @@ export class BijakLarasSweepGenerator {
     this.neighborPhase = this.neighborActive ? 'A' : 'B';
     this.emit();
 
-    const ctx = await this.engine.ensureContext();
-    // Race guard: Stop(), another Start(), or dispose() happened while awaiting AudioContext
-    if (token !== this.playSessionId || !this.isPlaying) {
-      return;
-    }
+    try {
+      const ctx = await this.engine.ensureContext();
+      // Race guard: Stop(), another Start(), or dispose() happened while awaiting AudioContext
+      if (token !== this.playSessionId || !this.isPlaying) {
+        return;
+      }
 
-    this.engine.setSweepGateOpen(true, START_FADE_SEC);
+      this.engine.setSweepGateOpen(true, START_FADE_SEC);
 
-    if (this.neighborActive) {
-      this.runNeighborCycle(ctx, token, 'A');
-    } else {
-      this.startContinuousRig(ctx, this.fcHz, START_FADE_SEC);
+      if (this.neighborActive) {
+        this.runNeighborCycle(ctx, token, 'A');
+      } else {
+        this.startContinuousRig(ctx, this.fcHz, START_FADE_SEC);
+      }
+      this.emit();
+    } catch (err) {
+      if (token === this.playSessionId) {
+        this.stop();
+      }
+      throw err;
     }
-    this.emit();
   }
 
   public stop(): void {

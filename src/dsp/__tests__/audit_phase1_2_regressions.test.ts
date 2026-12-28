@@ -1,0 +1,275 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  clearConsolidationCache,
+  computeBaseResponseAcrossBand,
+  consolidatePEQ,
+  createLayerBFilter,
+  createLogGrid,
+  DEFAULT_LAYER_A,
+  detectLayerBOverlap,
+  EXPORT_HARDWARE_PRESETS,
+  isLayerBFilterStale,
+} from '../index.ts';
+import {
+  BijakLarasAudioEngine,
+  BijakLarasSweepGenerator,
+  buildRoutingSnapshot,
+  computeAbcNeighborFreqs,
+} from '../../audio/index.ts';
+import type { ExportHardwareConstraints, PEQFilter } from '../../types/index.ts';
+
+const MOONDROP_PUDDING: ExportHardwareConstraints = {
+  presetId: 'custom',
+  maxBands: 5,
+  allowShelves: false,
+  minGain: -12,
+  maxGain: 3,
+  minQ: 0.3,
+  maxQ: 10,
+};
+
+describe('Technical Audit Fasa 1 & 2 Regressions', () => {
+  it('2.2: reports non-zero RMSE and maxError when hardware clamps +4 dB filter to +3 dB in sweepOnly and full modes', () => {
+    clearConsolidationCache();
+    const freqs = createLogGrid();
+    const dip4dB = createLayerBFilter('dip', 4500, 0, {
+      id: 'dip-4db',
+      gain: 4.0,
+      q: 3.0,
+    });
+
+    const sweepOnlyRes = consolidatePEQ({
+      layer0Filters: [],
+      layerA: DEFAULT_LAYER_A,
+      layerBFilters: [dip4dB],
+      freqs,
+      mode: 'sweepOnly',
+      constraints: MOONDROP_PUDDING,
+      sampleRate: 48000,
+    });
+
+    expect(sweepOnlyRes.filters).toHaveLength(1);
+    expect(sweepOnlyRes.filters[0]!.gain).toBe(3.0);
+    expect(sweepOnlyRes.maxErrorDb).toBeGreaterThan(0.8);
+    expect(sweepOnlyRes.rmseDb).toBeGreaterThan(0);
+
+    const fullRes = consolidatePEQ({
+      layer0Filters: [],
+      layerA: DEFAULT_LAYER_A,
+      layerBFilters: [dip4dB],
+      freqs,
+      mode: 'full',
+      constraints: MOONDROP_PUDDING,
+      sampleRate: 48000,
+    });
+    expect(fullRes.maxErrorDb).toBeGreaterThan(0.8);
+    expect(fullRes.rmseDb).toBeGreaterThan(0);
+  });
+
+  it('2.3: hardware preview branch uses exact selected hardware constraints (5-band PK & Moondrop Pudding)', () => {
+    clearConsolidationCache();
+    const freqs = createLogGrid();
+    const layer0: PEQFilter[] = [
+      { id: 'l0-1', enabled: true, type: 'LSC', fc: 105, gain: 3.5, q: 0.707 },
+      { id: 'l0-2', enabled: true, type: 'PK', fc: 350, gain: -2.0, q: 1.5 },
+      { id: 'l0-3', enabled: true, type: 'PK', fc: 1800, gain: 2.5, q: 2.0 },
+      { id: 'l0-4', enabled: true, type: 'PK', fc: 5200, gain: -3.0, q: 3.2 },
+      { id: 'l0-5', enabled: true, type: 'HSC', fc: 8000, gain: 2.0, q: 0.707 },
+    ];
+    const layerA = { ...DEFAULT_LAYER_A, bass: 3.0, air: 2.0 };
+    const layerB = [createLayerBFilter('dip', 6000, 0, { id: 'd1', gain: 4.0, q: 3.0 })];
+
+    // 5-Band PK TWS preset in buildRoutingSnapshot
+    const expectedTws = consolidatePEQ({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      mode: 'full',
+      constraints: EXPORT_HARDWARE_PRESETS.tws5pk,
+      sampleRate: 48000,
+    });
+    const snapTws = buildRoutingSnapshot({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      auditionMode: 'tuned',
+      layerBBypassed: false,
+      preview10Band: true,
+      consolidationMode: 'full',
+      constraints: EXPORT_HARDWARE_PRESETS.tws5pk,
+      sampleRate: 48000,
+    });
+    expect(snapTws.consolidation.maxBands).toBe(5);
+    expect(snapTws.branches.preview10Band.filters.length).toBeLessThanOrEqual(5);
+    expect(snapTws.branches.preview10Band.filters.every((f) => f.type === 'PK')).toBe(true);
+    expect(snapTws.branches.preview10Band.preampDb).toBe(expectedTws.preampDb);
+    expect(snapTws.consolidation.rmseDb).toBe(expectedTws.rmseDb);
+
+    // Moondrop Pudding asymmetric custom profile in audioEngine
+    const engine = new BijakLarasAudioEngine();
+    engine.updateRouting({
+      eqState: { layer0Filters: layer0, layerA, layerBFilters: layerB, freqs },
+      auditionMode: 'tuned',
+      layerBBypassed: false,
+      preview10Band: true,
+      consolidationMode: 'full',
+      exportConstraints: MOONDROP_PUDDING,
+    });
+    const expectedPudding = consolidatePEQ({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      mode: 'full',
+      constraints: MOONDROP_PUDDING,
+      sampleRate: 48000,
+    });
+    expect(engine.getStatus().preamp10BandDb).toBe(expectedPudding.preampDb);
+    expect(expectedPudding.filters.every((f) => f.type === 'PK')).toBe(true);
+    expect(expectedPudding.filters.every((f) => f.gain <= 3.0 + 1e-6 && f.gain >= -12.0 - 1e-6)).toBe(true);
+    expect(expectedPudding.filters.every((f) => f.q >= 0.3 - 1e-6 && f.q <= 10.0 + 1e-6)).toBe(true);
+  });
+
+  it('2.1: Combined Response Overlap Analyzer detects cancellation, cumulative L0+LA+LB boost/cut, and safe intentional tonal+resonance coexistence', () => {
+    // 1. Opposite-polarity cancellation within bandwidth
+    const existingPeak = createLayerBFilter('peak', 7000, 0, { id: 'p1', gain: -4.0, q: 5.0 });
+    const cancelRes = detectLayerBOverlap({
+      existingFilters: [existingPeak],
+      candidateKind: 'dip',
+      candidateFc: 7100,
+      candidateGain: 3.0,
+      candidateQ: 3.0,
+      sampleRate: 48000,
+    });
+    expect(cancelRes.hasCancellation).toBe(true);
+    expect(cancelRes.classification).toBe('cancellation');
+    expect(cancelRes.shouldWarn).toBe(true);
+
+    // 2. Combined L0 + LA + LB cumulative boost exceeds +10 dB even with zero existing Layer B filters
+    const strongL0Boost: PEQFilter[] = [
+      { id: 'l0-boost', enabled: true, type: 'PK', fc: 8000, gain: 6.5, q: 1.2 },
+    ];
+    const strongAir = { ...DEFAULT_LAYER_A, air: 3.0 };
+    const cumBoost = detectLayerBOverlap({
+      existingFilters: [],
+      candidateKind: 'dip',
+      candidateFc: 8000,
+      candidateGain: 3.0,
+      candidateQ: 3.0,
+      layer0Filters: strongL0Boost,
+      layerA: strongAir,
+      sampleRate: 48000,
+    });
+    expect(cumBoost.hasOverlap).toBe(false);
+    expect(cumBoost.cumulativeBoostWarning).toBe(true);
+    expect(cumBoost.exceedsPracticalLimit).toBe(true);
+    expect(cumBoost.shouldWarn).toBe(true);
+
+    // 3. Broad tonal boost (Layer A air +2.0 dB) + narrow resonance peak cut (-3.0 dB @ 8 kHz) = intentional & safe
+    const safeCoexist = detectLayerBOverlap({
+      existingFilters: [],
+      candidateKind: 'peak',
+      candidateFc: 8000,
+      candidateGain: -3.0,
+      candidateQ: 6.0,
+      layer0Filters: [],
+      layerA: { ...DEFAULT_LAYER_A, air: 3.5 },
+      sampleRate: 48000,
+    });
+    expect(safeCoexist.classification).toBe('intentional_tonal_resonance');
+    expect(safeCoexist.exceedsPracticalLimit).toBe(false);
+    expect(safeCoexist.shouldWarn).toBe(false);
+  });
+
+  it('3.1: computeAbcNeighborFreqs enforces A < B < C bracketing, rejects invalid markers, and scales fallback with Q', () => {
+    // Valid bracketing markers
+    const valid = computeAbcNeighborFreqs(7000, 6200, 7800);
+    expect(valid.usedMarkers).toBe(true);
+    expect(valid.aHz).toBeLessThan(valid.bHz);
+    expect(valid.bHz).toBeLessThan(valid.cHz);
+
+    // Invalid markers: fc (9000 Hz) is OUTSIDE [6200, 7800] -> must reject and fall back so A < B < C
+    const unbracketed = computeAbcNeighborFreqs(9000, 6200, 7800);
+    expect(unbracketed.usedMarkers).toBe(false);
+    expect(unbracketed.aHz).toBeLessThan(unbracketed.bHz);
+    expect(unbracketed.bHz).toBeLessThan(unbracketed.cHz);
+
+    // Bandwidth-aware Q fallback: wider resonance (Q=2) spaces neighbors farther than narrow resonance (Q=8)
+    const wideFallback = computeAbcNeighborFreqs(6000, null, null, 2.0);
+    const narrowFallback = computeAbcNeighborFreqs(6000, null, null, 8.0);
+    expect(wideFallback.cHz - wideFallback.aHz).toBeGreaterThan(
+      narrowFallback.cHz - narrowFallback.aHz,
+    );
+  });
+
+  it('3.2: bandwidth-aware stale detection catches skirt shifts while leaving unaffected bands clean', () => {
+    const baseLayerA = { ...DEFAULT_LAYER_A };
+    const midFilter = createLayerBFilter('dip', 2000, 0, {
+      id: 'd-2k',
+      gain: 2.0,
+      q: 2.0, // wide bandwidth (~1500..2600 Hz)
+      tunedAtLayerA: baseLayerA,
+      tunedBaseBandDb: computeBaseResponseAcrossBand([], baseLayerA, 2000, 2.0, 48000),
+    });
+
+    // Bass-only change does NOT affect 2 kHz band -> stays clean
+    expect(
+      isLayerBFilterStale(midFilter, { ...baseLayerA, bass: 4.0 }, undefined, 1.0, {
+        layer0Filters: [],
+        sampleRate: 48000,
+      }),
+    ).toBe(false);
+
+    // Vocal change (+2.0 dB @ 2500 Hz) shifts the upper bandwidth edge of the 2 kHz Q=2 filter -> flagged stale
+    expect(
+      isLayerBFilterStale(midFilter, { ...baseLayerA, vocal: 2.0 }, undefined, 1.0, {
+        layer0Filters: [],
+        sampleRate: 48000,
+      }),
+    ).toBe(true);
+  });
+
+  it('3.3: sweepGenerator.start() recovers cleanly (isPlaying=false, gate closed) when AudioContext fails', async () => {
+    const engine = new BijakLarasAudioEngine();
+    vi.spyOn(engine, 'ensureContext').mockRejectedValue(new Error('AudioContext blocked'));
+    const gateSpy = vi.spyOn(engine, 'setSweepGateOpen');
+
+    const gen = new BijakLarasSweepGenerator(engine);
+    await expect(gen.start(7500, 'sine')).rejects.toThrow('AudioContext blocked');
+    expect(gen.getState().isPlaying).toBe(false);
+    expect(gateSpy).toHaveBeenCalledWith(false, expect.any(Number));
+  });
+
+  it('3.5: audioEngine skips redundant consolidation during slider drags when preview10Band is off, and computes on demand when preview10Band turns on', () => {
+    clearConsolidationCache();
+    const engine = new BijakLarasAudioEngine();
+    const freqs = createLogGrid();
+
+    // Initial routing call computes once
+    engine.updateRouting({
+      eqState: { layer0Filters: [], layerA: DEFAULT_LAYER_A, layerBFilters: [], freqs },
+      auditionMode: 'tuned',
+      preview10Band: false,
+      consolidationMode: 'full',
+    });
+    const afterInit = engine.getConsolidationComputeCount();
+    expect(afterInit).toBe(1);
+
+    // Simulate 10 rapid Layer A slider drag steps while preview10Band is false
+    for (let step = 1; step <= 10; step++) {
+      engine.setEqState({
+        layer0Filters: [],
+        layerA: { ...DEFAULT_LAYER_A, bass: step * 0.5 },
+        layerBFilters: [],
+        freqs,
+      });
+    }
+    expect(engine.getConsolidationComputeCount()).toBe(afterInit);
+
+    // Turning preview10Band on immediately runs consolidation for the latest EQ state
+    engine.updateRouting({ preview10Band: true });
+    expect(engine.getConsolidationComputeCount()).toBe(afterInit + 1);
+  });
+});

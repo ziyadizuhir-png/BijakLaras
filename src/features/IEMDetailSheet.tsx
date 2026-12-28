@@ -50,6 +50,7 @@ export function IEMDetailSheet({
     deleteIemRecord,
     deleteSessionRecord,
     setConsolidationMode,
+    setExportConstraints,
     setPreview10Band,
     setAuditionMode,
   } = useAppStore();
@@ -244,6 +245,8 @@ export function IEMDetailSheet({
                 setLocalMode(nextMode);
               }
             }}
+            constraints={canLivePreview ? state.exportConstraints : undefined}
+            onConstraintsChange={canLivePreview ? setExportConstraints : undefined}
             preview10Band={canLivePreview ? state.preview10Band : false}
             onPreview10BandChange={
               canLivePreview

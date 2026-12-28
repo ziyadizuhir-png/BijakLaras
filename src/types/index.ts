@@ -26,9 +26,18 @@ export interface LayerBFilter extends PEQFilter {
   tunedAtLayerA?: LayerAState;
   /**
    * Combined Layer 0 + Layer A magnitude response (dB) evaluated at `fc` when this filter
-   * was created, edited, or reviewed (quantized to 0.1 dB). Enables frequency-aware stale checks.
+   * was created or hearing-reviewed (quantized to 0.1 dB). Enables frequency-aware stale checks.
    */
   tunedBaseDbAtFc?: number;
+  /**
+   * Combined Layer 0 + Layer A magnitude response (dB) across the filter's -3 dB bandwidth
+   * (`[fLow, fc, fHigh]`) when created or hearing-reviewed. Catches skirt/bandwidth shifts.
+   */
+  tunedBaseBandDb?: {
+    low: number;
+    center: number;
+    high: number;
+  };
 }
 
 /**

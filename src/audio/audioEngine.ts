@@ -24,6 +24,7 @@
 import type {
   ConsolidationMode,
   ConsolidationResult,
+  ExportHardwareConstraints,
   LayerAState,
   LayerBFilter,
   PEQFilter,
@@ -32,11 +33,13 @@ import {
   buildConsolidationSignature,
   consolidatePEQ,
   createLogGrid,
+  DEFAULT_EXPORT_CONSTRAINTS,
   DEFAULT_LAYER_A,
   DEFAULT_MAX_HZ,
   DEFAULT_MIN_HZ,
   DEFAULT_PPO,
   layerAToFilters,
+  sanitizeExportConstraints,
 } from '../dsp/index.ts';
 import {
   analyzeTrackLoudness,
@@ -79,6 +82,7 @@ export interface RoutingUpdateInput {
   layerBBypassed?: boolean;
   preview10Band?: boolean;
   consolidationMode?: ConsolidationMode;
+  exportConstraints?: ExportHardwareConstraints;
 }
 
 export interface AudioEngineStatus {
@@ -258,6 +262,7 @@ export class BijakLarasAudioEngine {
   private layerBBypassed = false;
   private preview10Band = false;
   private consolidationMode: ConsolidationMode = 'full';
+  private exportConstraints: ExportHardwareConstraints = DEFAULT_EXPORT_CONSTRAINTS;
   private refinementHeadroomLocked = false;
   private tunedSweepLockSnapshot: { preview10Band: boolean; layerBBypassed: boolean } | null = null;
   private lockedBranchAPreampDb: number | null = null;
@@ -679,6 +684,9 @@ export class BijakLarasAudioEngine {
     if (input.consolidationMode !== undefined) {
       this.consolidationMode = input.consolidationMode;
     }
+    if (input.exportConstraints !== undefined) {
+      this.exportConstraints = sanitizeExportConstraints(input.exportConstraints);
+    }
     this.applyRoutingToGraph();
   }
 
@@ -931,11 +939,14 @@ export class BijakLarasAudioEngine {
       layerBFilters: this.eqState.layerBFilters,
       freqs: this.eqState.freqs,
       mode: this.consolidationMode,
+      constraints: this.exportConstraints,
       sampleRate,
     };
     const sig = buildConsolidationSignature(consolidationInput);
     let cachedConsolidation = this.lastConsolidationResult;
-    if (!cachedConsolidation || this.lastConsolidationSig !== sig) {
+    const needsConsolidation =
+      !cachedConsolidation || (this.preview10Band && this.lastConsolidationSig !== sig);
+    if (needsConsolidation) {
       cachedConsolidation = consolidatePEQ(consolidationInput);
       this.consolidationComputeCount++;
       this.lastConsolidationSig = sig;
@@ -951,8 +962,9 @@ export class BijakLarasAudioEngine {
       layerBBypassed: this.layerBBypassed,
       preview10Band: this.preview10Band,
       consolidationMode: this.consolidationMode,
+      constraints: this.exportConstraints,
       sampleRate,
-      precomputedConsolidation: cachedConsolidation,
+      precomputedConsolidation: cachedConsolidation ?? undefined,
     });
     this.lastSnapshot = snapshot;
 

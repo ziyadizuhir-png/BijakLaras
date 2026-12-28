@@ -54,6 +54,7 @@ export interface CreateLayerBOverrides {
   q?: number;
   tunedAtLayerA?: LayerAState;
   tunedBaseDbAtFc?: number;
+  tunedBaseBandDb?: { low: number; center: number; high: number };
 }
 
 export interface LayerBStaleContext {
@@ -61,12 +62,25 @@ export interface LayerBStaleContext {
   sampleRate?: number;
 }
 
+export const COMBINED_TOTAL_MAX_BOOST_DB = 10.0;
+export const COMBINED_TOTAL_MIN_CUT_DB = -12.0;
+
+export type LayerBOverlapClassification =
+  | 'none'
+  | 'intentional_tonal_resonance'
+  | 'cancellation'
+  | 'overcorrection';
+
 export interface LayerBOverlapInput {
   existingFilters: readonly LayerBFilter[];
   candidateKind: LayerBKind;
   candidateFc: number;
   candidateGain?: number;
   candidateQ?: number;
+  /** Optional Layer 0 AutoEQ filters for combined L0 + LA + LB analysis. */
+  layer0Filters?: readonly PEQFilter[];
+  /** Optional Layer A tonal state for combined L0 + LA + LB analysis. */
+  layerA?: LayerAState;
   sampleRate?: number;
   thresholdDb?: number;
 }
@@ -74,20 +88,93 @@ export interface LayerBOverlapInput {
 export interface LayerBOverlapMatch {
   filter: LayerBFilter;
   responseAtFcDb: number;
+  /** Peak absolute response exerted by this filter anywhere inside the candidate bandwidth. */
+  peakInBandDb: number;
+  peakFreqHz: number;
 }
 
 export interface LayerBOverlapResult {
   hasOverlap: boolean;
+  hasCancellation: boolean;
   dominantFilter: LayerBFilter | null;
   dominantResponseDb: number;
   overlappingFilters: LayerBOverlapMatch[];
+  cancellingFilters: LayerBOverlapMatch[];
   combinedGainAtFcDb: number;
+  /** Worst-case combined Layer B response across the candidate filter bandwidth. */
+  combinedLayerBExtremeDb: number;
+  /** Combined Layer 0 + Layer A + Layer B + candidate response at candidateFc. */
+  combinedTotalAtFcDb: number;
+  /** Worst-case combined Layer 0 + Layer A + Layer B + candidate response across bandwidth. */
+  combinedTotalExtremeDb: number;
+  /** Frequency (Hz) where the worst-case combined response occurs within the bandwidth. */
+  worstFreqHz: number;
   exceedsPracticalLimit: boolean;
+  cumulativeBoostWarning: boolean;
+  excessiveCutWarning: boolean;
   practicalLimitDb: number;
+  classification: LayerBOverlapClassification;
+  /** True when user attention is warranted (overlap, cancellation, or practical limit exceeded). */
+  shouldWarn: boolean;
 }
 
 function clamp(val: number, min: number, max: number): number {
   return Math.min(Math.max(val, min), max);
+}
+
+/**
+ * Computes the -3 dB bandwidth frequency range `[fLow, fHigh]` of a peaking filter
+ * from its center frequency `fcHz` and quality factor `q`.
+ */
+export function computeFilterBandwidthRange(
+  fcHz: number,
+  q: number,
+  minHz: number = LAYER_B_MIN_FC,
+  maxHz: number = LAYER_B_MAX_FC,
+): { fLow: number; fHigh: number; bwOctaves: number } {
+  const safeFc = clamp(Number.isFinite(fcHz) ? fcHz : 1000, minHz, maxHz);
+  const safeQ = Math.max(0.2, Number.isFinite(q) ? q : 3.0);
+  // Exact inverse of 1/Q = 2 * sinh((ln 2 / 2) * BW)
+  const bwOctaves = (2 * Math.asinh(1 / (2 * safeQ))) / Math.LN2;
+  const halfRatio = Math.pow(2, bwOctaves / 2);
+  return {
+    fLow: clamp(safeFc / halfRatio, minHz, maxHz),
+    fHigh: clamp(safeFc * halfRatio, minHz, maxHz),
+    bwOctaves,
+  };
+}
+
+/**
+ * Builds a dense log-spaced probe frequency array spanning a filter's full bandwidth
+ * (extending slightly into its skirts) and always including exact `fcHz`.
+ */
+function buildBandwidthProbeGrid(
+  fcHz: number,
+  q: number,
+  sampleRate: number,
+  points: number = 25,
+): Float64Array {
+  const maxFreq = Math.min(LAYER_B_MAX_FC, sampleRate * 0.49);
+  const { fLow, fHigh } = computeFilterBandwidthRange(fcHz, q, LAYER_B_MIN_FC, maxFreq);
+  const spanLow = clamp(fLow, LAYER_B_MIN_FC, maxFreq);
+  const spanHigh = clamp(fHigh, LAYER_B_MIN_FC, maxFreq);
+  const count = Math.max(5, points);
+  const freqs = new Float64Array(count);
+  const mid = Math.floor(count / 2);
+  const logLow = Math.log(spanLow);
+  const logFc = Math.log(clamp(fcHz, spanLow, spanHigh));
+  const logHigh = Math.log(spanHigh);
+
+  for (let i = 0; i < mid; i++) {
+    const t = i / mid;
+    freqs[i] = Math.exp(logLow + t * (logFc - logLow));
+  }
+  freqs[mid] = clamp(fcHz, LAYER_B_MIN_FC, maxFreq);
+  for (let i = mid + 1; i < count; i++) {
+    const t = (i - mid) / (count - 1 - mid);
+    freqs[i] = Math.exp(logFc + t * (logHigh - logFc));
+  }
+  return freqs;
 }
 
 /**
@@ -122,20 +209,23 @@ export function computeBaseResponseAtFc(
 }
 
 /**
- * Detects RBJ magnitude-response overlap between a candidate Layer B filter at `candidateFc`
- * and all currently enabled Layer B filters of the same kind/direction (`peak` or `dip`).
- *
- * - Flags overlap whenever any same-kind enabled filter exerts >= `thresholdDb` (default 1.5 dB)
- *   in the same direction at `candidateFc` (<= -1.5 dB for peak, >= +1.5 dB for dip).
- * - Evaluates the combined magnitude response at `candidateFc` (all enabled Layer B filters + candidate)
- *   and flags `exceedsPracticalLimit` if deeper than -8.0 dB (peak) or higher than +4.0 dB (dip).
- * - Pure TypeScript, never auto-merges filters.
+ * Combined Response Overlap Analyzer (Layer 0 + Layer A + Layer B):
+ *  - Evaluates across the full filter bandwidth (not just `candidateFc`).
+ *  - Detects same-direction overlap, opposite-direction filter cancellation,
+ *    cumulative boost, and excessive cut.
+ *  - Distinguishes intentional broad tonal (L0+LA) + narrow resonance (LB) overlap
+ *    from potential overcorrection.
+ *  - Flags `exceedsPracticalLimit` whenever combined practical limits are exceeded
+ *    even if no individual filter crosses `thresholdDb`.
+ *  - Pure TypeScript, never auto-merges or auto-deletes filters.
  */
 export function detectLayerBOverlap(input: LayerBOverlapInput): LayerBOverlapResult {
   const {
     existingFilters,
     candidateKind,
     candidateFc,
+    layer0Filters = [],
+    layerA,
     sampleRate = DEFAULT_SAMPLE_RATE,
     thresholdDb = LAYER_B_OVERLAP_THRESHOLD_DB,
   } = input;
@@ -154,34 +244,69 @@ export function detectLayerBOverlap(input: LayerBOverlapInput): LayerBOverlapRes
       ? clamp(input.candidateQ, bounds.minQ, bounds.maxQ)
       : bounds.defaultQ;
 
-  const probe = new Float64Array([safeFc]);
+  const probe = buildBandwidthProbeGrid(safeFc, candidateQ, safeSr, 25);
+  const centerIdx = Math.floor(probe.length / 2);
+
   const overlappingFilters: LayerBOverlapMatch[] = [];
+  const cancellingFilters: LayerBOverlapMatch[] = [];
   let dominantFilter: LayerBFilter | null = null;
   let dominantAbsDb = 0;
   let dominantResponseDb = 0;
 
   for (let i = 0; i < existingFilters.length; i++) {
     const f = existingFilters[i]!;
-    if (!f.enabled || f.kind !== candidateKind) {
+    if (!f.enabled) {
       continue;
     }
-    const respDb = biquadMagnitudeDb(f, probe, safeSr)[0] ?? 0;
-    const isSameDirectionOverlap =
-      candidateKind === 'peak' ? respDb <= -thresholdDb : respDb >= thresholdDb;
+    const respArr = biquadMagnitudeDb(f, probe, safeSr);
+    const respAtFc = respArr[centerIdx] ?? 0;
 
-    if (isSameDirectionOverlap) {
-      const roundedResp = quantizeBaseDb(respDb);
-      overlappingFilters.push({ filter: f, responseAtFcDb: roundedResp });
-      const absDb = Math.abs(respDb);
-      if (absDb > dominantAbsDb) {
-        dominantAbsDb = absDb;
-        dominantFilter = f;
-        dominantResponseDb = roundedResp;
+    // Find peak response exerted by `f` across the candidate bandwidth
+    let peakVal = respAtFc;
+    let peakFreq = probe[centerIdx] ?? safeFc;
+    for (let j = 0; j < respArr.length; j++) {
+      const v = respArr[j] ?? 0;
+      if (Math.abs(v) > Math.abs(peakVal)) {
+        peakVal = v;
+        peakFreq = probe[j] ?? safeFc;
+      }
+    }
+
+    if (f.kind === candidateKind) {
+      const isSameDirectionOverlap =
+        candidateKind === 'peak' ? peakVal <= -thresholdDb : peakVal >= thresholdDb;
+      if (isSameDirectionOverlap) {
+        const roundedAtFc = quantizeBaseDb(respAtFc);
+        const roundedPeak = quantizeBaseDb(peakVal);
+        overlappingFilters.push({
+          filter: f,
+          responseAtFcDb: roundedAtFc,
+          peakInBandDb: roundedPeak,
+          peakFreqHz: Math.round(peakFreq),
+        });
+        const absDb = Math.abs(peakVal);
+        if (absDb > dominantAbsDb) {
+          dominantAbsDb = absDb;
+          dominantFilter = f;
+          dominantResponseDb = roundedPeak;
+        }
+      }
+    } else {
+      // Opposite-direction Layer B filter within the same bandwidth -> potential cancellation
+      const isCancelling =
+        candidateKind === 'peak' ? peakVal >= thresholdDb : peakVal <= -thresholdDb;
+      if (isCancelling) {
+        cancellingFilters.push({
+          filter: f,
+          responseAtFcDb: quantizeBaseDb(respAtFc),
+          peakInBandDb: quantizeBaseDb(peakVal),
+          peakFreqHz: Math.round(peakFreq),
+        });
       }
     }
   }
 
-  // Evaluate combined response at candidateFc across all enabled existing Layer B filters + candidate
+  // Evaluate combined Layer B + candidate across the full bandwidth
   const candidateFilter: PEQFilter = {
     id: '__candidate__',
     enabled: true,
@@ -190,25 +315,101 @@ export function detectLayerBOverlap(input: LayerBOverlapInput): LayerBOverlapRes
     gain: candidateGain,
     q: candidateQ,
   };
-  const combinedRawDb =
-    cascadeMagnitudeDb([...existingFilters, candidateFilter], probe, safeSr)[0] ?? 0;
-  const combinedGainAtFcDb = quantizeBaseDb(combinedRawDb);
+  const layerBAndCandidate = [...existingFilters, candidateFilter];
+  const combinedLayerBArr = cascadeMagnitudeDb(layerBAndCandidate, probe, safeSr);
+  const combinedLayerBAtFcRaw = combinedLayerBArr[centerIdx] ?? 0;
 
-  const practicalLimitDb = candidateKind === 'peak' ? bounds.minGain : bounds.maxGain;
+  let combinedLayerBExtremeRaw = combinedLayerBAtFcRaw;
+  let worstFreqHz = safeFc;
+  for (let j = 0; j < combinedLayerBArr.length; j++) {
+    const v = combinedLayerBArr[j] ?? 0;
+    const isWorse =
+      candidateKind === 'peak' ? v < combinedLayerBExtremeRaw : v > combinedLayerBExtremeRaw;
+    if (isWorse) {
+      combinedLayerBExtremeRaw = v;
+      worstFreqHz = probe[j] ?? safeFc;
+    }
+  }
+
+  // Evaluate combined Layer 0 + Layer A + Layer B + candidate across the full bandwidth
+  const baseFilters: PEQFilter[] = [
+    ...layer0Filters,
+    ...(layerA ? layerAToFilters(layerA) : []),
+  ];
+  const baseArr =
+    baseFilters.length > 0 ? cascadeMagnitudeDb(baseFilters, probe, safeSr) : new Float64Array(probe.length);
+  const combinedTotalAtFcRaw = (baseArr[centerIdx] ?? 0) + combinedLayerBAtFcRaw;
+  let combinedTotalMaxRaw = combinedTotalAtFcRaw;
+  let combinedTotalMinRaw = combinedTotalAtFcRaw;
+  let totalWorstFreqHz = safeFc;
+
+  for (let j = 0; j < probe.length; j++) {
+    const total = (baseArr[j] ?? 0) + (combinedLayerBArr[j] ?? 0);
+    if (total > combinedTotalMaxRaw) {
+      combinedTotalMaxRaw = total;
+      if (candidateKind === 'dip') totalWorstFreqHz = probe[j] ?? safeFc;
+    }
+    if (total < combinedTotalMinRaw) {
+      combinedTotalMinRaw = total;
+      if (candidateKind === 'peak') totalWorstFreqHz = probe[j] ?? safeFc;
+    }
+  }
+
+  const combinedTotalExtremeRaw =
+    candidateKind === 'peak' ? combinedTotalMinRaw : combinedTotalMaxRaw;
+
   const eps = 1e-6;
-  const exceedsPracticalLimit =
+  const practicalLimitDb = candidateKind === 'peak' ? bounds.minGain : bounds.maxGain;
+  const exceedsLayerBLimit =
     candidateKind === 'peak'
-      ? combinedRawDb < bounds.minGain - eps
-      : combinedRawDb > bounds.maxGain + eps;
+      ? combinedLayerBExtremeRaw < bounds.minGain - eps
+      : combinedLayerBExtremeRaw > bounds.maxGain + eps;
+
+  const hasBaseContext = baseFilters.length > 0;
+  const cumulativeBoostWarning =
+    hasBaseContext && combinedTotalMaxRaw > COMBINED_TOTAL_MAX_BOOST_DB + eps;
+  const excessiveCutWarning =
+    hasBaseContext && combinedTotalMinRaw < COMBINED_TOTAL_MIN_CUT_DB - eps;
+
+  const exceedsPracticalLimit =
+    exceedsLayerBLimit || cumulativeBoostWarning || excessiveCutWarning;
+
+  if ((cumulativeBoostWarning || excessiveCutWarning) && !exceedsLayerBLimit) {
+    worstFreqHz = totalWorstFreqHz;
+  }
+
+  const hasOverlap = dominantFilter !== null;
+  const hasCancellation = cancellingFilters.length > 0;
+  const baseAtFcAbs = Math.abs(baseArr[centerIdx] ?? 0);
+
+  let classification: LayerBOverlapClassification = 'none';
+  if (exceedsPracticalLimit || hasOverlap) {
+    classification = 'overcorrection';
+  } else if (hasCancellation) {
+    classification = 'cancellation';
+  } else if (hasBaseContext && baseAtFcAbs >= thresholdDb) {
+    // Broad tonal adjustment (L0+LA) + narrow resonance correction (LB) coexisting safely
+    classification = 'intentional_tonal_resonance';
+  }
 
   return {
-    hasOverlap: dominantFilter !== null,
+    hasOverlap,
+    hasCancellation,
     dominantFilter,
     dominantResponseDb,
     overlappingFilters,
-    combinedGainAtFcDb,
+    cancellingFilters,
+    combinedGainAtFcDb: quantizeBaseDb(combinedLayerBAtFcRaw),
+    combinedLayerBExtremeDb: quantizeBaseDb(combinedLayerBExtremeRaw),
+    combinedTotalAtFcDb: quantizeBaseDb(combinedTotalAtFcRaw),
+    combinedTotalExtremeDb: quantizeBaseDb(combinedTotalExtremeRaw),
+    worstFreqHz: Math.round(worstFreqHz),
     exceedsPracticalLimit,
+    cumulativeBoostWarning,
+    excessiveCutWarning,
     practicalLimitDb,
+    classification,
+    shouldWarn: hasOverlap || hasCancellation || exceedsPracticalLimit,
   };
 }
 
@@ -281,6 +482,13 @@ export function clampLayerBFilter(filter: LayerBFilter): LayerBFilter {
   if (filter.tunedBaseDbAtFc !== undefined && Number.isFinite(filter.tunedBaseDbAtFc)) {
     clamped.tunedBaseDbAtFc = quantizeBaseDb(filter.tunedBaseDbAtFc);
   }
+  if (filter.tunedBaseBandDb) {
+    clamped.tunedBaseBandDb = {
+      low: quantizeBaseDb(filter.tunedBaseBandDb.low),
+      center: quantizeBaseDb(filter.tunedBaseBandDb.center),
+      high: quantizeBaseDb(filter.tunedBaseBandDb.high),
+    };
+  }
   return clamped;
 }
 
@@ -335,15 +543,51 @@ export function createLayerBFilter(
   if (overrides.tunedBaseDbAtFc !== undefined && Number.isFinite(overrides.tunedBaseDbAtFc)) {
     created.tunedBaseDbAtFc = quantizeBaseDb(overrides.tunedBaseDbAtFc);
   }
+  if (overrides.tunedBaseBandDb) {
+    created.tunedBaseBandDb = {
+      low: quantizeBaseDb(overrides.tunedBaseBandDb.low),
+      center: quantizeBaseDb(overrides.tunedBaseBandDb.center),
+      high: quantizeBaseDb(overrides.tunedBaseBandDb.high),
+    };
+  }
   return created;
 }
 
 /**
+ * Evaluates the combined Layer 0 + Layer A magnitude response (dB) across a Layer B filter's
+ * full -3 dB bandwidth (`[fLow, fc, fHigh]`), quantized to 0.1 dB.
+ */
+export function computeBaseResponseAcrossBand(
+  layer0Filters: readonly PEQFilter[],
+  layerA: LayerAState,
+  fcHz: number,
+  q: number,
+  sampleRate: number = DEFAULT_SAMPLE_RATE,
+): { low: number; center: number; high: number } {
+  if (!Number.isFinite(fcHz) || fcHz <= 0) {
+    return { low: 0, center: 0, high: 0 };
+  }
+  const safeSr = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : DEFAULT_SAMPLE_RATE;
+  const maxFreq = Math.min(LAYER_B_MAX_FC, safeSr * 0.49);
+  const { fLow, fHigh } = computeFilterBandwidthRange(fcHz, q, LAYER_B_MIN_FC, maxFreq);
+  const safeFc = clamp(fcHz, LAYER_B_MIN_FC, maxFreq);
+  const probe = new Float64Array([fLow, safeFc, fHigh]);
+  const combinedFilters: PEQFilter[] = [...layer0Filters, ...layerAToFilters(layerA)];
+  const mags = cascadeMagnitudeDb(combinedFilters, probe, safeSr);
+  return {
+    low: quantizeBaseDb(mags[0] ?? 0),
+    center: quantizeBaseDb(mags[1] ?? 0),
+    high: quantizeBaseDb(mags[2] ?? 0),
+  };
+}
+
+/**
  * Checks whether an individual Layer B filter is stale:
- *  - When `filter.tunedBaseDbAtFc` is present, evaluates the current combined Layer 0 + Layer A
- *    magnitude response at `filter.fc` and flags stale iff `|currentBaseDbAtFc - tunedBaseDbAtFc| >= thresholdDb`.
- *    This keeps high-frequency filters clean when only Bass changes, while catching Air or Layer 0 shifts at `fc`.
- *  - For legacy filters without `tunedBaseDbAtFc`, falls back cleanly to `tunedAtLayerA` comparison.
+ *  - When `filter.tunedBaseBandDb` is present, evaluates combined Layer 0 + Layer A
+ *    across the filter's full bandwidth `[fLow, fc, fHigh]` and flags stale iff the max
+ *    delta across the band >= `thresholdDb`. Unaffected frequency regions stay clean.
+ *  - When only legacy `filter.tunedBaseDbAtFc` is present, evaluates at `filter.fc`.
+ *  - For older legacy filters without base dB snapshots, falls back to `tunedAtLayerA`.
  */
 export function isLayerBFilterStale(
   filter: LayerBFilter,
@@ -352,6 +596,28 @@ export function isLayerBFilterStale(
   thresholdDb: number = DEFAULT_STALE_THRESHOLD_DB,
   context?: LayerBStaleContext,
 ): boolean {
+  const eps = 1e-9;
+  if (
+    filter.tunedBaseBandDb &&
+    Number.isFinite(filter.tunedBaseBandDb.low) &&
+    Number.isFinite(filter.tunedBaseBandDb.center) &&
+    Number.isFinite(filter.tunedBaseBandDb.high)
+  ) {
+    const cur = computeBaseResponseAcrossBand(
+      context?.layer0Filters ?? [],
+      currentLayerA,
+      filter.fc,
+      filter.q,
+      context?.sampleRate ?? DEFAULT_SAMPLE_RATE,
+    );
+    const maxDelta = Math.max(
+      Math.abs(cur.low - filter.tunedBaseBandDb.low),
+      Math.abs(cur.center - filter.tunedBaseBandDb.center),
+      Math.abs(cur.high - filter.tunedBaseBandDb.high),
+    );
+    return maxDelta >= thresholdDb - eps;
+  }
+
   if (filter.tunedBaseDbAtFc !== undefined && Number.isFinite(filter.tunedBaseDbAtFc)) {
     const currentBaseDbAtFc = computeBaseResponseAtFc(
       context?.layer0Filters ?? [],
@@ -359,7 +625,6 @@ export function isLayerBFilterStale(
       filter.fc,
       context?.sampleRate ?? DEFAULT_SAMPLE_RATE,
     );
-    const eps = 1e-9;
     return Math.abs(currentBaseDbAtFc - filter.tunedBaseDbAtFc) >= thresholdDb - eps;
   }
 

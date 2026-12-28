@@ -29,6 +29,7 @@ export function ConfirmPreviewSheet() {
     setPreview10Band,
     setAuditionMode,
     setConsolidationMode,
+    setExportConstraints,
     saveConfirmedSession,
     openNewIemWizard,
   } = useAppStore();
@@ -240,6 +241,8 @@ export function ConfirmPreviewSheet() {
             sampleRate={state.engineStatus.sampleRate}
             mode={state.consolidationMode}
             onModeChange={setConsolidationMode}
+            constraints={state.exportConstraints}
+            onConstraintsChange={setExportConstraints}
             preview10Band={state.preview10Band}
             onPreview10BandChange={(enabled) => {
               setAuditionMode('tuned');

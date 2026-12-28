@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useMemo,
   useReducer,
@@ -13,6 +14,7 @@ import type {
   ConfirmedPEQSnapshot,
   ConsolidationMode,
   ConsolidationResult,
+  ExportHardwareConstraints,
   FRCurve,
   LayerAState,
   LayerBFilter,
@@ -26,12 +28,14 @@ import type {
 import {
   buildStartingLayer0,
   clampLayerBFilter,
+  computeBaseResponseAcrossBand,
   computeBaseResponseAtFc,
   computeMySound,
   consolidatePEQ,
   createDefaultTargetRegistry,
   createLayerBFilter,
   createLogGrid,
+  DEFAULT_EXPORT_CONSTRAINTS,
   DEFAULT_JM1_MODIFIER,
   DEFAULT_LAYER_A,
   DEFAULT_MAX_HZ,
@@ -44,6 +48,7 @@ import {
   quantizeBaseDb,
   quantizeLayerA,
   resolveBaseTarget,
+  sanitizeExportConstraints,
   withTargetReference,
   type CreateLayerBOverrides,
   type StartingBaseMode,
@@ -169,6 +174,7 @@ export interface AppState {
   /** Saved routing flags prior to engaging Tuned Sweep Lock; restored on exiting Peak & Dip. */
   sweepLockRestore: { preview10Band: boolean; layerBBypassed: boolean } | null;
   consolidationMode: ConsolidationMode;
+  exportConstraints: ExportHardwareConstraints;
   masterVolumeNorm: number;
   sweepOffsetDb: number;
   trackNormalizeEnabled: boolean;
@@ -324,6 +330,7 @@ const initialState: AppState = {
   preview10Band: false,
   sweepLockRestore: null,
   consolidationMode: 'full',
+  exportConstraints: DEFAULT_EXPORT_CONSTRAINTS,
   masterVolumeNorm: DEFAULT_MASTER_VOLUME_NORM,
   sweepOffsetDb: 0,
   trackNormalizeEnabled: true,
@@ -396,6 +403,7 @@ type Action =
   | { type: 'ENGAGE_SWEEP_LOCK' }
   | { type: 'RELEASE_SWEEP_LOCK' }
   | { type: 'SET_CONSOLIDATION_MODE'; mode: ConsolidationMode }
+  | { type: 'SET_EXPORT_CONSTRAINTS'; constraints: ExportHardwareConstraints }
   | { type: 'SET_MASTER_VOLUME_NORM'; norm01: number }
   | { type: 'SET_SWEEP_OFFSET_DB'; offsetDb: number }
   | { type: 'SET_TRACK_NORMALIZE'; enabled: boolean }
@@ -559,13 +567,23 @@ function reducer(state: AppState, action: Action): AppState {
               action.filter.fc,
               state.engineStatus.sampleRate,
             );
-      // Stamp tunedAtLayerA & tunedBaseDbAtFc ONLY on the newly created filter
+      const baseBand =
+        action.filter.tunedBaseBandDb ??
+        computeBaseResponseAcrossBand(
+          state.layer0Filters,
+          currentSnap,
+          action.filter.fc,
+          action.filter.q,
+          state.engineStatus.sampleRate,
+        );
+      // Stamp tunedAtLayerA, tunedBaseDbAtFc & tunedBaseBandDb ONLY on the newly created filter
       const stampedFilter: LayerBFilter = {
         ...action.filter,
         tunedAtLayerA: action.filter.tunedAtLayerA
           ? quantizeLayerA(action.filter.tunedAtLayerA)
           : currentSnap,
         tunedBaseDbAtFc: baseDb,
+        tunedBaseBandDb: baseBand,
       };
       const nextLayerB = [...state.layerB, stampedFilter];
       const nextTopSnap = state.tunedAtLayerA ? quantizeLayerA(state.tunedAtLayerA) : currentSnap;
@@ -581,22 +599,13 @@ function reducer(state: AppState, action: Action): AppState {
       };
     }
     case 'UPDATE_LAYER_B': {
-      const currentSnap = quantizeLayerA(state.layerA);
-      // Update tunedAtLayerA & tunedBaseDbAtFc ONLY on the filter that was actually edited
+      // Editing gain/Q/fc does NOT automatically mark the filter as hearing-reviewed;
+      // stale snapshots stay intact until explicit confirmation (`MARK_LAYER_B_REVIEWED`).
       const nextLayerB = state.layerB.map((f) => {
         if (f.id !== action.id) return f;
-        const nextFc = action.patch.fc ?? f.fc;
-        const nextBaseDb = computeBaseResponseAtFc(
-          state.layer0Filters,
-          currentSnap,
-          nextFc,
-          state.engineStatus.sampleRate,
-        );
         return clampLayerBFilter({
           ...f,
           ...action.patch,
-          tunedAtLayerA: currentSnap,
-          tunedBaseDbAtFc: nextBaseDb,
         });
       });
       return {
@@ -647,6 +656,13 @@ function reducer(state: AppState, action: Action): AppState {
                 state.layer0Filters,
                 currentSnap,
                 f.fc,
+                state.engineStatus.sampleRate,
+              ),
+              tunedBaseBandDb: computeBaseResponseAcrossBand(
+                state.layer0Filters,
+                currentSnap,
+                f.fc,
+                f.q,
                 state.engineStatus.sampleRate,
               ),
             }
@@ -701,6 +717,11 @@ function reducer(state: AppState, action: Action): AppState {
     }
     case 'SET_CONSOLIDATION_MODE':
       return { ...state, consolidationMode: action.mode };
+    case 'SET_EXPORT_CONSTRAINTS':
+      return {
+        ...state,
+        exportConstraints: sanitizeExportConstraints(action.constraints),
+      };
     case 'SET_MASTER_VOLUME_NORM': {
       // Strictly isolated engine-only volume update: does NOT touch updatedAt, Layer A/B, or stale flags
       const clamped = Math.max(0, Math.min(1, action.norm01));
@@ -814,6 +835,7 @@ export interface AppStoreContextValue {
   setLayerBBypassed: (bypassed: boolean) => void;
   setPreview10Band: (enabled: boolean) => void;
   setConsolidationMode: (mode: ConsolidationMode) => void;
+  setExportConstraints: (constraints: ExportHardwareConstraints) => void;
   setMasterVolumeNorm: (norm01: number) => void;
   setSweepOffsetDb: (offsetDb: number) => void;
   setTrackNormalizeEnabled: (enabled: boolean) => void;
@@ -1080,21 +1102,27 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     [state.layerB, state.tunedAtLayerA, state.layerA, layer0Filters, state.engineStatus.sampleRate],
   );
 
-  // Reactive <=10-band Personal PEQ consolidation (NEVER depends on masterVolumeNorm or listeningTrimDb!)
+  // Deferred EQ inputs for reactive PEQ consolidation so slider drags stay smooth
+  const deferredLayerA = useDeferredValue(state.layerA);
+  const deferredLayerB = useDeferredValue(state.layerB);
+
+  // Reactive hardware-aware Personal PEQ consolidation (NEVER depends on masterVolumeNorm or listeningTrimDb!)
   const consolidationResult = useMemo<ConsolidationResult>(() => {
     return consolidatePEQ({
       layer0Filters,
-      layerA: state.layerA,
-      layerBFilters: state.layerB,
+      layerA: deferredLayerA,
+      layerBFilters: deferredLayerB,
       freqs: DSP_FREQS,
       mode: state.consolidationMode,
+      constraints: state.exportConstraints,
       sampleRate: state.engineStatus.sampleRate,
     });
   }, [
     layer0Filters,
-    state.layerA,
-    state.layerB,
+    deferredLayerA,
+    deferredLayerB,
     state.consolidationMode,
+    state.exportConstraints,
     state.engineStatus.sampleRate,
   ]);
 
@@ -1114,6 +1142,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       layerBBypassed: state.layerBBypassed,
       preview10Band: state.preview10Band,
       consolidationMode: state.consolidationMode,
+      exportConstraints: state.exportConstraints,
     });
     dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
   }, [
@@ -1124,6 +1153,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     state.layerBBypassed,
     state.preview10Band,
     state.consolidationMode,
+    state.exportConstraints,
   ]);
 
   // Debounced persistence of active IEM draft (Layer 0 / A / B / tunedAtLayerA)
@@ -1792,6 +1822,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const engine = engineRef.current;
       const gen = sweepGenRef.current;
       if (!engine || !gen) return;
+      const prevAuditionMode = state.auditionMode;
+      const prevHeadroomLocked = engine.isRefinementHeadroomLocked();
       try {
         dispatch({ type: 'SET_ERROR', message: null });
         // Tuned Sweep Lock: save prior preview10Band / layerBBypassed and force Full Engine (L0 + LA + LB)
@@ -1804,11 +1836,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         await gen.start(fcHz, toneMode);
         dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
       } catch (err) {
+        gen.stop();
+        engine.releaseTunedSweepLock(true);
+        engine.updateRouting({ auditionMode: prevAuditionMode });
+        engine.setRefinementHeadroomLock(prevHeadroomLocked);
+        dispatch({ type: 'RELEASE_SWEEP_LOCK' });
+        dispatch({ type: 'SET_AUDITION_MODE', mode: prevAuditionMode });
+        dispatch({ type: 'SET_PLAYING', isPlaying: false });
+        dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
         const msg = err instanceof Error ? err.message : 'Gagal memulakan nada sweep.';
         dispatch({ type: 'SET_ERROR', message: msg });
       }
     },
-    [state.isPlaying],
+    [state.isPlaying, state.auditionMode],
   );
 
   const setSweepFrequency = useCallback((fcHz: number) => {
@@ -1866,6 +1906,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const setConsolidationMode = useCallback((mode: ConsolidationMode) => {
     dispatch({ type: 'SET_CONSOLIDATION_MODE', mode });
+  }, []);
+
+  const setExportConstraints = useCallback((constraints: ExportHardwareConstraints) => {
+    dispatch({ type: 'SET_EXPORT_CONSTRAINTS', constraints });
   }, []);
 
   const setMasterVolumeNorm = useCallback((norm01: number) => {
@@ -2139,6 +2183,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setLayerBBypassed,
       setPreview10Band,
       setConsolidationMode,
+      setExportConstraints,
       setMasterVolumeNorm,
       setSweepOffsetDb,
       setTrackNormalizeEnabled,
@@ -2201,6 +2246,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setLayerBBypassed,
       setPreview10Band,
       setConsolidationMode,
+      setExportConstraints,
       setMasterVolumeNorm,
       setSweepOffsetDb,
       setTrackNormalizeEnabled,

@@ -10,6 +10,7 @@
 import type {
   ConsolidationMode,
   ConsolidationResult,
+  ExportHardwareConstraints,
   LayerAState,
   LayerBFilter,
   PEQFilter,
@@ -67,8 +68,10 @@ export interface RoutingSnapshotInput {
   layerBBypassed: boolean;
   preview10Band: boolean;
   consolidationMode?: ConsolidationMode;
+  /** Hardware export constraints used by the consolidated PEQ preview branch. */
+  constraints?: Partial<ExportHardwareConstraints>;
   sampleRate?: number;
-  /** Optional cached consolidation result matching this EQ state + mode + sampleRate. */
+  /** Optional cached consolidation result matching this EQ state + mode + constraints + sampleRate. */
   precomputedConsolidation?: ConsolidationResult;
 }
 
@@ -275,6 +278,7 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
     layerBBypassed,
     preview10Band,
     consolidationMode = 'full',
+    constraints,
     sampleRate = DEFAULT_SAMPLE_RATE,
     precomputedConsolidation,
   } = input;
@@ -305,6 +309,7 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
       layerBFilters,
       freqs,
       mode: consolidationMode,
+      constraints,
       sampleRate,
     });
   const resp10Band = cascadeMagnitudeDb(consolidation.filters, freqs, sampleRate);

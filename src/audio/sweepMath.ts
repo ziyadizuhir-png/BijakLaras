@@ -121,33 +121,59 @@ export function computeAbcNeighborFreqs(
   fcHz: number,
   startHz?: number | null,
   endHz?: number | null,
+  q?: number | null,
 ): NeighborAbcFreqs {
   const clampedFc = Math.min(Math.max(fcHz, SWEEP_MIN_FC), SWEEP_MAX_FC);
 
-  const hasValidBounds =
+  const hasFiniteBounds =
     startHz !== undefined &&
     startHz !== null &&
     endHz !== undefined &&
     endHz !== null &&
     Number.isFinite(startHz) &&
     Number.isFinite(endHz) &&
+    startHz >= SWEEP_MIN_FC &&
+    startHz <= SWEEP_MAX_FC &&
+    endHz >= SWEEP_MIN_FC &&
+    endHz <= SWEEP_MAX_FC &&
     Math.abs(startHz - endHz) > 1e-6;
 
-  if (hasValidBounds) {
+  if (hasFiniteBounds) {
     const fLow = Math.min(startHz, endHz);
     const fHigh = Math.max(startHz, endHz);
-    const aHz = Math.min(SWEEP_MAX_FC, Math.max(SWEEP_MIN_FC, fLow * 0.95));
-    const cHz = Math.min(SWEEP_MAX_FC, Math.max(SWEEP_MIN_FC, fHigh * 1.05));
-    return {
-      aHz: Math.round(aHz),
-      bHz: Math.round(clampedFc),
-      cHz: Math.round(cHz),
-      usedMarkers: true,
-    };
+    const bwOctaves = Math.log2(fHigh / fLow);
+    const bracketsCenter = fLow < clampedFc && clampedFc < fHigh;
+    const validBandwidth =
+      Number.isFinite(bwOctaves) && bwOctaves >= 0.03 && bwOctaves <= 2.0;
+
+    if (bracketsCenter && validBandwidth) {
+      const rawA = Math.min(SWEEP_MAX_FC, Math.max(SWEEP_MIN_FC, fLow * 0.95));
+      const rawC = Math.min(SWEEP_MAX_FC, Math.max(SWEEP_MIN_FC, fHigh * 1.05));
+      const aHz = Math.round(rawA);
+      const bHz = Math.round(clampedFc);
+      const cHz = Math.round(rawC);
+      if (aHz < bHz && bHz < cHz) {
+        return {
+          aHz,
+          bHz,
+          cHz,
+          usedMarkers: true,
+        };
+      }
+    }
   }
 
-  const aHz = Math.max(SWEEP_MIN_FC, clampedFc / SIXTH_OCTAVE_RATIO);
-  const cHz = Math.min(SWEEP_MAX_FC, clampedFc * SIXTH_OCTAVE_RATIO);
+  // Fallback: scale neighbor ratio to resonance bandwidth when Q is known, otherwise ±1/6 octave
+  let ratio = SIXTH_OCTAVE_RATIO;
+  if (q !== undefined && q !== null && Number.isFinite(q) && q > 0) {
+    const bwOct = (2 * Math.asinh(1 / (2 * Math.max(0.5, q)))) / Math.LN2;
+    const halfBwRatio = Math.pow(2, bwOct / 2) * 1.05;
+    // Keep neighbors close enough to remain perceptually comparable while outside the main peak
+    ratio = Math.min(Math.pow(2, 1 / 3), Math.max(Math.pow(2, 1 / 8), halfBwRatio));
+  }
+
+  const aHz = Math.max(SWEEP_MIN_FC, clampedFc / ratio);
+  const cHz = Math.min(SWEEP_MAX_FC, clampedFc * ratio);
   return {
     aHz: Math.round(aHz),
     bHz: Math.round(clampedFc),

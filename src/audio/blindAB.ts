@@ -31,6 +31,8 @@ export interface BlindABTrial {
   baselineMode: 'jm1Base' | 'raw';
   slotA: BlindABRole;
   slotB: BlindABRole;
+  /** True for identical-EQ catch trials (slotA === slotB) verifying listener doesn't hallucinate differences. */
+  isCatchTrial?: boolean;
   chosenSlot: BlindABChoice | null;
   chosenRole: BlindABChosenRole | null;
 }
@@ -44,6 +46,10 @@ export interface BlindABEvaluation {
   tieCount: number;
   completedTrials: number;
   totalTrials: number;
+  /** Number of catch trials included in this session (0 if none). */
+  catchTrialCount?: number;
+  /** True if all completed catch trials were honestly marked 'tie', false if failed, null if none. */
+  catchTrialPassed?: boolean | null;
 }
 
 export interface BlindABSlotRouting {
@@ -57,51 +63,117 @@ export interface BlindABConfirmGuardInput {
   hasTrack: boolean;
   auditionedA: boolean;
   auditionedB: boolean;
+  /** Optional active playback duration (ms) accumulated on Slot A (must be >= minAuditionMs when provided). */
+  auditionMsA?: number;
+  /** Optional active playback duration (ms) accumulated on Slot B (must be >= minAuditionMs when provided). */
+  auditionMsB?: number;
+  minAuditionMs?: number;
   selectedChoice: BlindABChoice | null;
 }
 
+export interface CreateBlindABSessionOptions {
+  /** Insert 1 identical-EQ catch trial at a randomized position (default: false for legacy callers, true in BlindABGate). */
+  includeCatchTrial?: boolean;
+}
+
 export const BLIND_AB_TRIAL_COUNT = 5;
+export const BLIND_AB_MIN_AUDITION_MS = 3000;
 export const LOSING_TUNED_SAVE_WEIGHT = 0.25;
 export const INCONCLUSIVE_SAVE_WEIGHT = 0.35;
+export const CATCH_FAIL_SAVE_WEIGHT = 0.25;
 export const SKIPPED_SAVE_WEIGHT = 0.5;
+
+/**
+ * Returns true once active (unpaused, unmuted) listening duration meets the minimum audition threshold.
+ */
+export function isSlotAuditionComplete(
+  durationMs: number,
+  minAuditionMs: number = BLIND_AB_MIN_AUDITION_MS,
+): boolean {
+  return Number.isFinite(durationMs) && durationMs >= minAuditionMs;
+}
 
 /**
  * Pure guard enforcing that a Blind A/B trial can ONLY be confirmed when:
  *  - a local track is loaded (`hasTrack === true`),
- *  - both Slot A and Slot B have actually been auditioned (`auditionedA && auditionedB`), and
- *  - a choice ('A', 'B', or 'tie') has been selected.
+ *  - both Slot A and Slot B have actually been auditioned (and met `minAuditionMs` when durations are tracked), and
+ *  - a tentative choice ('A', 'B', or 'tie') has been explicitly selected.
  */
 export function canConfirmBlindABTrial(input: BlindABConfirmGuardInput): boolean {
-  return (
-    input.hasTrack &&
-    input.auditionedA &&
-    input.auditionedB &&
-    input.selectedChoice !== null
-  );
+  const minMs = input.minAuditionMs ?? BLIND_AB_MIN_AUDITION_MS;
+  const okA =
+    input.auditionMsA !== undefined
+      ? isSlotAuditionComplete(input.auditionMsA, minMs)
+      : input.auditionedA;
+  const okB =
+    input.auditionMsB !== undefined
+      ? isSlotAuditionComplete(input.auditionMsB, minMs)
+      : input.auditionedB;
+  return input.hasTrack && okA && okB && input.selectedChoice !== null;
 }
 
 /**
- * Creates a randomized 5-trial Blind A/B session (`BLIND_AB_TRIAL_COUNT = 5`).
+ * Creates a balanced, randomized Blind A/B session (`BLIND_AB_TRIAL_COUNT = 5` real trials,
+ * plus an optional identical-EQ catch trial when `options.includeCatchTrial` is true).
+ *
+ * Balancing ensures Slot A and Slot B each receive ~50% tuned / ~50% baseline across the
+ * real trials (e.g. 2/3 or 3/2 for 5 trials) shuffled via Fisher-Yates.
  */
 export function createBlindABSession(
   hasLayer0: boolean,
   rng: () => number = Math.random,
   trialCount: number = BLIND_AB_TRIAL_COUNT,
+  options: CreateBlindABSessionOptions = {},
 ): BlindABTrial[] {
   const safeCount = Math.max(1, Math.min(BLIND_AB_TRIAL_COUNT, Math.round(trialCount)));
   const baselineMode: 'jm1Base' | 'raw' = hasLayer0 ? 'jm1Base' : 'raw';
-  const trials: BlindABTrial[] = [];
 
+  // Balanced slot assignment: floor(N/2) vs ceil(N/2)
+  const tunedOnACount =
+    safeCount % 2 === 0
+      ? safeCount / 2
+      : rng() < 0.5
+        ? Math.ceil(safeCount / 2)
+        : Math.floor(safeCount / 2);
+
+  const aIsTunedFlags: boolean[] = [];
   for (let i = 0; i < safeCount; i++) {
-    const aIsTuned = rng() < 0.5;
-    trials.push({
-      index: i,
+    aIsTunedFlags.push(i < tunedOnACount);
+  }
+  // Fisher-Yates shuffle
+  for (let i = aIsTunedFlags.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.max(0, Math.min(0.9999999, rng())) * (i + 1));
+    const tmp = aIsTunedFlags[i]!;
+    aIsTunedFlags[i] = aIsTunedFlags[j]!;
+    aIsTunedFlags[j] = tmp;
+  }
+
+  const trials: BlindABTrial[] = aIsTunedFlags.map((aIsTuned, idx) => ({
+    index: idx,
+    baselineMode,
+    slotA: aIsTuned ? 'tuned' : 'baseline',
+    slotB: aIsTuned ? 'baseline' : 'tuned',
+    isCatchTrial: false,
+    chosenSlot: null,
+    chosenRole: null,
+  }));
+
+  if (options.includeCatchTrial) {
+    const catchRole: BlindABRole = rng() < 0.5 ? 'tuned' : 'baseline';
+    const insertPos = Math.floor(Math.max(0, Math.min(0.9999999, rng())) * (trials.length + 1));
+    trials.splice(insertPos, 0, {
+      index: insertPos,
       baselineMode,
-      slotA: aIsTuned ? 'tuned' : 'baseline',
-      slotB: aIsTuned ? 'baseline' : 'tuned',
+      slotA: catchRole,
+      slotB: catchRole,
+      isCatchTrial: true,
       chosenSlot: null,
       chosenRole: null,
     });
+    // Re-index sequentially
+    for (let i = 0; i < trials.length; i++) {
+      trials[i] = { ...trials[i]!, index: i };
+    }
   }
 
   return trials;
@@ -152,8 +224,11 @@ export function recordBlindABChoice(
  * Evaluates completed (or skipped) Blind A/B trials to determine qualityWeight and verification status.
  *  - Empty / 0 completed trials (when not skipped): `blindVerified: false`, `qualityWeight: 0`.
  *  - Skipped: `blindVerified: false`, `qualityWeight: 0.5`.
- *  - Unanimous win across at least `BLIND_AB_TRIAL_COUNT` (5/5) trials: `tuned_preferred` or `baseline_preferred` (`blindVerified: true`, `1.0`).
- *  - Split decisions, ties, or fewer than `BLIND_AB_TRIAL_COUNT` trials: `inconclusive` (`blindVerified: false`, `0.35`).
+ *  - Unanimous win across at least `BLIND_AB_TRIAL_COUNT` (5/5) real trials AND no failed catch trial:
+ *    `tuned_preferred` or `baseline_preferred` (`blindVerified: true`, `1.0`).
+ *  - Failed catch trial (claiming A != B when both slots have identical EQ) blocks verification
+ *    and downgrades `qualityWeight` to `CATCH_FAIL_SAVE_WEIGHT` (0.25).
+ *  - Split decisions or ties scale `qualityWeight` by actual consistency while staying unverified.
  */
 export function evaluateBlindAB(
   trials: readonly BlindABTrial[],
@@ -163,9 +238,25 @@ export function evaluateBlindAB(
   let baselineWins = 0;
   let tieCount = 0;
   let completedTrials = 0;
+  let realTotalTrials = 0;
+  let catchTrialCount = 0;
+  let catchCompleted = 0;
+  let catchPassedCount = 0;
 
   for (let i = 0; i < trials.length; i++) {
     const t = trials[i]!;
+    if (t.isCatchTrial) {
+      catchTrialCount++;
+      if (t.chosenSlot !== null) {
+        catchCompleted++;
+        if (t.chosenSlot === 'tie') {
+          catchPassedCount++;
+        }
+      }
+      continue;
+    }
+
+    realTotalTrials++;
     if (t.chosenRole === 'tuned') {
       tunedWins++;
       completedTrials++;
@@ -178,7 +269,12 @@ export function evaluateBlindAB(
     }
   }
 
-  const totalTrials = trials.length;
+  const catchTrialPassed: boolean | null =
+    catchTrialCount === 0
+      ? null
+      : catchCompleted === 0
+        ? null
+        : catchPassedCount === catchCompleted;
 
   if (skipped) {
     return {
@@ -189,12 +285,13 @@ export function evaluateBlindAB(
       baselineWins,
       tieCount,
       completedTrials,
-      totalTrials,
+      totalTrials: realTotalTrials,
+      ...(catchTrialCount > 0 ? { catchTrialCount, catchTrialPassed } : {}),
     };
   }
 
-  // Bug fix #2: empty / 0 completed trials can NEVER be verified or carry positive weight
-  if (totalTrials === 0 || completedTrials === 0) {
+  // Empty / 0 completed real trials can NEVER be verified or carry positive weight
+  if (realTotalTrials === 0 || completedTrials === 0) {
     return {
       outcome: 'inconclusive',
       qualityWeight: 0,
@@ -203,13 +300,15 @@ export function evaluateBlindAB(
       baselineWins,
       tieCount,
       completedTrials: 0,
-      totalTrials,
+      totalTrials: realTotalTrials,
+      ...(catchTrialCount > 0 ? { catchTrialCount, catchTrialPassed } : {}),
     };
   }
 
-  const enoughTrials = totalTrials >= BLIND_AB_TRIAL_COUNT;
+  const enoughTrials = realTotalTrials >= BLIND_AB_TRIAL_COUNT;
+  const catchFailed = catchTrialPassed === false;
 
-  if (enoughTrials && tunedWins === totalTrials) {
+  if (enoughTrials && tunedWins === realTotalTrials && !catchFailed) {
     return {
       outcome: 'tuned_preferred',
       qualityWeight: 1.0,
@@ -218,11 +317,12 @@ export function evaluateBlindAB(
       baselineWins,
       tieCount,
       completedTrials,
-      totalTrials,
+      totalTrials: realTotalTrials,
+      ...(catchTrialCount > 0 ? { catchTrialCount, catchTrialPassed } : {}),
     };
   }
 
-  if (enoughTrials && baselineWins === totalTrials) {
+  if (enoughTrials && baselineWins === realTotalTrials && !catchFailed) {
     return {
       outcome: 'baseline_preferred',
       qualityWeight: 1.0,
@@ -231,19 +331,33 @@ export function evaluateBlindAB(
       baselineWins,
       tieCount,
       completedTrials,
-      totalTrials,
+      totalTrials: realTotalTrials,
+      ...(catchTrialCount > 0 ? { catchTrialCount, catchTrialPassed } : {}),
     };
   }
 
+  // Consistency-reflective inconclusive weight:
+  // If catch trial failed -> cap strictly at CATCH_FAIL_SAVE_WEIGHT (0.25).
+  // Otherwise scale smoothly around INCONCLUSIVE_SAVE_WEIGHT (0.35) by consistency.
+  const dominantWins = Math.max(tunedWins, baselineWins);
+  const consistency = completedTrials > 0 ? dominantWins / completedTrials : 0;
+  const consistencyWeight = catchFailed
+    ? CATCH_FAIL_SAVE_WEIGHT
+    : Math.round((0.2 + consistency * 0.2) * 100) / 100;
+
   return {
     outcome: 'inconclusive',
-    qualityWeight: INCONCLUSIVE_SAVE_WEIGHT,
+    qualityWeight:
+      !catchFailed && consistency === 0.8 && realTotalTrials === BLIND_AB_TRIAL_COUNT
+        ? INCONCLUSIVE_SAVE_WEIGHT
+        : consistencyWeight,
     blindVerified: false,
     tunedWins,
     baselineWins,
     tieCount,
     completedTrials,
-    totalTrials,
+    totalTrials: realTotalTrials,
+    ...(catchTrialCount > 0 ? { catchTrialCount, catchTrialPassed } : {}),
   };
 }
 

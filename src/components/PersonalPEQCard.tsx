@@ -36,6 +36,8 @@ export interface PersonalPEQCardProps {
   sampleRate?: number;
   mode: ConsolidationMode;
   onModeChange: (mode: ConsolidationMode) => void;
+  constraints?: ExportHardwareConstraints;
+  onConstraintsChange?: (constraints: ExportHardwareConstraints) => void;
   preview10Band?: boolean;
   onPreview10BandChange?: (enabled: boolean) => void;
   compact?: boolean;
@@ -61,7 +63,7 @@ function rmseBadgeClass(tier: RmseQualityTier): string {
  * Full Jobs-era dark OLED Hardware-Aware Personal PEQ Card:
  *  - Export-only hardware profile selector: Standard 10-Band | TWS 5-Band PK | Custom
  *  - Conditional `Penuh` | `Laras` | `Peak/Dip` switcher (rendered ONLY when active Layer B exists)
- *  - Live `Enjin Penuh` vs `Pratonton PEQ 10-Band` toggle when viewing the active IEM
+ *  - Live `Enjin Penuh` vs Hardware-Synced PEQ Preview toggle when viewing the active IEM
  *  - Honest RMSE quality badge + 1-line Wavelet pre-consolidation note
  *  - 1-tap Salin PEQ, Muat Turun AutoEq .txt, and Eksport Wavelet 127-band GraphicEQ .txt
  *
@@ -77,6 +79,8 @@ export function PersonalPEQCard({
   sampleRate = DEFAULT_SAMPLE_RATE,
   mode,
   onModeChange,
+  constraints,
+  onConstraintsChange,
   preview10Band = false,
   onPreview10BandChange,
   compact = false,
@@ -86,26 +90,46 @@ export function PersonalPEQCard({
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
-  // Hardware-aware export constraints (lives strictly inside the Export card)
-  const [presetId, setPresetId] = useState<ExportPresetId>('standard10');
-  const [customBands, setCustomBands] = useState<number>(5);
-  const [customAllowShelves, setCustomAllowShelves] = useState<boolean>(false);
-  const [customMaxGain, setCustomMaxGain] = useState<number>(12);
-  const [customMaxQ, setCustomMaxQ] = useState<number>(8);
+  // Local fallback constraints when inspecting a non-active historical IEM
+  const [localConstraints, setLocalConstraints] = useState<ExportHardwareConstraints>(
+    EXPORT_HARDWARE_PRESETS.standard10,
+  );
+  const hardwareConstraints = constraints ?? localConstraints;
+  const presetId = hardwareConstraints.presetId;
 
-  const hardwareConstraints = useMemo<ExportHardwareConstraints>(() => {
-    if (presetId === 'standard10') return EXPORT_HARDWARE_PRESETS.standard10;
-    if (presetId === 'tws5pk') return EXPORT_HARDWARE_PRESETS.tws5pk;
-    return {
+  const updateConstraints = (next: ExportHardwareConstraints) => {
+    if (onConstraintsChange) {
+      onConstraintsChange(next);
+    } else {
+      setLocalConstraints(next);
+    }
+  };
+
+  const handleSelectPreset = (nextPreset: ExportPresetId) => {
+    if (nextPreset === 'standard10') {
+      updateConstraints(EXPORT_HARDWARE_PRESETS.standard10);
+    } else if (nextPreset === 'tws5pk') {
+      updateConstraints(EXPORT_HARDWARE_PRESETS.tws5pk);
+    } else {
+      updateConstraints({
+        ...hardwareConstraints,
+        presetId: 'custom',
+      });
+    }
+  };
+
+  const updateCustomField = (patch: Partial<ExportHardwareConstraints>) => {
+    const nextMinQ = patch.minQ ?? hardwareConstraints.minQ;
+    const rawMaxQ = patch.maxQ ?? hardwareConstraints.maxQ;
+    const nextMaxQ = Math.max(nextMinQ + 0.5, rawMaxQ);
+    updateConstraints({
+      ...hardwareConstraints,
+      ...patch,
       presetId: 'custom',
-      maxBands: customBands,
-      allowShelves: customAllowShelves,
-      minGain: -customMaxGain,
-      maxGain: customMaxGain,
-      minQ: 0.5,
-      maxQ: customMaxQ,
-    };
-  }, [presetId, customBands, customAllowShelves, customMaxGain, customMaxQ]);
+      minQ: nextMinQ,
+      maxQ: nextMaxQ,
+    });
+  };
 
   const activeLayerB = useMemo(
     () => layerBFilters.filter((f) => f.enabled && Math.abs(f.gain) > 1e-9),
@@ -285,7 +309,7 @@ export function PersonalPEQCard({
               <button
                 key={p.id}
                 type="button"
-                onClick={() => setPresetId(p.id)}
+                onClick={() => handleSelectPreset(p.id)}
                 className={`py-1.5 px-1 rounded-lg text-[11px] font-medium transition truncate ${
                   presetId === p.id
                     ? 'bg-[var(--color-surface-2)] text-[var(--color-text-primary)] border border-white/[0.12]'
@@ -307,12 +331,12 @@ export function PersonalPEQCard({
                     min={1}
                     max={10}
                     step={1}
-                    value={customBands}
-                    onChange={(e) => setCustomBands(Number(e.target.value))}
+                    value={hardwareConstraints.maxBands}
+                    onChange={(e) => updateCustomField({ maxBands: Number(e.target.value) })}
                     className="w-24 accent-[var(--color-accent)]"
                   />
-                  <span className="w-6 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
-                    {customBands}
+                  <span className="w-10 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
+                    {hardwareConstraints.maxBands}
                   </span>
                 </div>
               </div>
@@ -324,9 +348,9 @@ export function PersonalPEQCard({
                 <div className="inline-flex p-0.5 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
                   <button
                     type="button"
-                    onClick={() => setCustomAllowShelves(false)}
+                    onClick={() => updateCustomField({ allowShelves: false })}
                     className={`px-2 py-0.5 rounded-md text-[10px] font-medium ${
-                      !customAllowShelves
+                      !hardwareConstraints.allowShelves
                         ? 'bg-[var(--color-accent)] text-white'
                         : 'text-[var(--color-text-muted)]'
                     }`}
@@ -335,9 +359,9 @@ export function PersonalPEQCard({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCustomAllowShelves(true)}
+                    onClick={() => updateCustomField({ allowShelves: true })}
                     className={`px-2 py-0.5 rounded-md text-[10px] font-medium ${
-                      customAllowShelves
+                      hardwareConstraints.allowShelves
                         ? 'bg-[var(--color-accent)] text-white'
                         : 'text-[var(--color-text-muted)]'
                     }`}
@@ -349,38 +373,76 @@ export function PersonalPEQCard({
 
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--color-text-muted)]">
-                  {t.peqCard.customGainRangeLabel}
+                  {t.peqCard.customMinGainLabel}
                 </span>
                 <div className="flex items-center gap-2">
                   <input
                     type="range"
-                    min={3}
-                    max={15}
+                    min={-24}
+                    max={-1}
                     step={1}
-                    value={customMaxGain}
-                    onChange={(e) => setCustomMaxGain(Number(e.target.value))}
+                    value={hardwareConstraints.minGain}
+                    onChange={(e) => updateCustomField({ minGain: Number(e.target.value) })}
                     className="w-24 accent-[var(--color-accent)]"
                   />
                   <span className="w-10 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
-                    ±{customMaxGain}
+                    {hardwareConstraints.minGain}
                   </span>
                 </div>
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--color-text-muted)]">{t.peqCard.customQRangeLabel}</span>
+                <span className="text-[var(--color-text-muted)]">
+                  {t.peqCard.customMaxGainLabel}
+                </span>
                 <div className="flex items-center gap-2">
                   <input
                     type="range"
-                    min={2}
-                    max={12}
+                    min={1}
+                    max={24}
                     step={1}
-                    value={customMaxQ}
-                    onChange={(e) => setCustomMaxQ(Number(e.target.value))}
+                    value={hardwareConstraints.maxGain}
+                    onChange={(e) => updateCustomField({ maxGain: Number(e.target.value) })}
                     className="w-24 accent-[var(--color-accent)]"
                   />
                   <span className="w-10 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
-                    ≤{customMaxQ}
+                    +{hardwareConstraints.maxGain}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--color-text-muted)]">{t.peqCard.customMinQLabel}</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={4.0}
+                    step={0.1}
+                    value={hardwareConstraints.minQ}
+                    onChange={(e) => updateCustomField({ minQ: Number(e.target.value) })}
+                    className="w-24 accent-[var(--color-accent)]"
+                  />
+                  <span className="w-10 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
+                    {hardwareConstraints.minQ.toFixed(1)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--color-text-muted)]">{t.peqCard.customMaxQLabel}</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={1.0}
+                    max={18.0}
+                    step={0.5}
+                    value={hardwareConstraints.maxQ}
+                    onChange={(e) => updateCustomField({ maxQ: Number(e.target.value) })}
+                    className="w-24 accent-[var(--color-accent)]"
+                  />
+                  <span className="w-10 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
+                    {hardwareConstraints.maxQ.toFixed(1)}
                   </span>
                 </div>
               </div>
@@ -409,7 +471,7 @@ export function PersonalPEQCard({
         </div>
       )}
 
-      {/* Live 10-Band Preview Audition Toggle */}
+      {/* Live Hardware-Synced PEQ Preview Audition Toggle */}
       {isActiveIem && onPreview10BandChange ? (
         <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
           <button
@@ -432,7 +494,7 @@ export function PersonalPEQCard({
                 : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
             }`}
           >
-            {t.confirmSheet.branch10Band}
+            {t.peqCard.branchPreview(result.maxBands, !hardwareConstraints.allowShelves)}
           </button>
         </div>
       ) : (

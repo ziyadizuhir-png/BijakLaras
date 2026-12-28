@@ -92,8 +92,10 @@ export function PeakDipSheet() {
     toggleLayerBFilter,
     deleteLayerBFilter,
     markLayerBReviewed,
+    markLayerBFilterReviewed,
     setLayerBBypassed,
     setConsolidationMode,
+    setExportConstraints,
     setPreview10Band,
     setAuditionMode,
     ensureMusicPlaying,
@@ -286,10 +288,12 @@ export function PeakDipSheet() {
       candidateFc: targetFc,
       candidateGain: overrides?.gain,
       candidateQ: overrides?.q,
+      layer0Filters,
+      layerA: state.layerA,
       sampleRate: activeSampleRate,
     });
 
-    if (overlap.hasOverlap && overlap.dominantFilter) {
+    if (overlap.shouldWarn) {
       setPendingOverlap({ kind, targetFc, overrides, overlap });
       return;
     }
@@ -313,6 +317,7 @@ export function PeakDipSheet() {
   };
 
   const handleConfirmFilter = (confirmedFilter: LayerBFilter) => {
+    markLayerBFilterReviewed(confirmedFilter.id);
     setLocalSweepBounds(null);
     setExpandedFilterId(null);
     setRefinementHeadroomLock(false);
@@ -822,24 +827,42 @@ export function PeakDipSheet() {
           {ms.peakDipSheet.peakFirstHint}
         </p>
 
-        {pendingOverlap && pendingOverlap.overlap.dominantFilter && (
+        {pendingOverlap && (
           <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-caution)]/40 p-3.5 space-y-2.5">
             <div className="flex items-start justify-between gap-2">
               <div className="space-y-1">
                 <p className="text-[12px] font-semibold text-[var(--color-caution)]">
                   {ms.peakDipSheet.overlapTitle}
                 </p>
-                <p className="text-[11px] leading-snug text-[var(--color-text-primary)] tabular-nums">
-                  {ms.peakDipSheet.overlapMessage(
-                    pendingOverlap.overlap.dominantFilter.fc,
-                    pendingOverlap.overlap.dominantResponseDb,
+                {pendingOverlap.overlap.dominantFilter && (
+                  <p className="text-[11px] leading-snug text-[var(--color-text-primary)] tabular-nums">
+                    {ms.peakDipSheet.overlapMessage(
+                      pendingOverlap.overlap.dominantFilter.fc,
+                      pendingOverlap.overlap.dominantResponseDb,
+                    )}
+                  </p>
+                )}
+                {pendingOverlap.overlap.hasCancellation &&
+                  pendingOverlap.overlap.cancellingFilters[0] && (
+                    <p className="text-[11px] leading-snug text-[var(--color-caution)] tabular-nums">
+                      {ms.peakDipSheet.overlapCancellationWarning(
+                        pendingOverlap.overlap.cancellingFilters[0].filter.fc,
+                        pendingOverlap.overlap.cancellingFilters[0].peakInBandDb,
+                      )}
+                    </p>
                   )}
-                </p>
                 {pendingOverlap.overlap.exceedsPracticalLimit && (
                   <p className="text-[11px] leading-snug text-[var(--color-caution)] tabular-nums">
                     {ms.peakDipSheet.overlapLimitWarning(
-                      pendingOverlap.overlap.combinedGainAtFcDb,
-                      pendingOverlap.overlap.practicalLimitDb,
+                      pendingOverlap.overlap.cumulativeBoostWarning ||
+                        pendingOverlap.overlap.excessiveCutWarning
+                        ? pendingOverlap.overlap.combinedTotalExtremeDb
+                        : pendingOverlap.overlap.combinedLayerBExtremeDb,
+                      pendingOverlap.overlap.cumulativeBoostWarning
+                        ? 10.0
+                        : pendingOverlap.overlap.excessiveCutWarning
+                          ? -12.0
+                          : pendingOverlap.overlap.practicalLimitDb,
                     )}
                   </p>
                 )}
@@ -853,22 +876,34 @@ export function PeakDipSheet() {
                 ✕
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const dom = pendingOverlap.overlap.dominantFilter;
-                  if (dom) {
-                    setExpandedFilterId(dom.id);
-                    setSweepFrequency(dom.fc);
-                    setRefinementHeadroomLock(true);
-                  }
-                  setPendingOverlap(null);
-                }}
-                className="h-9 rounded-lg bg-[var(--color-accent)] text-white text-[12px] font-semibold active:scale-[0.98] transition"
-              >
-                {ms.peakDipSheet.overlapEditExisting}
-              </button>
+            <div
+              className={`grid gap-2 ${
+                pendingOverlap.overlap.dominantFilter ||
+                pendingOverlap.overlap.cancellingFilters[0]
+                  ? 'grid-cols-2'
+                  : 'grid-cols-1'
+              }`}
+            >
+              {(pendingOverlap.overlap.dominantFilter ||
+                pendingOverlap.overlap.cancellingFilters[0]) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const dom =
+                      pendingOverlap.overlap.dominantFilter ??
+                      pendingOverlap.overlap.cancellingFilters[0]?.filter;
+                    if (dom) {
+                      setExpandedFilterId(dom.id);
+                      setSweepFrequency(dom.fc);
+                      setRefinementHeadroomLock(true);
+                    }
+                    setPendingOverlap(null);
+                  }}
+                  className="h-9 rounded-lg bg-[var(--color-accent)] text-white text-[12px] font-semibold active:scale-[0.98] transition"
+                >
+                  {ms.peakDipSheet.overlapEditExisting}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -1222,6 +1257,8 @@ export function PeakDipSheet() {
         sampleRate={state.engineStatus.sampleRate}
         mode={state.consolidationMode}
         onModeChange={setConsolidationMode}
+        constraints={state.exportConstraints}
+        onConstraintsChange={setExportConstraints}
         preview10Band={state.preview10Band}
         onPreview10BandChange={
           state.engineStatus.refinementHeadroomLocked

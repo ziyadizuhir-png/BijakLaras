@@ -469,10 +469,7 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
       : roundTo1Decimal(computeAutoPreamp(consolidatedResp, DEFAULT_PREAMP_MARGIN_DB));
   const headroomWarning = preampDb < HEADROOM_WARNING_THRESHOLD_DB;
 
-  const { rmseDb, maxErrorDb } =
-    mode === 'sweepOnly' && exactActiveB.length === layerBFilters.filter((f) => f.enabled && Math.abs(f.gain) > 1e-9).length
-      ? { rmseDb: 0, maxErrorDb: 0 }
-      : computeErrorStats(targetResp, consolidatedResp);
+  const { rmseDb, maxErrorDb } = computeErrorStats(targetResp, consolidatedResp);
 
   const result: ConsolidationResult = {
     mode,

@@ -71,9 +71,11 @@ export const ms = {
     optionA: 'Pilihan A',
     optionB: 'Pilihan B',
     noDifference: 'Tiada Beza',
-    confirmPick: 'Pilih Ini',
+    confirmPick: 'Sahkan Pilihan',
+    pickLabel: 'Pilihan Anda',
     pickHint: 'Ketik Pilihan A atau Pilihan B untuk dengar secara langsung dahulu.',
-    listenBothHint: 'Dengar kedua-dua Pilihan A dan Pilihan B semasa lagu dimainkan sebelum memilih.',
+    listenBothHint:
+      'Dengar kedua-dua Pilihan A dan Pilihan B sekurang-kurangnya 3 saat semasa muzik dimainkan sebelum memilih.',
     noTrackWarning:
       'Tiada lagu dimuatkan — muat naik lagu di tab Laras untuk ujian buta, atau langkau ujian.',
     startMusicButton: 'Mainkan Lagu Untuk Banding',
@@ -178,6 +180,8 @@ export const ms = {
       `Penapis sedia ada pada ${Math.round(existingFcHz).toLocaleString('en-US')} Hz masih memberi kesan ${responseDb > 0 ? `+${responseDb.toFixed(1)}` : responseDb.toFixed(1)} dB di kawasan ini.`,
     overlapLimitWarning: (combinedDb: number, limitDb: number) =>
       `Amaran: jumlah gabungan (${combinedDb > 0 ? `+${combinedDb.toFixed(1)}` : combinedDb.toFixed(1)} dB) melebihi had praktikal (${limitDb > 0 ? `+${limitDb.toFixed(1)}` : limitDb.toFixed(1)} dB).`,
+    overlapCancellationWarning: (existingFcHz: number, responseDb: number) =>
+      `Amaran pembatalan: penapis berlawanan arah pada ${Math.round(existingFcHz).toLocaleString('en-US')} Hz (${responseDb > 0 ? `+${responseDb.toFixed(1)}` : responseDb.toFixed(1)} dB) bertindih di jalur ini.`,
     overlapEditExisting: 'Laras Penapis Sedia Ada',
     overlapAddSeparately: 'Tambah Asing',
     overlapCancel: 'Batal',
@@ -383,7 +387,13 @@ export const ms = {
     customPkOnly: 'PK Sahaja',
     customPkShelf: 'PK + Shelf',
     customGainRangeLabel: 'Had Gain (dB)',
+    customMinGainLabel: 'Gain Minimum (dB)',
+    customMaxGainLabel: 'Gain Maksimum (dB)',
     customQRangeLabel: 'Had Q',
+    customMinQLabel: 'Q Minimum',
+    customMaxQLabel: 'Q Maksimum',
+    branchPreview: (bands: number, pkOnly: boolean) =>
+      `Pratonton PEQ ${bands}-Band${pkOnly ? ' PK' : ''}`,
     loadToPreviewHint: 'Muatkan IEM ini untuk pratonton bunyi',
     sweepOnTunedNote: 'Diuji di atas EQ talaan — mod Penuh ialah padanan tepat.',
     flatNotice: 'Respons rata — tiada filter diperlukan (Preamp: 0.0 dB).',
