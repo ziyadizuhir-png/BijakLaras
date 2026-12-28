@@ -130,7 +130,7 @@ describe('Hybrid <= 10-Band PEQ Consolidator', () => {
     ];
     const layerA: LayerAState = {
       ...DEFAULT_LAYER_A,
-      air: 3.0,
+      air: 3.5,
     };
     const layerB: LayerBFilter[] = [
       createLayerBFilter('dip', 10000, 0, { id: 'dip-10k', gain: 2.5, q: 3.0 }),
@@ -144,7 +144,7 @@ describe('Hybrid <= 10-Band PEQ Consolidator', () => {
       mode: 'full',
     });
 
-    // Combined peak around 10 kHz is ~1.5 + ~2.4 + 2.5 ≈ 6.4 dB -> preamp ≈ -6.9 dB < -6.0 dB
+    // Combined peak around 10 kHz is ~1.5 + ~1.75 + 2.5 ≈ 5.8 dB (+ higher >10 kHz) -> preamp < -6.0 dB
     expect(res.preampDb).toBeLessThan(-6.0);
     expect(res.headroomWarning).toBe(true);
   });

@@ -310,6 +310,31 @@ function computeLayer0ForFR(
   };
 }
 
+const EXPORT_CONSTRAINTS_STORAGE_KEY = 'bijak-laras:export-constraints';
+
+function loadSavedExportConstraints(): ExportHardwareConstraints {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return DEFAULT_EXPORT_CONSTRAINTS;
+  }
+  try {
+    const raw = window.localStorage.getItem(EXPORT_CONSTRAINTS_STORAGE_KEY);
+    if (!raw) return DEFAULT_EXPORT_CONSTRAINTS;
+    const parsed = JSON.parse(raw) as Partial<ExportHardwareConstraints>;
+    return sanitizeExportConstraints(parsed);
+  } catch {
+    return DEFAULT_EXPORT_CONSTRAINTS;
+  }
+}
+
+function saveExportConstraints(constraints: ExportHardwareConstraints): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(EXPORT_CONSTRAINTS_STORAGE_KEY, JSON.stringify(constraints));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
 const initialState: AppState = {
   isHydrated: false,
   storageWarning: null,
@@ -330,7 +355,7 @@ const initialState: AppState = {
   preview10Band: false,
   sweepLockRestore: null,
   consolidationMode: 'full',
-  exportConstraints: DEFAULT_EXPORT_CONSTRAINTS,
+  exportConstraints: loadSavedExportConstraints(),
   masterVolumeNorm: DEFAULT_MASTER_VOLUME_NORM,
   sweepOffsetDb: 0,
   trackNormalizeEnabled: true,
@@ -1343,6 +1368,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         // Error already surfaced via reportStorageError; allow switching after reporting
       }
       sweepGenRef.current?.stop();
+      engineRef.current?.pause();
+      dispatch({ type: 'SET_PLAYING', isPlaying: false });
       engineRef.current?.setRefinementHeadroomLock(false);
 
       const record = state.iems.find((i) => i.id === iemId);
@@ -1909,7 +1936,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setExportConstraints = useCallback((constraints: ExportHardwareConstraints) => {
-    dispatch({ type: 'SET_EXPORT_CONSTRAINTS', constraints });
+    const sanitized = sanitizeExportConstraints(constraints);
+    saveExportConstraints(sanitized);
+    dispatch({ type: 'SET_EXPORT_CONSTRAINTS', constraints: sanitized });
   }, []);
 
   const setMasterVolumeNorm = useCallback((norm01: number) => {

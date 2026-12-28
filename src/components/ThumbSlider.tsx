@@ -117,7 +117,7 @@ export function ThumbSlider({
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = 0.25;
+    const step = 0.2;
     if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
       e.preventDefault();
       commitValue(Math.min(max, value + step));

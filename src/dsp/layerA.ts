@@ -6,7 +6,7 @@
  *  - bass  : LSC, Fc = 105 Hz,  Q = 0.707, range -4.0 to +6.0 dB
  *  - tilt  : Dual-shelf pair: LSC (400 Hz, Q = 0.5, -x) + HSC (2500 Hz, Q = 0.5, +x), x in [-3.0, +3.0] dB
  *  - vocal : PK,  Fc = 2500 Hz, Q = 1.0,   range -3.5 to +3.5 dB
- *  - air   : HSC, Fc = 8000 Hz, Q = 0.707, range -4.5 to +4.5 dB
+ *  - air   : HSC, Fc = 10000 Hz, Q = 0.707, range -4.5 to +4.5 dB
  */
 
 import type { LayerAState, PEQFilter } from '../types/index.ts';
@@ -16,7 +16,7 @@ export const LAYER_A_BOUNDS = {
   bass: { min: -4.0, max: 6.0, fc: 105, q: 0.707 },
   tilt: { min: -3.0, max: 3.0, lowFc: 400, highFc: 2500, q: 0.5 },
   vocal: { min: -3.5, max: 3.5, fc: 2500, q: 1.0 },
-  air: { min: -4.5, max: 4.5, fc: 8000, q: 0.707 },
+  air: { min: -4.5, max: 4.5, fc: 10000, q: 0.707 },
 } as const;
 
 export const DEFAULT_LAYER_A: LayerAState = {

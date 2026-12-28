@@ -361,6 +361,27 @@ export function validateLayerBFilters(raw: unknown, label: string): LayerBFilter
       }
       candidate.tunedBaseDbAtFc = quantizeBaseDb(obj.tunedBaseDbAtFc);
     }
+    if (obj.tunedBaseBandDb !== undefined && obj.tunedBaseBandDb !== null) {
+      if (typeof obj.tunedBaseBandDb !== 'object') {
+        throw new Error(`${itemLabel}.tunedBaseBandDb tidak sah.`);
+      }
+      const band = obj.tunedBaseBandDb as Record<string, unknown>;
+      if (
+        typeof band.low !== 'number' ||
+        !Number.isFinite(band.low) ||
+        typeof band.center !== 'number' ||
+        !Number.isFinite(band.center) ||
+        typeof band.high !== 'number' ||
+        !Number.isFinite(band.high)
+      ) {
+        throw new Error(`${itemLabel}.tunedBaseBandDb mengandungi nilai bukan nombor sah.`);
+      }
+      candidate.tunedBaseBandDb = {
+        low: quantizeBaseDb(band.low),
+        center: quantizeBaseDb(band.center),
+        high: quantizeBaseDb(band.high),
+      };
+    }
     return candidate;
   });
 }

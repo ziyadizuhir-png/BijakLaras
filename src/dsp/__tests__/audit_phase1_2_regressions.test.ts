@@ -186,7 +186,7 @@ describe('Technical Audit Fasa 1 & 2 Regressions', () => {
     const safeCoexist = detectLayerBOverlap({
       existingFilters: [],
       candidateKind: 'peak',
-      candidateFc: 8000,
+      candidateFc: 10000,
       candidateGain: -3.0,
       candidateQ: 6.0,
       layer0Filters: [],
@@ -337,5 +337,56 @@ describe('Technical Audit Fasa 1 & 2 Regressions', () => {
     expect(stdRes.allocationStrategy).toBe('hybrid');
     expect(stdRes.weightedRmseDb!).toBeLessThan(0.35);
     expect(stdRes.localResonanceErrorDb!).toBeLessThan(0.35);
+  });
+
+  it('Audit #1: turning preview10Band off and flattening EQ does NOT let stale cached consolidation drag down abMatchDb', () => {
+    clearConsolidationCache();
+    const freqs = createLogGrid();
+    const engine = new BijakLarasAudioEngine();
+
+    // 1. Enable preview10Band with heavy bass+air boost (drives preview preamp strongly negative)
+    engine.updateRouting({
+      eqState: {
+        layer0Filters: [],
+        layerA: { bass: 6.0, tilt: 0, vocal: 3.5, air: 4.5 },
+        layerBFilters: [],
+        freqs,
+      },
+      auditionMode: 'tuned',
+      preview10Band: true,
+      consolidationMode: 'full',
+    });
+
+    // 2. Turn preview10Band OFF, then flatten Layer A back to 0 dB
+    engine.updateRouting({
+      eqState: {
+        layer0Filters: [],
+        layerA: DEFAULT_LAYER_A,
+        layerBFilters: [],
+        freqs,
+      },
+      auditionMode: 'tuned',
+      preview10Band: false,
+      consolidationMode: 'full',
+    });
+
+    // Flat EQ with preview10Band off MUST have 0.00 dB abMatchDb (not dragged down by stale cache!)
+    expect(engine.getStatus().abMatchDb).toBeCloseTo(0, 4);
+  });
+
+  it('Audit #2: validateLayerBFilters preserves tunedBaseBandDb during backup restore', async () => {
+    const { validateLayerBFilters } = await import('../../db/serialization.ts');
+    const band = computeBaseResponseAcrossBand([], { ...DEFAULT_LAYER_A, air: 2.0 }, 9000, 5.0, 48000);
+    const f = createLayerBFilter('peak', 9000, 0, {
+      id: 'p-backup',
+      gain: -3.0,
+      q: 5.0,
+      tunedBaseDbAtFc: band.center,
+      tunedBaseBandDb: band,
+    });
+
+    const restored = validateLayerBFilters([f], 'draftLayerB');
+    expect(restored).toHaveLength(1);
+    expect(restored[0]!.tunedBaseBandDb).toEqual(band);
   });
 });

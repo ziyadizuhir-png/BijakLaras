@@ -336,10 +336,14 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
   const fullBranch = makePostPreamp([...activeLayer0, ...activeLayerA, ...activeLayerB], respFull);
   const preview10Branch = makePostPreamp(consolidation.filters, resp10Band);
 
-  // Align all audition modes to the lowest post-preamp midband floor so A/B matching
+  // Align audition modes to the lowest post-preamp midband floor so A/B matching
   // NEVER amplifies any branch above its Auto-Preamp headroom ceiling (abMatchDb <= 0).
-  const allBranches = [rawBranch, jm1Branch, layerBBypassBranch, fullBranch, preview10Branch];
-  const refFloorBranch = allBranches.reduce((lowest, cand) =>
+  // Exclude `preview10Branch` when `preview10Band` is inactive so deferred/cached
+  // consolidation never drags down the loudness floor of live branches.
+  const floorCandidates = preview10Band
+    ? [rawBranch, jm1Branch, layerBBypassBranch, fullBranch, preview10Branch]
+    : [rawBranch, jm1Branch, layerBBypassBranch, fullBranch];
+  const refFloorBranch = floorCandidates.reduce((lowest, cand) =>
     cand.midbandDb < lowest.midbandDb ? cand : lowest,
   );
 

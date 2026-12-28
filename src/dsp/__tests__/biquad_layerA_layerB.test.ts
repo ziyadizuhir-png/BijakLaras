@@ -87,7 +87,7 @@ describe('Layer A fixed 4-control macro engine', () => {
       'LSC:400:0.5',
       'HSC:2500:0.5',
       'PK:2500:1',
-      'HSC:8000:0.707',
+      'HSC:10000:0.707',
     ]);
   });
 
@@ -416,13 +416,21 @@ describe('Layer B asymmetric Peak & Dip rules', () => {
       }),
     ).toBe(false);
 
-    // 2. Changing Air by +4.0 dB shifts 6628 Hz (below 8 kHz HSC corner) by >= 1.0 dB -> MUST mark stale
+    // 2. Changing Air by +4.0 dB shifts 9500 Hz (near 10 kHz HSC corner) by >= 1.0 dB -> MUST mark stale
     const airBoostedA = { ...DEFAULT_LAYER_A, air: 4.0 };
+    const baseAt9500 = computeBaseResponseAtFc(baseLayer0, initialA, 9500, 48000);
+    const filter9500 = createLayerBFilter('peak', 9500, 1, {
+      id: 'p-9500',
+      gain: -3.0,
+      q: 6.0,
+      tunedAtLayerA: initialA,
+      tunedBaseDbAtFc: baseAt9500,
+    });
     expect(
-      computeBaseResponseAtFc(baseLayer0, airBoostedA, 6628, 48000) - baseAt6628,
+      computeBaseResponseAtFc(baseLayer0, airBoostedA, 9500, 48000) - baseAt9500,
     ).toBeGreaterThanOrEqual(1.0);
     expect(
-      isLayerBFilterStale(filter6628, airBoostedA, undefined, 1.0, {
+      isLayerBFilterStale(filter9500, airBoostedA, undefined, 1.0, {
         layer0Filters: baseLayer0,
         sampleRate: 48000,
       }),

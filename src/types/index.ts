@@ -50,7 +50,7 @@ export interface LayerAState {
   tilt: number;
   /** Peaking at 2500 Hz, Q = 1.0 (-3.5 to +3.5 dB). */
   vocal: number;
-  /** High shelf at 8000 Hz, Q = 0.707 (-4.5 to +4.5 dB). */
+  /** High shelf at 10000 Hz, Q = 0.707 (-4.5 to +4.5 dB). */
   air: number;
 }
 
