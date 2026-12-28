@@ -2,6 +2,8 @@
 
 **Neutralkan ke JM-1, laras 4 kawalan mengikut telinga, dapat Personal PEQ (maks 10 band), dan bina profil bunyi peribadi merentas pelbagai IEM — terus dari telefon anda.**
 
+**Buka Terus (PWA):** [https://ziyadizuhir-png.github.io/BijakLaras/](https://ziyadizuhir-png.github.io/BijakLaras/)
+
 **Bijak Laras** ialah aplikasi web lokal (*local-first PWA*) berreka bentuk gelap minimalis yang direka untuk kegunaan satu tangan pada telefon pintar. Semua pemprosesan audio, analisis spektrum FFT, pengiraan AutoEQ, dan penyimpanan profil dijalankan secara lokal pada peranti tanpa menghantar fail muzik atau data ke internet.
 
 ---
@@ -87,9 +89,10 @@ Bagi setiap IEM yang diuji — termasuk IEM pertama — Bijak Laras terus menjan
 ---
 
 ## Pasang Sebagai App (Offline PWA)
-- **Android / Chrome / Edge:** Buka Bijak Laras, ketik ikon **Tetapan** → **Pasang Aplikasi** (atau menu pelayar → *Install app*).
-- **iOS Safari:** Ketik ikon **Kongsi (*Share*)** → **Tambah ke Skrin Utama (*Add to Home Screen*)**.
-- Setelah dipasang, keseluruhan enjin DSP, target JM-1, dan pangkalan data IndexedDB beroperasi 100% secara offline tanpa sambungan internet.
+1. Buka [https://ziyadizuhir-png.github.io/BijakLaras/](https://ziyadizuhir-png.github.io/BijakLaras/) sekali semasa ada sambungan internet supaya fail aplikasi disimpan ke cache.
+2. **Android (Chrome):** Buka ikon tetapan (gear) → **Pasang Aplikasi** *(atau menu Chrome → Install app)*.
+3. **iOS (Safari):** Tekan **Share → Add to Home Screen**.
+4. Selepas dipasang, aplikasi boleh dibuka dari skrin utama dalam mod offline / *Airplane Mode* bersama data IEM dan lagu lokal anda.
 
 ---
 

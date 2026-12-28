@@ -4,6 +4,8 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  // GitHub Pages project site: https://ziyadizuhir-png.github.io/BijakLaras/
+  base: '/BijakLaras/',
   plugins: [
     react(),
     tailwindcss(),
@@ -16,8 +18,8 @@ export default defineConfig({
         description:
           'Cari bunyi IEM yang betul-betul sesuai dengan telinga sendiri — lokal tanpa cloud.',
         lang: 'ms',
-        start_url: '/',
-        scope: '/',
+        start_url: './',
+        scope: './',
         display: 'standalone',
         orientation: 'portrait',
         theme_color: '#000000',
@@ -49,7 +51,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,txt}'],
         cleanupOutdatedCaches: true,
         clientsClaim: false,
-        navigateFallback: '/index.html',
+        navigateFallback: 'index.html',
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
     }),
