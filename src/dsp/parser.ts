@@ -170,6 +170,8 @@ export function parseFRText(rawText: string, options: ParseFROptions = {}): FRCu
     normalizedAtHz: 1000,
     extrapolatedLow,
     extrapolatedHigh,
+    minMeasuredHz: minFreq,
+    maxMeasuredHz: maxFreq,
   };
 
   if (options.rigType !== undefined) {

@@ -11,6 +11,7 @@ import {
   isValidTargetKind,
   sanitizeListeningTrimDb,
   serializeFRCurve,
+  validateConfirmedPEQSnapshot,
   validateLayerAState,
   validateLayerBFilters,
   validatePEQFilter,
@@ -269,6 +270,9 @@ function validateSessionRecord(raw: unknown, idx: number): SessionRecord {
     obj.startingMySoundCount >= 0
   ) {
     record.startingMySoundCount = Math.round(obj.startingMySoundCount);
+  }
+  if (obj.peqSnapshot !== undefined && obj.peqSnapshot !== null) {
+    record.peqSnapshot = validateConfirmedPEQSnapshot(obj.peqSnapshot, `sesi[${idx}].peqSnapshot`);
   }
   return record;
 }

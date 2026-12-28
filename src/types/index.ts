@@ -22,6 +22,8 @@ export type LayerBKind = 'peak' | 'dip';
 
 export interface LayerBFilter extends PEQFilter {
   kind: LayerBKind;
+  /** Snapshot of Layer A when this specific Layer B filter was created, edited, or reviewed. */
+  tunedAtLayerA?: LayerAState;
 }
 
 /**
@@ -49,6 +51,10 @@ export interface FRCurve {
   normalizedAtHz: 1000;
   extrapolatedLow: boolean;
   extrapolatedHigh: boolean;
+  /** Lowest originally measured frequency in Hz before grid interpolation/extrapolation. */
+  minMeasuredHz?: number;
+  /** Highest originally measured frequency in Hz before grid interpolation/extrapolation. */
+  maxMeasuredHz?: number;
 }
 
 export type TargetKind = 'raw_df' | 'final_base_target';
@@ -96,6 +102,23 @@ export interface ConsolidationResult {
   maxErrorDb: number;
 }
 
+/**
+ * Immutable consolidated PEQ snapshot captured at the exact moment a session is confirmed.
+ * Guarantees historical sessions export the exact filters, preamp, sampleRate, and solver version
+ * verified by the user even if solver heuristics evolve later.
+ */
+export interface ConfirmedPEQSnapshot {
+  mode: ConsolidationMode;
+  filters: PEQFilter[];
+  preampDb: number;
+  sampleRate: number;
+  solverVersion: string;
+  bandCount: number;
+  headroomWarning: boolean;
+  rmseDb: number;
+  maxErrorDb: number;
+}
+
 export interface IEMSessionSnapshot {
   iemId: string;
   sessionId: string;
@@ -112,6 +135,8 @@ export interface IEMSessionSnapshot {
    * or exported Personal PEQ / Wavelet GraphicEQ calculations.
    */
   listeningTrimDb?: number;
+  /** Immutable consolidated PEQ snapshot saved at session confirmation time. */
+  peqSnapshot?: ConfirmedPEQSnapshot;
   qualityWeight: number;
   blindVerified: boolean;
   confirmedAt: number;

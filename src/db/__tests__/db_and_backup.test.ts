@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import Dexie from 'dexie';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FRCurve, RigType } from '../../types/index.ts';
 import {
@@ -27,6 +28,7 @@ import {
   parseAndValidateBackup,
   resetAllData,
   restoreBackup,
+  saveConfirmedSessionTx,
   serializeFRCurve,
   setSetting,
   SETTING_KEYS,
@@ -410,5 +412,108 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     const p5Sess = restoredSessions.find((s) => s.sessionId === 'sess-p5');
     expect(p5Sess?.startingMode).toBe('mySound');
     expect(p5Sess?.startingMySoundCount).toBe(3);
+  });
+
+  it('rejects reversed/non-ascending FR curves and invalid Layer B filters (HSC, 90 kHz, +50 dB, Q 100)', async () => {
+    const db = openFreshDb('backup-strict-invalid');
+    await upsertIEM(makeIemRecord('iem-valid'), db);
+    const valid = await exportBackupPayload(db);
+
+    // 1. Reversed FR frequency array rejected directly & via backup validator
+    const reversedFR = structuredClone(valid.data.iems[0]!.rawFR);
+    reversedFR.freqs.reverse();
+    expect(() => deserializeFRCurve(reversedFR)).toThrow(/menaik secara ketat/i);
+
+    const reversedBackup = structuredClone(valid);
+    reversedBackup.data.iems[0]!.rawFR.freqs.reverse();
+    const resReversed = parseAndValidateBackup(JSON.stringify(reversedBackup));
+    expect(resReversed.ok).toBe(false);
+
+    // 2. Invalid Layer B filter type (HSC), frequency (90 kHz), gain (+50 dB), and Q (100)
+    const invalidCases = [
+      { type: 'HSC', kind: 'peak', fc: 8000, gain: -3.0, q: 6.0 },
+      { type: 'PK', kind: 'peak', fc: 90000, gain: -3.0, q: 6.0 },
+      { type: 'PK', kind: 'dip', fc: 8000, gain: 50.0, q: 3.0 },
+      { type: 'PK', kind: 'peak', fc: 8000, gain: -3.0, q: 100 },
+    ];
+
+    for (const badFilter of invalidCases) {
+      const badBackup = JSON.parse(JSON.stringify(valid)) as {
+        data: { iems: Array<{ draftLayerB: Array<Record<string, unknown>> }> };
+      };
+      badBackup.data.iems[0]!.draftLayerB = [
+        {
+          id: 'bad-layerb',
+          enabled: true,
+          ...badFilter,
+        },
+      ];
+      const res = parseAndValidateBackup(JSON.stringify(badBackup));
+      expect(res.ok).toBe(false);
+    }
+  });
+
+  it('surfaces IndexedDB write failures as rejected errors instead of succeeding silently', async () => {
+    const db = openFreshDb('write-failure');
+    await db.open();
+    // Force a real write failure on sessions table transaction
+    const originalPut = db.sessions.put.bind(db.sessions);
+    db.sessions.put = () => Promise.reject(new Error('QuotaExceededError: Storan penuh')) as ReturnType<typeof originalPut>;
+
+    const sess = makeSessionRecord('sess-fail', 'iem-fail');
+    await expect(saveConfirmedSessionTx(sess, undefined, db)).rejects.toThrow(/QuotaExceededError/i);
+
+    // Restore and confirm session was NOT written silently
+    db.sessions.put = originalPut;
+    expect(await listSessions(undefined, db)).toHaveLength(0);
+  });
+
+  it('safely migrates a Dexie v1 database to v2 without losing sessions and backfills peqSnapshot & per-filter tunedAtLayerA', async () => {
+    const dbName = `test-migration-v1-v2-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    // Create a genuine v1 Dexie database with legacy records lacking peqSnapshot and per-filter tunedAtLayerA
+    const legacyDb = new Dexie(dbName);
+    legacyDb.version(1).stores({
+      iems: 'id, rigType, name, updatedAt',
+      sessions: 'sessionId, iemId, rigType, confirmedAt, [iemId+confirmedAt]',
+      customTargets: 'id, rigType, importedAt',
+      settings: 'key',
+    });
+    const legacyIem = makeIemRecord('iem-v1', {
+      tunedAtLayerA: { bass: 1.5, tilt: 0, vocal: 0, air: 0 },
+      draftLayerB: [
+        { id: 'b-v1', enabled: true, type: 'PK', kind: 'peak', fc: 8000, gain: -3.5, q: 6.0 },
+      ],
+    });
+    const legacySess = makeSessionRecord('sess-v1', 'iem-v1', {
+      layerA: { bass: 2.0, tilt: 0, vocal: 0, air: 1.0 },
+      layerB: [
+        { id: 'b-v1', enabled: true, type: 'PK', kind: 'peak', fc: 8000, gain: -3.5, q: 6.0 },
+      ],
+      tunedAtLayerA: { bass: 2.0, tilt: 0, vocal: 0, air: 1.0 },
+    });
+    await legacyDb.table('iems').put(legacyIem);
+    await legacyDb.table('sessions').put(legacySess);
+    legacyDb.close();
+
+    // Re-open using BijakLarasDB (v2) to trigger real Dexie v1 -> v2 upgrade
+    const upgraded = createDatabase(dbName);
+    openDbs.push(upgraded);
+    await upgraded.open();
+
+    const migratedIem = await getIEM('iem-v1', upgraded);
+    expect(migratedIem).toBeDefined();
+    expect(migratedIem?.draftLayerB[0]?.tunedAtLayerA).toEqual({ bass: 1.5, tilt: 0, vocal: 0, air: 0 });
+
+    const migratedSessions = await listSessions(undefined, upgraded);
+    expect(migratedSessions).toHaveLength(1);
+    const s = migratedSessions[0]!;
+    expect(s.sessionId).toBe('sess-v1');
+    expect(s.layerB[0]?.tunedAtLayerA).toEqual({ bass: 2.0, tilt: 0, vocal: 0, air: 1.0 });
+    expect(s.peqSnapshot).toBeDefined();
+    expect(s.peqSnapshot?.sampleRate).toBe(48000);
+    expect(s.peqSnapshot?.solverVersion).toContain('cd-rbj-v1');
+    expect(s.peqSnapshot?.filters.length).toBeGreaterThan(0);
+    expect(s.peqSnapshot?.filters.length).toBeLessThanOrEqual(10);
   });
 });

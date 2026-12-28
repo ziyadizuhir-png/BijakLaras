@@ -128,15 +128,23 @@ export function SettingsSheet() {
 
   const handleRestore = async (mode: 'merge' | 'replace') => {
     if (!pendingBackup) return;
-    await applyBackupRestore(pendingBackup.backup, mode);
-    setPendingBackup(null);
-    setConfirmReplace(false);
+    try {
+      await applyBackupRestore(pendingBackup.backup, mode);
+      setPendingBackup(null);
+      setConfirmReplace(false);
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : ms.settingsSheet.backupReadError);
+    }
   };
 
   const handleResetAll = async () => {
-    await resetAllAppData();
-    setConfirmResetStep(false);
-    close();
+    try {
+      await resetAllAppData();
+      setConfirmResetStep(false);
+      close();
+    } catch {
+      setConfirmResetStep(false);
+    }
   };
 
   return (
@@ -162,15 +170,22 @@ export function SettingsSheet() {
             </span>
           </div>
 
-          <div className="flex items-center justify-between px-3.5 py-2.5 text-[13px]">
-            <span className="text-[var(--color-text-muted)]">{ms.settingsSheet.dspModeLabel}</span>
-            <span className="font-medium text-[var(--color-text-primary)]">
-              {!state.engineStatus.initialized
-                ? ms.settingsSheet.dspModeWorklet
-                : state.engineStatus.usingWorklet
+          <div className="px-3.5 py-2.5 space-y-1">
+            <div className="flex items-center justify-between text-[13px]">
+              <span className="text-[var(--color-text-muted)]">{ms.settingsSheet.dspModeLabel}</span>
+              <span className="font-medium text-[var(--color-text-primary)]">
+                {!state.engineStatus.initialized
                   ? ms.settingsSheet.dspModeWorklet
-                  : ms.settingsSheet.dspModeFallback}
-            </span>
+                  : state.engineStatus.usingWorklet
+                    ? ms.settingsSheet.dspModeWorklet
+                    : ms.settingsSheet.dspModeFallback}
+              </span>
+            </div>
+            {state.engineStatus.initialized && !state.engineStatus.usingWorklet && (
+              <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
+                {ms.settingsSheet.dspModeFallbackNote}
+              </p>
+            )}
           </div>
 
           <div className="flex items-center justify-between gap-3 px-3.5 py-3">

@@ -10,6 +10,7 @@
  */
 
 import type { LayerAState, LayerBFilter, LayerBKind } from '../types/index.ts';
+import { clampLayerA, DEFAULT_STALE_THRESHOLD_DB, isLayerBStale } from './layerA.ts';
 
 export const MAX_LAYER_B_FILTERS = 10;
 export const SOFT_WARN_LAYER_B_COUNT = 4;
@@ -49,10 +50,52 @@ export interface CreateLayerBOverrides {
   enabled?: boolean;
   gain?: number;
   q?: number;
+  tunedAtLayerA?: LayerAState;
 }
 
 function clamp(val: number, min: number, max: number): number {
   return Math.min(Math.max(val, min), max);
+}
+
+/**
+ * Strictly validates that a Layer B filter uses type `PK` only and stays within
+ * the asymmetric Peak/Dip frequency, gain, and Q bounds defined by `layerB.ts`.
+ * Throws a clear Bahasa Melayu error on violation (used by backup/import validators).
+ */
+export function validateLayerBFilterBounds(filter: LayerBFilter, label = 'Layer B'): void {
+  if (filter.type !== 'PK') {
+    throw new Error(
+      `Jenis penapis ${label} tidak sah ("${String(filter.type)}"): penapis Peak & Dip hanya membenarkan jenis PK.`,
+    );
+  }
+  const bounds = LAYER_B_BOUNDS[filter.kind];
+  if (!bounds) {
+    throw new Error(`Kategori Peak/Dip pada ${label} tidak sah.`);
+  }
+  if (!Number.isFinite(filter.fc) || filter.fc < LAYER_B_MIN_FC || filter.fc > LAYER_B_MAX_FC) {
+    throw new Error(
+      `Frekuensi ${label} (${filter.fc} Hz) di luar julat sah (${LAYER_B_MIN_FC}–${LAYER_B_MAX_FC} Hz).`,
+    );
+  }
+  const eps = 1e-6;
+  if (
+    !Number.isFinite(filter.gain) ||
+    filter.gain < bounds.minGain - eps ||
+    filter.gain > bounds.maxGain + eps
+  ) {
+    throw new Error(
+      `Gain ${label} (${filter.gain} dB) di luar julat sah bagi ${filter.kind} (${bounds.minGain} hingga ${bounds.maxGain} dB).`,
+    );
+  }
+  if (
+    !Number.isFinite(filter.q) ||
+    filter.q < bounds.minQ - eps ||
+    filter.q > bounds.maxQ + eps
+  ) {
+    throw new Error(
+      `Nilai Q ${label} (${filter.q}) di luar julat sah bagi ${filter.kind} (${bounds.minQ} hingga ${bounds.maxQ}).`,
+    );
+  }
 }
 
 /**
@@ -70,13 +113,17 @@ export function clampLayerBFilter(filter: LayerBFilter): LayerBFilter {
     ? clamp(filter.q, bounds.minQ, bounds.maxQ)
     : bounds.defaultQ;
 
-  return {
+  const clamped: LayerBFilter = {
     ...filter,
     type: 'PK',
     fc,
     gain,
     q,
   };
+  if (filter.tunedAtLayerA) {
+    clamped.tunedAtLayerA = clampLayerA(filter.tunedAtLayerA);
+  }
+  return clamped;
 }
 
 /**
@@ -115,7 +162,7 @@ export function createLayerBFilter(
   const clampedGain = clamp(rawGain, bounds.minGain, bounds.maxGain);
   const clampedQ = clamp(rawQ, bounds.minQ, bounds.maxQ);
 
-  return {
+  const created: LayerBFilter = {
     id: overrides.id ?? `layerB-${kind}-${Math.round(clampedFc)}-${currentCount + 1}`,
     enabled: overrides.enabled ?? true,
     type: 'PK',
@@ -124,6 +171,44 @@ export function createLayerBFilter(
     gain: clampedGain,
     q: clampedQ,
   };
+  if (overrides.tunedAtLayerA) {
+    created.tunedAtLayerA = clampLayerA(overrides.tunedAtLayerA);
+  }
+  return created;
+}
+
+/**
+ * Checks whether an individual Layer B filter is stale relative to `currentLayerA`.
+ * Prefers the filter's own `tunedAtLayerA` metadata and falls back to a legacy
+ * session/IEM-level `fallbackSnapshot` only when per-filter metadata is absent.
+ */
+export function isLayerBFilterStale(
+  filter: LayerBFilter,
+  currentLayerA: LayerAState,
+  fallbackSnapshot?: LayerAState,
+  thresholdDb: number = DEFAULT_STALE_THRESHOLD_DB,
+): boolean {
+  const snapshot = filter.tunedAtLayerA ?? fallbackSnapshot;
+  return isLayerBStale(snapshot, currentLayerA, thresholdDb);
+}
+
+/**
+ * Returns true if ANY Layer B filter in the list is stale relative to `currentLayerA`.
+ * Editing or reviewing a single filter updates only that filter's `tunedAtLayerA`, so
+ * untouched stale filters remain flagged until they are individually reviewed.
+ */
+export function hasAnyStaleLayerBFilter(
+  filters: readonly LayerBFilter[],
+  currentLayerA: LayerAState,
+  fallbackSnapshot?: LayerAState,
+  thresholdDb: number = DEFAULT_STALE_THRESHOLD_DB,
+): boolean {
+  if (filters.length === 0) {
+    return false;
+  }
+  return filters.some((f) =>
+    isLayerBFilterStale(f, currentLayerA, fallbackSnapshot, thresholdDb),
+  );
 }
 
 /**

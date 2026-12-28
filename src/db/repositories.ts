@@ -141,6 +141,31 @@ export async function addConfirmedSession(
   return db.sessions.put(sanitized);
 }
 
+/**
+ * Atomically persists a confirmed session (and optionally resets the active IEM's draftLayerA)
+ * inside a single Dexie `rw` transaction. Throws on any IndexedDB write failure.
+ */
+export async function saveConfirmedSessionTx(
+  record: SessionRecord,
+  options?: { resetIemId?: string; resetDraftLayerA?: IEMRecord['draftLayerA'] },
+  db: BijakLarasDB = getDefaultDatabase(),
+): Promise<string> {
+  const sanitized: SessionRecord = {
+    ...record,
+    listeningTrimDb: sanitizeListeningTrimDb(record.listeningTrimDb),
+  };
+  return db.transaction('rw', db.sessions, db.iems, async () => {
+    const key = await db.sessions.put(sanitized);
+    if (options?.resetIemId && options.resetDraftLayerA) {
+      await db.iems.update(options.resetIemId, {
+        draftLayerA: { ...options.resetDraftLayerA },
+        updatedAt: Date.now(),
+      });
+    }
+    return key;
+  });
+}
+
 export async function deleteSession(
   sessionId: string,
   db: BijakLarasDB = getDefaultDatabase(),
@@ -222,7 +247,10 @@ export function toIEMSessionSnapshot(record: SessionRecord): IEMSessionSnapshot 
     rawFR: deserializeFRCurve(record.rawFR),
     layer0Filters: record.layer0Filters.map((f) => ({ ...f })),
     layerA: { ...record.layerA },
-    layerB: record.layerB.map((f) => ({ ...f })),
+    layerB: record.layerB.map((f) => ({
+      ...f,
+      ...(f.tunedAtLayerA ? { tunedAtLayerA: { ...f.tunedAtLayerA } } : {}),
+    })),
     listeningTrimDb: record.listeningTrimDb,
     qualityWeight: record.qualityWeight,
     blindVerified: record.blindVerified,
@@ -230,6 +258,12 @@ export function toIEMSessionSnapshot(record: SessionRecord): IEMSessionSnapshot 
   };
   if (record.tunedAtLayerA) {
     snapshot.tunedAtLayerA = { ...record.tunedAtLayerA };
+  }
+  if (record.peqSnapshot) {
+    snapshot.peqSnapshot = {
+      ...record.peqSnapshot,
+      filters: record.peqSnapshot.filters.map((f) => ({ ...f })),
+    };
   }
   return snapshot;
 }

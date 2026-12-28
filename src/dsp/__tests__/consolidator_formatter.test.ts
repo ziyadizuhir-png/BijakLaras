@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { LayerAState, LayerBFilter, PEQFilter } from '../../types/index.ts';
 import {
   cascadeMagnitudeDb,
+  clearConsolidationCache,
   consolidatePEQ,
   createLayerBFilter,
   createLogGrid,
   DEFAULT_LAYER_A,
   formatAutoEqPEQ,
   formatWaveletGraphicEQ,
+  getConsolidationCacheStats,
   MAX_PEQ_BANDS,
   WAVELET_127_FREQS,
 } from '../index.ts';
@@ -157,6 +159,33 @@ describe('Hybrid <= 10-Band PEQ Consolidator', () => {
     expect(res.preampDb).toBe(0);
     expect(res.headroomWarning).toBe(false);
     expect(formatAutoEqPEQ(res)).toBe('Preamp: 0.0 dB');
+  });
+
+  it('caches consolidation results by EQ state signature + sampleRate and invalidates on changes', () => {
+    clearConsolidationCache();
+    const input = {
+      layer0Filters: make8BandLayer0(),
+      layerA: { bass: 2.5, tilt: -1.0, vocal: 1.0, air: 1.5 },
+      layerBFilters: [createLayerBFilter('peak', 8000, 0, { id: 'p-cache', gain: -3.0, q: 6.0 })],
+      freqs,
+      mode: 'full' as const,
+      sampleRate: 48000,
+    };
+
+    const first = consolidatePEQ(input);
+    const statsAfterFirst = getConsolidationCacheStats();
+    expect(statsAfterFirst.misses).toBe(1);
+    expect(statsAfterFirst.hits).toBe(0);
+
+    // Identical state + sampleRate must hit cache cleanly
+    const second = consolidatePEQ(input);
+    expect(second).toEqual(first);
+    expect(getConsolidationCacheStats().hits).toBe(1);
+    expect(getConsolidationCacheStats().misses).toBe(1);
+
+    // Changing sampleRate must trigger a fresh miss
+    consolidatePEQ({ ...input, sampleRate: 44100 });
+    expect(getConsolidationCacheStats().misses).toBe(2);
   });
 });
 

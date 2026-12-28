@@ -14,7 +14,14 @@ export const DEFAULT_LAYER0_MAX_FILTERS = 8;
 export const AUTOEQ_FULL_FIT_MAX_HZ = 5000;
 export const AUTOEQ_TRANSITION_END_HZ = 5500;
 export const AUTOEQ_HPTF_SMOOTH_OCTAVES = 0.85;
+export const AUTOEQ_HPTF_MAX_GAIN_DB = 2.5;
 export const AUTOEQ_PRUNE_GAIN_DB = 0.15;
+export const AUTOEQ_GRID_REL_TOLERANCE = 1e-4;
+export const AUTOEQ_DIP_PROTECTION_Q_THRESHOLD = 1.4;
+export const AUTOEQ_DIP_PROTECTION_WEIGHT = 35.0;
+export const AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB = 1.0;
+export const AUTOEQ_DIP_PROMINENCE_WEIGHT = 4.0;
+export const AUTOEQ_DIP_PROMINENCE_HALF_BINS = 12; // 12 bins on 48-PPO grid = 1/4 octave
 
 export interface AutoEQOptions {
   maxFilters?: number;
@@ -31,6 +38,19 @@ export interface BandBounds {
   maxQ: number;
 }
 
+export interface CombinedResponseCap {
+  minHz: number;
+  maxAbsDb: number;
+  penaltyWeight?: number;
+}
+
+export interface DipProtectionConfig {
+  qThreshold: number;
+  weight: number;
+  prominenceThresholdDb?: number;
+  prominenceWeight?: number;
+}
+
 export interface GenericFitOptions {
   maxFilters: number;
   sampleRate?: number;
@@ -39,6 +59,8 @@ export interface GenericFitOptions {
   pruneThresholdDb?: number;
   weights?: Float64Array;
   boundsForFc?: (fc: number, type: FilterType) => BandBounds;
+  combinedResponseCap?: CombinedResponseCap;
+  dipProtection?: DipProtectionConfig;
 }
 
 interface InternalFilter {
@@ -93,23 +115,120 @@ function computeWeightedSse(
 ): number {
   let sse = 0;
   for (let i = 0; i < target.length; i++) {
+    const w = weights[i] ?? 1;
+    if (w <= 0) continue;
     const diff = (target[i] ?? 0) - (approx[i] ?? 0);
-    sse += (weights[i] ?? 1) * diff * diff;
+    sse += w * diff * diff;
   }
   return sse;
 }
 
-function computeResidualSse(
+function computeDipProtectionPenalty(
+  filter: InternalFilter,
+  dipProtection?: DipProtectionConfig,
+): number {
+  if (!dipProtection || filter.type !== 'PK' || filter.gain <= 0) {
+    return 0;
+  }
+  const excessQ = filter.q - dipProtection.qThreshold;
+  if (excessQ <= 0) {
+    return 0;
+  }
+  // Linear in positive gain (so stacking multiple narrow boosts never discounts the penalty)
+  // and quadratic in excess Q above qThreshold (zero penalty on broad tonal boosts and all cuts).
+  return dipProtection.weight * filter.gain * excessQ * excessQ;
+}
+
+/**
+ * Penalizes narrow positive peaks in the combined EQ curve (1/4-octave positive prominence > threshold),
+ * preventing multi-filter "Mexican-hat" workarounds (broad boost flanked by cuts) while leaving
+ * broad tonal corrections, shelves, and all narrow cuts unpenalized.
+ */
+function computePositiveProminencePenalty(
+  otherResp: Float64Array,
+  candResp: Float64Array | null,
+  dipProtection?: DipProtectionConfig,
+): number {
+  if (!dipProtection) return 0;
+  const promWeight = dipProtection.prominenceWeight ?? 0;
+  if (promWeight <= 0) return 0;
+  const promThresh = dipProtection.prominenceThresholdDb ?? AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB;
+  const n = otherResp.length;
+  const k = AUTOEQ_DIP_PROMINENCE_HALF_BINS;
+  if (n <= 2 * k) return 0;
+
+  let penalty = 0;
+  for (let i = k; i < n - k; i++) {
+    const val = (otherResp[i] ?? 0) + (candResp ? (candResp[i] ?? 0) : 0);
+    if (val <= promThresh) continue;
+    const left = (otherResp[i - k] ?? 0) + (candResp ? (candResp[i - k] ?? 0) : 0);
+    const right = (otherResp[i + k] ?? 0) + (candResp ? (candResp[i + k] ?? 0) : 0);
+    const prom = val - 0.5 * (left + right);
+    if (prom > promThresh) {
+      const ex = prom - promThresh;
+      penalty += promWeight * ex * ex;
+    }
+  }
+  return penalty;
+}
+
+function computeCandidateObjective(
   residualWithoutK: Float64Array,
+  otherResp: Float64Array,
   candResp: Float64Array,
   weights: Float64Array,
+  cand: InternalFilter,
+  capStartIdx: number,
+  cap?: CombinedResponseCap,
+  dipProtection?: DipProtectionConfig,
 ): number {
-  let sse = 0;
-  for (let i = 0; i < residualWithoutK.length; i++) {
-    const diff = (residualWithoutK[i] ?? 0) - (candResp[i] ?? 0);
-    sse += (weights[i] ?? 1) * diff * diff;
+  let cost = 0;
+  const n = residualWithoutK.length;
+  for (let i = 0; i < n; i++) {
+    const w = weights[i] ?? 1;
+    if (w > 0) {
+      const diff = (residualWithoutK[i] ?? 0) - (candResp[i] ?? 0);
+      cost += w * diff * diff;
+    }
   }
-  return sse;
+
+  if (cap && capStartIdx < n) {
+    const capWeight = cap.penaltyWeight ?? 200;
+    const limit = cap.maxAbsDb;
+    for (let i = capStartIdx; i < n; i++) {
+      const combined = Math.abs((otherResp[i] ?? 0) + (candResp[i] ?? 0));
+      if (combined > limit) {
+        const excess = combined - limit;
+        cost += capWeight * excess * excess;
+      }
+    }
+  }
+
+  cost += computeDipProtectionPenalty(cand, dipProtection);
+  cost += computePositiveProminencePenalty(otherResp, candResp, dipProtection);
+  return cost;
+}
+
+function computeCombinedCapPenalty(
+  totalResp: Float64Array,
+  capStartIdx: number,
+  cap?: CombinedResponseCap,
+  dipProtection?: DipProtectionConfig,
+): number {
+  let penalty = computePositiveProminencePenalty(totalResp, null, dipProtection);
+  if (!cap || capStartIdx >= totalResp.length) {
+    return penalty;
+  }
+  const capWeight = cap.penaltyWeight ?? 200;
+  const limit = cap.maxAbsDb;
+  for (let i = capStartIdx; i < totalResp.length; i++) {
+    const combined = Math.abs(totalResp[i] ?? 0);
+    if (combined > limit) {
+      const excess = combined - limit;
+      penalty += capWeight * excess * excess;
+    }
+  }
+  return penalty;
 }
 
 function clampFilterToBounds(
@@ -162,6 +281,96 @@ function estimateInitialQ(
 }
 
 /**
+ * Post-quantization hard safeguard ensuring combined cascade magnitude strictly satisfies
+ * `combinedResponseCap` (e.g. |H_total(f)| <= 2.5 dB for all f > 5,500 Hz).
+ */
+function enforceCombinedResponseCap(
+  filters: PEQFilter[],
+  freqs: Float64Array,
+  phi: Float64Array,
+  sampleRate: number,
+  cap: CombinedResponseCap,
+  capStartIdx: number,
+  pruneThresholdDb: number,
+): PEQFilter[] {
+  const n = freqs.length;
+  if (filters.length === 0 || capStartIdx >= n) {
+    return filters;
+  }
+
+  const working = filters.map((f) => ({ ...f }));
+  const resps = working.map(() => new Float64Array(n));
+  const combined = new Float64Array(n);
+
+  const recompute = (): void => {
+    combined.fill(0);
+    for (let k = 0; k < working.length; k++) {
+      evalBiquadFast(working[k]!, phi, sampleRate, resps[k]!);
+      const r = resps[k]!;
+      for (let i = capStartIdx; i < n; i++) {
+        combined[i] = (combined[i] ?? 0) + (r[i] ?? 0);
+      }
+    }
+  };
+
+  recompute();
+
+  for (let iter = 0; iter < 120; iter++) {
+    let worstIdx = -1;
+    let worstAbs = cap.maxAbsDb;
+    for (let i = capStartIdx; i < n; i++) {
+      const a = Math.abs(combined[i] ?? 0);
+      if (a > worstAbs + 1e-4) {
+        worstAbs = a;
+        worstIdx = i;
+      }
+    }
+    if (worstIdx < 0) {
+      break;
+    }
+
+    const excessSign = (combined[worstIdx] ?? 0) >= 0 ? 1 : -1;
+    // Prefer attenuating high-frequency filters first; fall back to any filter contributing same-sign excess
+    let bestFilterIdx = -1;
+    let bestContribution = 0;
+
+    for (const highOnly of [true, false]) {
+      for (let k = 0; k < working.length; k++) {
+        const f = working[k]!;
+        if (highOnly && f.fc < cap.minHz - 500) continue;
+        const contrib = (resps[k]![worstIdx] ?? 0) * excessSign;
+        if (contrib > bestContribution + 1e-6) {
+          bestContribution = contrib;
+          bestFilterIdx = k;
+        }
+      }
+      if (bestFilterIdx >= 0) break;
+    }
+
+    if (bestFilterIdx < 0) {
+      break;
+    }
+
+    const target = working[bestFilterIdx]!;
+    const step = target.gain > 0 ? -0.1 : 0.1;
+    const nextGain = roundTo1Decimal(target.gain + step);
+    if (Math.abs(nextGain) < pruneThresholdDb || Math.sign(nextGain) !== Math.sign(target.gain)) {
+      working.splice(bestFilterIdx, 1);
+      resps.splice(bestFilterIdx, 1);
+    } else {
+      target.gain = nextGain;
+    }
+
+    recompute();
+  }
+
+  return working.map((f, idx) => ({
+    ...f,
+    id: f.id.replace(/-\d+$/, `-${idx + 1}`),
+  }));
+}
+
+/**
  * Deterministic multi-band PEQ fitter:
  *   1. Greedy peak-error seeding (testing PK plus optional LSC/HSC candidates)
  *   2. Multi-scale coordinate descent joint refinement over (fc, gain, q)
@@ -178,6 +387,8 @@ export function fitTargetResponsePEQ(
     idPrefix = 'peq',
     allowShelves = true,
     pruneThresholdDb = AUTOEQ_PRUNE_GAIN_DB,
+    combinedResponseCap,
+    dipProtection,
   } = options;
 
   const n = freqs.length;
@@ -185,17 +396,33 @@ export function fitTargetResponsePEQ(
     return [];
   }
 
-  // Quick exit if target response is essentially flat
-  let maxAbsTarget = 0;
+  const weights = options.weights ?? new Float64Array(n).fill(1);
+
+  // Quick exit if weighted target response is essentially flat
+  let maxAbsWeightedTarget = 0;
+  let firstWeightedIdx = -1;
+  let lastWeightedIdx = -1;
   for (let i = 0; i < n; i++) {
+    if ((weights[i] ?? 1) <= 0) continue;
+    if (firstWeightedIdx < 0) firstWeightedIdx = i;
+    lastWeightedIdx = i;
     const a = Math.abs(targetResp[i] ?? 0);
-    if (a > maxAbsTarget) maxAbsTarget = a;
+    if (a > maxAbsWeightedTarget) maxAbsWeightedTarget = a;
   }
-  if (maxAbsTarget < pruneThresholdDb) {
+  if (firstWeightedIdx < 0 || maxAbsWeightedTarget < pruneThresholdDb) {
     return [];
   }
 
-  const weights = options.weights ?? new Float64Array(n).fill(1);
+  let capStartIdx = n;
+  if (combinedResponseCap) {
+    for (let i = 0; i < n; i++) {
+      if ((freqs[i] ?? 0) > combinedResponseCap.minHz) {
+        capStartIdx = i;
+        break;
+      }
+    }
+  }
+
   const boundsForFc =
     options.boundsForFc ??
     ((_fc: number, type: FilterType): BandBounds => ({
@@ -224,11 +451,21 @@ export function fitTargetResponsePEQ(
   const refineSingleFilter = (
     idx: number,
     residualWithoutK: Float64Array,
+    otherResp: Float64Array,
     stepScale: number,
   ): void => {
     let best = filters[idx]!;
     evalBiquadFast(best, phi, sampleRate, candBuf);
-    let bestSse = computeResidualSse(residualWithoutK, candBuf, weights);
+    let bestObj = computeCandidateObjective(
+      residualWithoutK,
+      otherResp,
+      candBuf,
+      weights,
+      best,
+      capStartIdx,
+      combinedResponseCap,
+      dipProtection,
+    );
 
     const fcSteps = [0.16 * stepScale, 0.06 * stepScale, 0.02 * stepScale, 0.007 * stepScale];
     const gainSteps = [1.5 * stepScale, 0.55 * stepScale, 0.18 * stepScale, 0.06 * stepScale];
@@ -248,10 +485,19 @@ export function fitTargetResponsePEQ(
           );
           if (cand.gain === best.gain) break;
           evalBiquadFast(cand, phi, sampleRate, candBuf);
-          const sse = computeResidualSse(residualWithoutK, candBuf, weights);
-          if (sse < bestSse - 1e-9) {
+          const obj = computeCandidateObjective(
+            residualWithoutK,
+            otherResp,
+            candBuf,
+            weights,
+            cand,
+            capStartIdx,
+            combinedResponseCap,
+            dipProtection,
+          );
+          if (obj < bestObj - 1e-9) {
             best = cand;
-            bestSse = sse;
+            bestObj = obj;
           } else {
             break;
           }
@@ -267,10 +513,19 @@ export function fitTargetResponsePEQ(
           );
           if (cand.fc === best.fc) break;
           evalBiquadFast(cand, phi, sampleRate, candBuf);
-          const sse = computeResidualSse(residualWithoutK, candBuf, weights);
-          if (sse < bestSse - 1e-9) {
+          const obj = computeCandidateObjective(
+            residualWithoutK,
+            otherResp,
+            candBuf,
+            weights,
+            cand,
+            capStartIdx,
+            combinedResponseCap,
+            dipProtection,
+          );
+          if (obj < bestObj - 1e-9) {
             best = cand;
-            bestSse = sse;
+            bestObj = obj;
           } else {
             break;
           }
@@ -286,10 +541,19 @@ export function fitTargetResponsePEQ(
           );
           if (cand.q === best.q) break;
           evalBiquadFast(cand, phi, sampleRate, candBuf);
-          const sse = computeResidualSse(residualWithoutK, candBuf, weights);
-          if (sse < bestSse - 1e-9) {
+          const obj = computeCandidateObjective(
+            residualWithoutK,
+            otherResp,
+            candBuf,
+            weights,
+            cand,
+            capStartIdx,
+            combinedResponseCap,
+            dipProtection,
+          );
+          if (obj < bestObj - 1e-9) {
             best = cand;
-            bestSse = sse;
+            bestObj = obj;
           } else {
             break;
           }
@@ -314,19 +578,20 @@ export function fitTargetResponsePEQ(
 
   const runJointRefinement = (passes: number): void => {
     const residualWithoutK = new Float64Array(n);
+    const otherResp = new Float64Array(n);
     for (let pass = 0; pass < passes; pass++) {
       const scale = Math.pow(0.6, pass);
       for (let k = 0; k < filters.length; k++) {
         const oldResp = filterResps[k]!;
         for (let i = 0; i < n; i++) {
-          residualWithoutK[i] =
-            (targetResp[i] ?? 0) - ((totalResp[i] ?? 0) - (oldResp[i] ?? 0));
+          const other = (totalResp[i] ?? 0) - (oldResp[i] ?? 0);
+          otherResp[i] = other;
+          residualWithoutK[i] = (targetResp[i] ?? 0) - other;
         }
-        refineSingleFilter(k, residualWithoutK, scale);
+        refineSingleFilter(k, residualWithoutK, otherResp, scale);
         const newResp = filterResps[k]!;
         for (let i = 0; i < n; i++) {
-          totalResp[i] =
-            (targetResp[i] ?? 0) - (residualWithoutK[i] ?? 0) + (newResp[i] ?? 0);
+          totalResp[i] = (otherResp[i] ?? 0) + (newResp[i] ?? 0);
         }
       }
       rebuildTotal();
@@ -339,10 +604,16 @@ export function fitTargetResponsePEQ(
     for (let i = 0; i < n; i++) {
       const r = (targetResp[i] ?? 0) - (totalResp[i] ?? 0);
       residual[i] = r;
-      currentSse += (weights[i] ?? 1) * r * r;
+      const w = weights[i] ?? 1;
+      if (w > 0) {
+        currentSse += w * r * r;
+      }
     }
+    const currentObj =
+      currentSse +
+      computeCombinedCapPenalty(totalResp, capStartIdx, combinedResponseCap, dipProtection);
 
-    // Collect top separated peak error indices (up to 4 peaks across spectrum)
+    // Collect top separated peak error indices (up to 4 peaks across weighted spectrum)
     const peakIndices: number[] = [];
     const usedMask = new Uint8Array(n);
 
@@ -351,7 +622,9 @@ export function fitTargetResponsePEQ(
       let bestScore = 0;
       for (let i = 0; i < n; i++) {
         if (usedMask[i]) continue;
-        const score = (weights[i] ?? 1) * Math.abs(residual[i] ?? 0);
+        const w = weights[i] ?? 1;
+        if (w <= 0) continue;
+        const score = w * Math.abs(residual[i] ?? 0);
         if (score > bestScore) {
           bestScore = score;
           bestIdx = i;
@@ -386,10 +659,12 @@ export function fitTargetResponsePEQ(
     }
 
     if (allowShelves) {
-      // Test Low Shelf seeds at canonical sub-bass / mid-bass / warmth corners
-      const lowAvg = residual[0] ?? 0;
-      if (Math.abs(lowAvg) >= pruneThresholdDb) {
+      // Test Low Shelf seeds from the lowest measured (weighted) bin
+      const lowFreq = freqs[firstWeightedIdx] ?? 20;
+      const lowAvg = residual[firstWeightedIdx] ?? 0;
+      if (lowFreq <= 400 && Math.abs(lowAvg) >= pruneThresholdDb) {
         for (const fc of [80, 105, 160, 280, 400]) {
+          if (fc < lowFreq * 0.9) continue;
           for (const q of [0.5, 0.707, 1.0]) {
             candidates.push(
               clampFilterToBounds({ type: 'LSC', fc, gain: lowAvg, q }, boundsForFc),
@@ -398,10 +673,12 @@ export function fitTargetResponsePEQ(
         }
       }
 
-      // Test High Shelf seeds at canonical brilliance / air / tilt corners
-      const highAvg = residual[n - 1] ?? 0;
-      if (Math.abs(highAvg) >= pruneThresholdDb) {
+      // Test High Shelf seeds from the highest measured (weighted) bin
+      const highFreq = freqs[lastWeightedIdx] ?? 20000;
+      const highAvg = residual[lastWeightedIdx] ?? 0;
+      if (highFreq >= 2500 && Math.abs(highAvg) >= pruneThresholdDb) {
         for (const fc of [2500, 4500, 6500, 8000, 10000]) {
+          if (fc > highFreq * 1.05) continue;
           for (const q of [0.5, 0.707, 1.0]) {
             candidates.push(
               clampFilterToBounds({ type: 'HSC', fc, gain: highAvg, q }, boundsForFc),
@@ -412,21 +689,30 @@ export function fitTargetResponsePEQ(
     }
 
     let bestCand: InternalFilter | null = null;
-    let bestCandSse = currentSse;
+    let bestCandObj = currentObj;
 
     for (let c = 0; c < candidates.length; c++) {
       const cand = candidates[c]!;
       if (Math.abs(cand.gain) < pruneThresholdDb * 0.5) continue;
       evalBiquadFast(cand, phi, sampleRate, candBuf);
-      const sse = computeResidualSse(residual, candBuf, weights);
-      if (sse < bestCandSse) {
-        bestCandSse = sse;
+      const obj = computeCandidateObjective(
+        residual,
+        totalResp,
+        candBuf,
+        weights,
+        cand,
+        capStartIdx,
+        combinedResponseCap,
+        dipProtection,
+      );
+      if (obj < bestCandObj) {
+        bestCandObj = obj;
         bestCand = cand;
       }
     }
 
-    // Stop if no candidate meaningfully reduces error
-    if (!bestCand || currentSse - bestCandSse < 1e-3) {
+    // Stop if no candidate meaningfully reduces objective
+    if (!bestCand || currentObj - bestCandObj < 1e-3) {
       break;
     }
 
@@ -434,8 +720,8 @@ export function fitTargetResponsePEQ(
     filters.push(bestCand);
     filterResps.push(respBuf);
 
-    // Immediately refine the newly placed filter against current residual
-    refineSingleFilter(filters.length - 1, residual, 1.0);
+    // Immediately refine the newly placed filter against current residual & otherResp (= totalResp)
+    refineSingleFilter(filters.length - 1, residual, totalResp, 1.0);
     rebuildTotal();
 
     // Quick joint adjustment every 2 bands to keep greedy residuals clean
@@ -470,7 +756,7 @@ export function fitTargetResponsePEQ(
   filters.sort((a, b) => a.fc - b.fc);
 
   // Final quantization to clean hardware/AutoEq steps while preserving bounds strictly
-  const finalFilters: PEQFilter[] = [];
+  let finalFilters: PEQFilter[] = [];
   for (let i = 0; i < filters.length; i++) {
     const f = filters[i]!;
     const roundedFc = Math.round(f.fc);
@@ -495,6 +781,19 @@ export function fitTargetResponsePEQ(
     });
   }
 
+  // Post-quantization hard verification of combined response cap (e.g. HpTF > 5.5 kHz ±2.5 dB)
+  if (combinedResponseCap && finalFilters.length > 0) {
+    finalFilters = enforceCombinedResponseCap(
+      finalFilters,
+      freqs,
+      phi,
+      sampleRate,
+      combinedResponseCap,
+      capStartIdx,
+      pruneThresholdDb,
+    );
+  }
+
   // Verify final SSE isn't accidentally worse than zero (sanity guard)
   if (finalFilters.length > 0) {
     const finalApprox = new Float64Array(n);
@@ -515,10 +814,71 @@ export function fitTargetResponsePEQ(
 }
 
 /**
- * Fits Layer 0 AutoEQ filters (`rawFR -> targetFR`) obeying Bijak Laras HpTF rules:
- *  - 20 Hz–5,000 Hz: full optimization (max Q = 4.0, gain -10.0 to +6.0 dB)
+ * Validates that rawFR and targetFR share an identical strictly ascending frequency grid
+ * within tight numeric tolerance (`AUTOEQ_GRID_REL_TOLERANCE = 1e-4`), plus finite SPL data.
+ */
+function assertMatchingFrequencyGrids(rawFR: FRCurve, targetFR: FRCurve): void {
+  const rawFreqs = rawFR.freqs;
+  const tgtFreqs = targetFR.freqs;
+  const n = rawFreqs.length;
+
+  if (n === 0 || n !== tgtFreqs.length || n !== rawFR.spl.length || n !== targetFR.spl.length) {
+    throw new Error('Grid frekuensi rawFR dan targetFR tidak sepadan.');
+  }
+
+  let prevFreq = 0;
+  for (let i = 0; i < n; i++) {
+    const fRaw = rawFreqs[i];
+    const fTgt = tgtFreqs[i];
+    const sRaw = rawFR.spl[i];
+    const sTgt = targetFR.spl[i];
+
+    if (
+      fRaw === undefined ||
+      fTgt === undefined ||
+      !Number.isFinite(fRaw) ||
+      !Number.isFinite(fTgt) ||
+      fRaw <= 0 ||
+      fTgt <= 0
+    ) {
+      throw new Error(
+        `Grid frekuensi mengandungi nilai tidak sah pada indeks ${i} (${String(fRaw)} Hz vs ${String(fTgt)} Hz).`,
+      );
+    }
+
+    if (i > 0 && fRaw <= prevFreq) {
+      throw new Error(
+        `Grid frekuensi rawFR tidak menaik secara ketat pada indeks ${i} (${fRaw} Hz <= ${prevFreq} Hz).`,
+      );
+    }
+    prevFreq = fRaw;
+
+    const tol = Math.max(1e-6, AUTOEQ_GRID_REL_TOLERANCE * Math.max(fRaw, fTgt));
+    if (Math.abs(fRaw - fTgt) > tol) {
+      throw new Error(
+        `Grid frekuensi rawFR dan targetFR tidak sepadan pada indeks ${i} (${fRaw.toFixed(2)} Hz vs ${fTgt.toFixed(2)} Hz).`,
+      );
+    }
+
+    if (
+      sRaw === undefined ||
+      sTgt === undefined ||
+      !Number.isFinite(sRaw) ||
+      !Number.isFinite(sTgt)
+    ) {
+      throw new Error(`Data SPL rawFR atau targetFR mengandungi NaN/Infinity pada indeks ${i}.`);
+    }
+  }
+}
+
+/**
+ * Fits Layer 0 AutoEQ filters (`rawFR -> targetFR`) obeying Bijak Laras HpTF & coverage rules:
+ *  - Strict frequency-grid value validation (rejects misaligned grids even with equal lengths)
+ *  - Measurement coverage mask: zero weight in flat-extrapolated regions outside [minMeasuredHz, maxMeasuredHz]
+ *  - 20 Hz–5,000 Hz: full optimization (max Q = 4.0, gain -10.0 to +6.0 dB) with light Dip Protection
  *  - 5,000–5,500 Hz: smooth transition relaxing weight, maxQ, and gain limits
- *  - > 5,500 Hz: Gaussian-smoothed error (0.85 octave), low-Q broad restraint (Q <= 1.2, gain ±2.5 dB)
+ *  - > 5,500 Hz: Gaussian-smoothed error (0.85 octave), low-Q broad restraint (Q <= 1.2)
+ *    AND combined cascade response cap strictly within ±2.5 dB
  *  - Default max 8 filters, pruning filters with |gain| < 0.15 dB.
  */
 export function fitAutoEQ(
@@ -526,47 +886,111 @@ export function fitAutoEQ(
   targetFR: FRCurve,
   options: AutoEQOptions = {},
 ): PEQFilter[] {
+  assertMatchingFrequencyGrids(rawFR, targetFR);
+
   const freqs = rawFR.freqs;
   const n = freqs.length;
-  if (n !== targetFR.freqs.length) {
-    throw new Error('Grid frekuensi rawFR dan targetFR tidak sepadan.');
-  }
 
   const maxFilters = options.maxFilters ?? DEFAULT_LAYER0_MAX_FILTERS;
   const sampleRate = options.sampleRate ?? DEFAULT_SAMPLE_RATE;
   const idPrefix = options.idPrefix ?? 'layer0';
 
+  // Effective measured coverage range (intersection of rawFR and targetFR measured bounds)
+  const gridMinHz = freqs[0] ?? 20;
+  const gridMaxHz = freqs[n - 1] ?? 20000;
+  const rawMinHz =
+    rawFR.minMeasuredHz !== undefined && Number.isFinite(rawFR.minMeasuredHz) && rawFR.minMeasuredHz > 0
+      ? rawFR.minMeasuredHz
+      : gridMinHz;
+  const rawMaxHz =
+    rawFR.maxMeasuredHz !== undefined && Number.isFinite(rawFR.maxMeasuredHz) && rawFR.maxMeasuredHz > 0
+      ? rawFR.maxMeasuredHz
+      : gridMaxHz;
+  const tgtMinHz =
+    targetFR.minMeasuredHz !== undefined && Number.isFinite(targetFR.minMeasuredHz) && targetFR.minMeasuredHz > 0
+      ? targetFR.minMeasuredHz
+      : gridMinHz;
+  const tgtMaxHz =
+    targetFR.maxMeasuredHz !== undefined && Number.isFinite(targetFR.maxMeasuredHz) && targetFR.maxMeasuredHz > 0
+      ? targetFR.maxMeasuredHz
+      : gridMaxHz;
+
+  const covMinHz = Math.max(gridMinHz, rawMinHz, tgtMinHz);
+  const covMaxHz = Math.min(gridMaxHz, rawMaxHz, tgtMaxHz);
+  const covEps = 1e-6;
+
+  // Build raw error and clamp extrapolated flanks to boundary measured error before Gaussian smoothing
+  // so unmeasured regions never bleed fabricated error inward into 5.5 kHz–maxMeasuredHz.
   const rawError = new Float64Array(n);
+  let firstCoveredIdx = -1;
+  let lastCoveredIdx = -1;
   for (let i = 0; i < n; i++) {
     rawError[i] = (targetFR.spl[i] ?? 0) - (rawFR.spl[i] ?? 0);
+    const f = freqs[i] ?? 20;
+    if (f >= covMinHz - covEps && f <= covMaxHz + covEps) {
+      if (firstCoveredIdx < 0) firstCoveredIdx = i;
+      lastCoveredIdx = i;
+    }
   }
 
-  const smoothError = smoothLogGaussian(freqs, rawError, AUTOEQ_HPTF_SMOOTH_OCTAVES);
+  if (firstCoveredIdx < 0 || lastCoveredIdx < 0) {
+    return [];
+  }
+
+  const smoothingInput = new Float64Array(rawError);
+  const lowBoundaryErr = rawError[firstCoveredIdx] ?? 0;
+  const highBoundaryErr = rawError[lastCoveredIdx] ?? 0;
+  for (let i = 0; i < firstCoveredIdx; i++) {
+    smoothingInput[i] = lowBoundaryErr;
+  }
+  for (let i = lastCoveredIdx + 1; i < n; i++) {
+    smoothingInput[i] = highBoundaryErr;
+  }
+
+  const smoothError = smoothLogGaussian(freqs, smoothingInput, AUTOEQ_HPTF_SMOOTH_OCTAVES);
 
   const desiredError = new Float64Array(n);
   const weights = new Float64Array(n);
 
   for (let i = 0; i < n; i++) {
     const f = freqs[i] ?? 20;
+    if (f < covMinHz - covEps || f > covMaxHz + covEps) {
+      // Outside measured coverage: zero weight so extrapolated flat flanks never trigger fake corrections
+      desiredError[i] = 0;
+      weights[i] = 0;
+      continue;
+    }
+
     if (f <= AUTOEQ_FULL_FIT_MAX_HZ) {
       desiredError[i] = rawError[i] ?? 0;
       weights[i] = 1.0;
     } else if (f < AUTOEQ_TRANSITION_END_HZ) {
       const t = (f - AUTOEQ_FULL_FIT_MAX_HZ) / (AUTOEQ_TRANSITION_END_HZ - AUTOEQ_FULL_FIT_MAX_HZ);
       const rawE = rawError[i] ?? 0;
-      const smE = clamp(smoothError[i] ?? 0, -2.5, 2.5);
+      const smE = clamp(smoothError[i] ?? 0, -AUTOEQ_HPTF_MAX_GAIN_DB, AUTOEQ_HPTF_MAX_GAIN_DB);
       desiredError[i] = (1 - t) * rawE + t * smE;
       weights[i] = 1.0 - 0.7 * t;
     } else {
       // Above 5,500 Hz: follow smoothed broad error only, capped to ±2.5 dB
-      desiredError[i] = clamp(smoothError[i] ?? 0, -2.5, 2.5);
+      desiredError[i] = clamp(
+        smoothError[i] ?? 0,
+        -AUTOEQ_HPTF_MAX_GAIN_DB,
+        AUTOEQ_HPTF_MAX_GAIN_DB,
+      );
       weights[i] = 0.3;
     }
   }
 
+  const effectiveMinFc = clamp(covMinHz, 20, 12000);
+  const effectiveMaxFc = clamp(covMaxHz, effectiveMinFc, 12000);
+
   const boundsForFc = (fc: number, type: FilterType): BandBounds => {
-    const minFc = type === 'HSC' ? 5500 : 20;
-    const maxFc = type === 'LSC' ? 500 : 12000;
+    let minFc = type === 'HSC' ? Math.max(5500, effectiveMinFc) : effectiveMinFc;
+    let maxFc = type === 'LSC' ? Math.min(500, effectiveMaxFc) : effectiveMaxFc;
+    if (maxFc < minFc) {
+      minFc = effectiveMinFc;
+      maxFc = effectiveMaxFc;
+    }
     const clampedFc = clamp(fc, minFc, maxFc);
 
     if (clampedFc <= AUTOEQ_FULL_FIT_MAX_HZ) {
@@ -587,8 +1011,8 @@ export function fitAutoEQ(
       return {
         minFc,
         maxFc,
-        minGain: -10.0 * (1 - t) + -2.5 * t,
-        maxGain: 6.0 * (1 - t) + 2.5 * t,
+        minGain: -10.0 * (1 - t) + -AUTOEQ_HPTF_MAX_GAIN_DB * t,
+        maxGain: 6.0 * (1 - t) + AUTOEQ_HPTF_MAX_GAIN_DB * t,
         minQ: 0.5,
         maxQ: 4.0 * (1 - t) + 1.2 * t,
       };
@@ -598,8 +1022,8 @@ export function fitAutoEQ(
     return {
       minFc,
       maxFc,
-      minGain: -2.5,
-      maxGain: 2.5,
+      minGain: -AUTOEQ_HPTF_MAX_GAIN_DB,
+      maxGain: AUTOEQ_HPTF_MAX_GAIN_DB,
       minQ: 0.5,
       maxQ: 1.2,
     };
@@ -613,5 +1037,16 @@ export function fitAutoEQ(
     pruneThresholdDb: AUTOEQ_PRUNE_GAIN_DB,
     weights,
     boundsForFc,
+    combinedResponseCap: {
+      minHz: AUTOEQ_TRANSITION_END_HZ,
+      maxAbsDb: AUTOEQ_HPTF_MAX_GAIN_DB,
+      penaltyWeight: 250,
+    },
+    dipProtection: {
+      qThreshold: AUTOEQ_DIP_PROTECTION_Q_THRESHOLD,
+      weight: AUTOEQ_DIP_PROTECTION_WEIGHT,
+      prominenceThresholdDb: AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB,
+      prominenceWeight: AUTOEQ_DIP_PROMINENCE_WEIGHT,
+    },
   });
 }

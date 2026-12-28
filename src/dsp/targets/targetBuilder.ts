@@ -75,6 +75,12 @@ export function buildBaseTarget(
   if (referenceDF.sourceName !== undefined) {
     result.sourceName = referenceDF.sourceName;
   }
+  if (referenceDF.minMeasuredHz !== undefined) {
+    result.minMeasuredHz = referenceDF.minMeasuredHz;
+  }
+  if (referenceDF.maxMeasuredHz !== undefined) {
+    result.maxMeasuredHz = referenceDF.maxMeasuredHz;
+  }
 
   return result;
 }
@@ -109,6 +115,12 @@ export function resolveBaseTarget(
     }
     if (reference.curve.sourceName !== undefined) {
       result.sourceName = reference.curve.sourceName;
+    }
+    if (reference.curve.minMeasuredHz !== undefined) {
+      result.minMeasuredHz = reference.curve.minMeasuredHz;
+    }
+    if (reference.curve.maxMeasuredHz !== undefined) {
+      result.maxMeasuredHz = reference.curve.maxMeasuredHz;
     }
     return result;
   }

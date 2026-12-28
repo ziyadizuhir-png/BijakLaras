@@ -172,6 +172,8 @@ export const ms = {
     dspModeLabel: 'Pemprosesan EQ',
     dspModeWorklet: 'AudioWorklet RBJ',
     dspModeFallback: 'Fallback Biquad Native',
+    dspModeFallbackNote:
+      'AudioWorklet tidak tersedia pada pelayar ini — kecerunan shelf menggunakan mod asas BiquadFilterNode.',
     trackNormLabel: 'Track Loudness Trim',
     trackNormDesc: 'Samakan paras digital antara lagu (~ -19 dBFS RMS) dengan had puncak -1.0 dBFS.',
     targetHeading: 'Sasaran Asas JM-1 & Rujukan DF',
@@ -326,6 +328,8 @@ export const ms = {
     colQ: 'Q',
     fitAccuracy: (rmse: number, maxErr: number) =>
       `Ralat padanan RMSE ${rmse.toFixed(2)} dB · Maks ${maxErr.toFixed(2)} dB`,
+    snapshotMeta: (sampleRate: number, solverVersion: string) =>
+      `Snapshot muktamad · ${sampleRate} Hz · ${solverVersion}`,
     copyPeq: 'Salin PEQ',
     copiedDone: 'Disalin ✓',
     downloadPeq: 'Muat Turun .txt',

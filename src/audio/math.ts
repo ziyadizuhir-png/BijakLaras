@@ -68,6 +68,8 @@ export interface RoutingSnapshotInput {
   preview10Band: boolean;
   consolidationMode?: ConsolidationMode;
   sampleRate?: number;
+  /** Optional cached consolidation result matching this EQ state + mode + sampleRate. */
+  precomputedConsolidation?: ConsolidationResult;
 }
 
 export interface RoutingSnapshot {
@@ -274,6 +276,7 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
     preview10Band,
     consolidationMode = 'full',
     sampleRate = DEFAULT_SAMPLE_RATE,
+    precomputedConsolidation,
   } = input;
 
   const n = freqs.length;
@@ -294,14 +297,16 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
     respFull[i] = t + (respLayerB[i] ?? 0);
   }
 
-  const consolidation = consolidatePEQ({
-    layer0Filters,
-    layerA,
-    layerBFilters,
-    freqs,
-    mode: consolidationMode,
-    sampleRate,
-  });
+  const consolidation =
+    precomputedConsolidation ??
+    consolidatePEQ({
+      layer0Filters,
+      layerA,
+      layerBFilters,
+      freqs,
+      mode: consolidationMode,
+      sampleRate,
+    });
   const resp10Band = cascadeMagnitudeDb(consolidation.filters, freqs, sampleRate);
 
   const makePostPreamp = (

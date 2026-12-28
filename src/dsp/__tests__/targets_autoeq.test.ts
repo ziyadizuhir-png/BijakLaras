@@ -241,4 +241,156 @@ describe('Layer 0 AutoEQ solver with 5 kHz HpTF restraint against real JM-1 base
     // Deterministic output
     expect(fitAutoEQ(rawFR, target)).toEqual(filters);
   });
+
+  it('rejects equal-length frequency grids whose frequency values differ by 10%', () => {
+    const freqs = createLogGrid();
+    const shiftedFreqs = new Float64Array(freqs.length);
+    for (let i = 0; i < freqs.length; i++) {
+      shiftedFreqs[i] = freqs[i]! * 1.1;
+    }
+
+    const rawFR: FRCurve = {
+      freqs: shiftedFreqs,
+      spl: new Float64Array(freqs.length),
+      ppo: 48,
+      rigType: 'BK-5128',
+      normalizedAtHz: 1000,
+      extrapolatedLow: false,
+      extrapolatedHigh: false,
+    };
+    const targetFR: FRCurve = {
+      freqs,
+      spl: new Float64Array(freqs.length),
+      ppo: 48,
+      rigType: 'BK-5128',
+      normalizedAtHz: 1000,
+      extrapolatedLow: false,
+      extrapolatedHigh: false,
+    };
+
+    expect(rawFR.freqs.length).toBe(targetFR.freqs.length);
+    expect(() => fitAutoEQ(rawFR, targetFR)).toThrow(/Grid frekuensi.*tidak sepadan/i);
+  });
+
+  it('prevents aggressive boosts or cuts in extrapolated regions for a partial 100 Hz–8 kHz FR', () => {
+    const reg = createDefaultTargetRegistry();
+    const target = resolveBaseTarget(getTargetReferenceForRig(reg, 'BK-5128'));
+
+    // Build a partial FR measurement covering exact 100 Hz to 8,000 Hz that matches target inside [100, 8000]
+    const spl100 = interpolateLogLinear(target.freqs, target.spl, new Float64Array([100])).spl[0]!;
+    const spl8000 = interpolateLogLinear(target.freqs, target.spl, new Float64Array([8000])).spl[0]!;
+    const lines: string[] = ['Freq\tSPL', `100.000\t${(spl100 + 85).toFixed(4)}`];
+    for (let i = 0; i < target.freqs.length; i++) {
+      const f = target.freqs[i]!;
+      if (f > 100 && f < 8000) {
+        lines.push(`${f.toFixed(3)}\t${(target.spl[i]! + 85).toFixed(4)}`);
+      }
+    }
+    lines.push(`8000.000\t${(spl8000 + 85).toFixed(4)}`);
+    const partialRaw = parseCustomDFTarget(lines.join('\n'), 'BK-5128', 'Partial 100-8k', 'final_base_target').curve;
+    expect(partialRaw.extrapolatedLow).toBe(true);
+    expect(partialRaw.extrapolatedHigh).toBe(true);
+    expect(partialRaw.minMeasuredHz).toBeCloseTo(100, 4);
+    expect(partialRaw.maxMeasuredHz).toBeCloseTo(8000, 4);
+
+    // Because rawFR matches target inside the measured 100 Hz–8 kHz band, extrapolated flanks
+    // (<100 Hz and >8 kHz) receive zero weight and must NOT produce fabricated corrections.
+    const filters = fitAutoEQ(partialRaw, target);
+    const resp = cascadeMagnitudeDb(filters, target.freqs);
+    for (let i = 0; i < target.freqs.length; i++) {
+      const f = target.freqs[i]!;
+      if (f < 100 || f > 8000) {
+        expect(Math.abs(resp[i]!)).toBeLessThan(0.5);
+      }
+    }
+  });
+
+  it('restrains high-Q positive boost on a narrow acoustic dip while preserving normal broad tonal fitting', () => {
+    const freqs = createLogGrid();
+    const target: FRCurve = {
+      freqs,
+      spl: new Float64Array(freqs.length),
+      ppo: 48,
+      rigType: 'BK-5128',
+      normalizedAtHz: 1000,
+      extrapolatedLow: false,
+      extrapolatedHigh: false,
+    };
+
+    // Case A: Narrow -8 dB acoustic dip (Q = 5.0) at 1,800 Hz + broad +3.5 dB bass bloat (140 Hz)
+    const dipAndBass = cascadeMagnitudeDb(
+      [
+        { id: 'dip', enabled: true, type: 'PK', fc: 1800, gain: -8.0, q: 5.0 },
+        { id: 'bass', enabled: true, type: 'LSC', fc: 140, gain: 3.5, q: 0.71 },
+      ],
+      freqs,
+    );
+    const rawWithDip: FRCurve = {
+      freqs,
+      spl: normalizeAtFrequency(freqs, dipAndBass, 1000),
+      ppo: 48,
+      rigType: 'BK-5128',
+      normalizedAtHz: 1000,
+      extrapolatedLow: false,
+      extrapolatedHigh: false,
+    };
+
+    const filters = fitAutoEQ(rawWithDip, target);
+    const resp = cascadeMagnitudeDb(filters, freqs);
+
+    // Dip protection: solver must NOT inject an aggressive sharp positive boost (> +4 dB at Q > 2.5)
+    for (const f of filters) {
+      if (f.type === 'PK' && f.gain > 0 && f.q > 2.5) {
+        expect(f.gain).toBeLessThan(3.5);
+      }
+    }
+    const boostAtDip = interpolateLogLinear(freqs, resp, new Float64Array([1800])).spl[0]!;
+    expect(boostAtDip).toBeLessThan(4.5);
+
+    // Normal broad tonal fitting (140 Hz bass bloat) must still be corrected accurately!
+    const errAt60HzAfter = Math.abs(
+      interpolateLogLinear(freqs, rawWithDip.spl, new Float64Array([60])).spl[0]! +
+        interpolateLogLinear(freqs, resp, new Float64Array([60])).spl[0]!,
+    );
+    expect(errAt60HzAfter).toBeLessThan(0.8);
+  });
+
+  it('enforces the combined +-2.5 dB HpTF cap across all frequencies > 5,500 Hz', () => {
+    const freqs = createLogGrid();
+    const target: FRCurve = {
+      freqs,
+      spl: new Float64Array(freqs.length),
+      ppo: 48,
+      rigType: 'BK-5128',
+      normalizedAtHz: 1000,
+      extrapolatedLow: false,
+      extrapolatedHigh: false,
+    };
+
+    // Extreme -7 dB broad treble depression from 4.5 kHz to 16 kHz that could tempt stacked filters > 5.5 kHz
+    const depressedSpl = cascadeMagnitudeDb(
+      [
+        { id: 'tr1', enabled: true, type: 'HSC', fc: 4500, gain: -7.5, q: 0.71 },
+        { id: 'tr2', enabled: true, type: 'PK', fc: 9000, gain: -4.0, q: 1.0 },
+      ],
+      freqs,
+    );
+    const rawFR: FRCurve = {
+      freqs,
+      spl: normalizeAtFrequency(freqs, depressedSpl, 1000),
+      ppo: 48,
+      rigType: 'BK-5128',
+      normalizedAtHz: 1000,
+      extrapolatedLow: false,
+      extrapolatedHigh: false,
+    };
+
+    const filters = fitAutoEQ(rawFR, target);
+    const combinedResp = cascadeMagnitudeDb(filters, freqs);
+    for (let i = 0; i < freqs.length; i++) {
+      if (freqs[i]! > 5500) {
+        expect(Math.abs(combinedResp[i]!)).toBeLessThanOrEqual(2.55);
+      }
+    }
+  });
 });

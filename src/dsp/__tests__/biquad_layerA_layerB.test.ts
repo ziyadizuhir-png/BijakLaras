@@ -9,7 +9,9 @@ import {
   DEFAULT_LAYER_A,
   getDoubleBoostHint,
   getLayerBCountNotice,
+  hasAnyStaleLayerBFilter,
   interpolateLogLinear,
+  isLayerBFilterStale,
   isLayerBStale,
   layerAToFilters,
   MAX_LAYER_B_FILTERS,
@@ -158,5 +160,28 @@ describe('Layer B asymmetric Peak & Dip rules', () => {
     });
     expect(dip.gain).toBe(2.0);
     expect(dip.q).toBe(3.0);
+  });
+
+  it('tracks Layer B stale state per filter so editing one filter does not clear untouched stale filters', () => {
+    const initialA = { ...DEFAULT_LAYER_A, bass: 0 };
+    const shiftedA = { ...DEFAULT_LAYER_A, bass: 2.5 };
+
+    const f1 = createLayerBFilter('peak', 7800, 0, { id: 'f1', tunedAtLayerA: initialA });
+    const f2 = createLayerBFilter('dip', 10000, 1, { id: 'f2', tunedAtLayerA: initialA });
+
+    // Both stale after Layer A bass shifts by +2.5 dB
+    expect(isLayerBFilterStale(f1, shiftedA)).toBe(true);
+    expect(isLayerBFilterStale(f2, shiftedA)).toBe(true);
+    expect(hasAnyStaleLayerBFilter([f1, f2], shiftedA)).toBe(true);
+
+    // Editing/reviewing ONLY f2 updates f2.tunedAtLayerA, leaving f1 still stale
+    const f2Reviewed = { ...f2, gain: 2.5, tunedAtLayerA: shiftedA };
+    expect(isLayerBFilterStale(f2Reviewed, shiftedA)).toBe(false);
+    expect(isLayerBFilterStale(f1, shiftedA)).toBe(true);
+    expect(hasAnyStaleLayerBFilter([f1, f2Reviewed], shiftedA)).toBe(true);
+
+    // Only when f1 is also reviewed does the list become non-stale
+    const f1Reviewed = { ...f1, tunedAtLayerA: shiftedA };
+    expect(hasAnyStaleLayerBFilter([f1Reviewed, f2Reviewed], shiftedA)).toBe(false);
   });
 });

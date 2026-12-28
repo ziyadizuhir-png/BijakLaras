@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import type {
+  ConfirmedPEQSnapshot,
   ConsolidationMode,
+  ConsolidationResult,
   LayerAState,
   LayerBFilter,
   PEQFilter,
@@ -13,6 +15,7 @@ import {
   DEFAULT_SAMPLE_RATE,
   formatAutoEqPEQ,
   formatWaveletGraphicEQ,
+  MAX_PEQ_BANDS,
 } from '../dsp/index.ts';
 import { copyTextToClipboard, downloadTextFile } from '../utils/fileExport.ts';
 import { ms } from '../i18n/ms.ts';
@@ -32,6 +35,8 @@ export interface PersonalPEQCardProps {
   onPreview10BandChange?: (enabled: boolean) => void;
   compact?: boolean;
   sourceLabel?: string;
+  /** Immutable PEQ snapshot captured at session confirmation time. */
+  frozenSnapshot?: ConfirmedPEQSnapshot;
 }
 
 /**
@@ -57,6 +62,7 @@ export function PersonalPEQCard({
   onPreview10BandChange,
   compact = false,
   sourceLabel,
+  frozenSnapshot,
 }: PersonalPEQCardProps) {
   const [copied, setCopied] = useState(false);
 
@@ -75,18 +81,58 @@ export function PersonalPEQCard({
     return map;
   }, [layerBFilters]);
 
-  const result = useMemo(
-    () =>
-      consolidatePEQ({
-        layer0Filters,
-        layerA,
-        layerBFilters,
-        freqs,
-        mode: effectiveMode,
-        sampleRate,
-      }),
-    [layer0Filters, layerA, layerBFilters, freqs, effectiveMode, sampleRate],
-  );
+  const usingFrozenSnapshot =
+    frozenSnapshot !== undefined && frozenSnapshot.mode === effectiveMode;
+
+  const result = useMemo<ConsolidationResult>(() => {
+    if (usingFrozenSnapshot && frozenSnapshot) {
+      const reservedLayerBCount =
+        effectiveMode === 'tasteOnly' ? 0 : Math.min(activeLayerB.length, MAX_PEQ_BANDS);
+      const tonalBudget =
+        effectiveMode === 'sweepOnly'
+          ? 0
+          : Math.max(0, MAX_PEQ_BANDS - reservedLayerBCount);
+      return {
+        mode: frozenSnapshot.mode,
+        filters: frozenSnapshot.filters,
+        preampDb: frozenSnapshot.preampDb,
+        bandCount: frozenSnapshot.bandCount,
+        maxBands: MAX_PEQ_BANDS,
+        reservedLayerBCount,
+        tonalBudget,
+        tonalSlotsExhausted: effectiveMode === 'full' && reservedLayerBCount >= MAX_PEQ_BANDS,
+        dialedOnTunedCurve:
+          effectiveMode === 'sweepOnly' &&
+          (layer0Filters.some((f) => f.enabled && Math.abs(f.gain) > 1e-9) ||
+            Math.abs(layerA.bass) > 1e-9 ||
+            Math.abs(layerA.tilt) > 1e-9 ||
+            Math.abs(layerA.vocal) > 1e-9 ||
+            Math.abs(layerA.air) > 1e-9),
+        headroomWarning: frozenSnapshot.headroomWarning,
+        rmseDb: frozenSnapshot.rmseDb,
+        maxErrorDb: frozenSnapshot.maxErrorDb,
+      };
+    }
+
+    return consolidatePEQ({
+      layer0Filters,
+      layerA,
+      layerBFilters,
+      freqs,
+      mode: effectiveMode,
+      sampleRate: frozenSnapshot?.sampleRate ?? sampleRate,
+    });
+  }, [
+    usingFrozenSnapshot,
+    frozenSnapshot,
+    activeLayerB.length,
+    layer0Filters,
+    layerA,
+    layerBFilters,
+    freqs,
+    effectiveMode,
+    sampleRate,
+  ]);
 
   const peqText = useMemo(() => formatAutoEqPEQ(result), [result]);
 
@@ -297,10 +343,15 @@ export function PersonalPEQCard({
         </div>
       )}
 
-      {/* Subtle Fit RMSE Footer */}
+      {/* Subtle Fit RMSE & Immutable Snapshot Metadata Footer */}
       {effectiveMode !== 'sweepOnly' && result.tonalBudget > 0 && result.bandCount > 0 && (
         <div className="text-[10px] text-[var(--color-text-muted)] tabular-nums text-right">
           {ms.peqCard.fitAccuracy(result.rmseDb, result.maxErrorDb)}
+        </div>
+      )}
+      {usingFrozenSnapshot && frozenSnapshot && (
+        <div className="text-[10px] text-[var(--color-text-muted)] tabular-nums text-right">
+          {ms.peqCard.snapshotMeta(frozenSnapshot.sampleRate, frozenSnapshot.solverVersion)}
         </div>
       )}
 

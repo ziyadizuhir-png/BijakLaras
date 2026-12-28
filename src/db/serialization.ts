@@ -4,6 +4,8 @@
  */
 
 import type {
+  ConfirmedPEQSnapshot,
+  ConsolidationMode,
   FilterType,
   FRCurve,
   LayerAState,
@@ -13,7 +15,8 @@ import type {
   RigType,
   TargetKind,
 } from '../types/index.ts';
-import { MAX_LAYER_B_FILTERS } from '../dsp/layerB.ts';
+import { MAX_LAYER_B_FILTERS, validateLayerBFilterBounds } from '../dsp/layerB.ts';
+import { MAX_PEQ_BANDS } from '../dsp/consolidator.ts';
 
 export interface SerializedFRCurve {
   freqs: number[];
@@ -24,6 +27,8 @@ export interface SerializedFRCurve {
   normalizedAtHz: 1000;
   extrapolatedLow: boolean;
   extrapolatedHigh: boolean;
+  minMeasuredHz?: number;
+  maxMeasuredHz?: number;
 }
 
 export interface IEMRecord {
@@ -70,6 +75,8 @@ export interface SessionRecord {
   blindVerified: boolean;
   consolidatedBandCount: number;
   consolidatedPreampDb: number;
+  /** Immutable consolidated PEQ snapshot captured at confirmation time (v2+). */
+  peqSnapshot?: ConfirmedPEQSnapshot;
   confirmedAt: number;
 }
 
@@ -92,6 +99,7 @@ const VALID_RIGS = new Set<RigType>(['BK-5128', 'IEC-711', 'OTHER']);
 const VALID_FILTER_TYPES = new Set<FilterType>(['PK', 'LSC', 'HSC']);
 const VALID_LAYER_B_KINDS = new Set<LayerBKind>(['peak', 'dip']);
 const VALID_TARGET_KINDS = new Set<TargetKind>(['raw_df', 'final_base_target']);
+const VALID_CONSOLIDATION_MODES = new Set<ConsolidationMode>(['full', 'tasteOnly', 'sweepOnly']);
 
 export function isValidRigType(v: unknown): v is RigType {
   return typeof v === 'string' && VALID_RIGS.has(v as RigType);
@@ -117,7 +125,7 @@ export function sanitizeListeningTrimDb(db: number): number {
 
 /**
  * Converts a Float64Array-backed FRCurve into a plain JSON/IndexedDB-safe object.
- * Rejects NaN/Infinity or invalid grid metadata with clear Bahasa Melayu errors.
+ * Rejects NaN/Infinity, non-ascending frequencies, or invalid grid metadata with clear Bahasa Melayu errors.
  */
 export function serializeFRCurve(curve: FRCurve): SerializedFRCurve {
   if (curve.ppo !== 48 || curve.normalizedAtHz !== 1000) {
@@ -130,12 +138,19 @@ export function serializeFRCurve(curve: FRCurve): SerializedFRCurve {
 
   const freqs = new Array<number>(n);
   const spl = new Array<number>(n);
+  let prevFreq = 0;
   for (let i = 0; i < n; i++) {
     const f = curve.freqs[i];
     const s = curve.spl[i];
     if (f === undefined || s === undefined || !Number.isFinite(f) || !Number.isFinite(s) || f <= 0) {
       throw new Error('Lengkung FR mengandungi nilai tidak sah (NaN/Infinity) dan tidak boleh disimpan.');
     }
+    if (i > 0 && f <= prevFreq) {
+      throw new Error(
+        `Tatasusunan frekuensi lengkung FR mestilah menaik secara ketat (indeks ${i}: ${f} Hz <= ${prevFreq} Hz).`,
+      );
+    }
+    prevFreq = f;
     freqs[i] = f;
     spl[i] = s === 0 ? 0 : s;
   }
@@ -154,11 +169,33 @@ export function serializeFRCurve(curve: FRCurve): SerializedFRCurve {
   if (curve.sourceName !== undefined) {
     out.sourceName = curve.sourceName;
   }
+  if (
+    curve.minMeasuredHz !== undefined &&
+    Number.isFinite(curve.minMeasuredHz) &&
+    curve.minMeasuredHz > 0
+  ) {
+    out.minMeasuredHz = curve.minMeasuredHz;
+  }
+  if (
+    curve.maxMeasuredHz !== undefined &&
+    Number.isFinite(curve.maxMeasuredHz) &&
+    curve.maxMeasuredHz > 0
+  ) {
+    out.maxMeasuredHz = curve.maxMeasuredHz;
+  }
+  if (
+    out.minMeasuredHz !== undefined &&
+    out.maxMeasuredHz !== undefined &&
+    out.minMeasuredHz > out.maxMeasuredHz
+  ) {
+    throw new Error('Julat liputan pengukuran FR tidak sah (minMeasuredHz > maxMeasuredHz).');
+  }
   return out;
 }
 
 /**
- * Restores a SerializedFRCurve back into a Float64Array-backed FRCurve with strict validation.
+ * Restores a SerializedFRCurve back into a Float64Array-backed FRCurve with strict validation
+ * (strictly ascending positive finite frequencies and finite SPL values).
  */
 export function deserializeFRCurve(raw: SerializedFRCurve): FRCurve {
   if (!raw || typeof raw !== 'object') {
@@ -177,12 +214,19 @@ export function deserializeFRCurve(raw: SerializedFRCurve): FRCurve {
 
   const freqs = new Float64Array(n);
   const spl = new Float64Array(n);
+  let prevFreq = 0;
   for (let i = 0; i < n; i++) {
     const f = raw.freqs[i];
     const s = raw.spl[i];
     if (typeof f !== 'number' || typeof s !== 'number' || !Number.isFinite(f) || !Number.isFinite(s) || f <= 0) {
       throw new Error('Lengkung FR tersimpan mengandungi nilai NaN atau Infinity.');
     }
+    if (i > 0 && f <= prevFreq) {
+      throw new Error(
+        `Tatasusunan frekuensi lengkung FR mestilah menaik secara ketat (indeks ${i}: ${f} Hz <= ${prevFreq} Hz).`,
+      );
+    }
+    prevFreq = f;
     freqs[i] = f;
     spl[i] = s === 0 ? 0 : s;
   }
@@ -204,6 +248,25 @@ export function deserializeFRCurve(raw: SerializedFRCurve): FRCurve {
   }
   if (typeof raw.sourceName === 'string') {
     out.sourceName = raw.sourceName;
+  }
+  if (raw.minMeasuredHz !== undefined) {
+    if (typeof raw.minMeasuredHz !== 'number' || !Number.isFinite(raw.minMeasuredHz) || raw.minMeasuredHz <= 0) {
+      throw new Error('Nilai minMeasuredHz lengkung FR tidak sah.');
+    }
+    out.minMeasuredHz = raw.minMeasuredHz;
+  }
+  if (raw.maxMeasuredHz !== undefined) {
+    if (typeof raw.maxMeasuredHz !== 'number' || !Number.isFinite(raw.maxMeasuredHz) || raw.maxMeasuredHz <= 0) {
+      throw new Error('Nilai maxMeasuredHz lengkung FR tidak sah.');
+    }
+    out.maxMeasuredHz = raw.maxMeasuredHz;
+  }
+  if (
+    out.minMeasuredHz !== undefined &&
+    out.maxMeasuredHz !== undefined &&
+    out.minMeasuredHz > out.maxMeasuredHz
+  ) {
+    throw new Error('Julat liputan pengukuran FR tidak sah (minMeasuredHz > maxMeasuredHz).');
   }
   return out;
 }
@@ -274,14 +337,79 @@ export function validateLayerBFilters(raw: unknown, label: string): LayerBFilter
     );
   }
   return raw.map((item, idx) => {
-    const base = validatePEQFilter(item, `${label}[${idx}]`);
-    const kind = (item as Record<string, unknown>).kind;
+    const itemLabel = `${label}[${idx}]`;
+    const base = validatePEQFilter(item, itemLabel);
+    const obj = item as Record<string, unknown>;
+    const kind = obj.kind;
     if (typeof kind !== 'string' || !VALID_LAYER_B_KINDS.has(kind as LayerBKind)) {
-      throw new Error(`Jenis Peak/Dip pada ${label}[${idx}] tidak sah.`);
+      throw new Error(`Jenis Peak/Dip pada ${itemLabel} tidak sah.`);
     }
-    return {
+    const candidate: LayerBFilter = {
       ...base,
       kind: kind as LayerBKind,
     };
+    // Enforce PK-only and strict asymmetric Peak/Dip Fc, Gain, and Q bounds from layerB.ts
+    validateLayerBFilterBounds(candidate, itemLabel);
+
+    if (obj.tunedAtLayerA !== undefined && obj.tunedAtLayerA !== null) {
+      candidate.tunedAtLayerA = validateLayerAState(obj.tunedAtLayerA, `${itemLabel}.tunedAtLayerA`);
+    }
+    return candidate;
   });
+}
+
+export function validateConfirmedPEQSnapshot(raw: unknown, label: string): ConfirmedPEQSnapshot {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error(`${label} tidak sah.`);
+  }
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.mode !== 'string' || !VALID_CONSOLIDATION_MODES.has(obj.mode as ConsolidationMode)) {
+    throw new Error(`Mod konsolidasi pada ${label} tidak sah.`);
+  }
+  if (!Array.isArray(obj.filters) || obj.filters.length > MAX_PEQ_BANDS) {
+    throw new Error(`Senarai penapis pada ${label} tidak sah atau melebihi ${MAX_PEQ_BANDS} band.`);
+  }
+  const filters = obj.filters.map((f, idx) => validatePEQFilter(f, `${label}.filters[${idx}]`));
+  if (typeof obj.preampDb !== 'number' || !Number.isFinite(obj.preampDb)) {
+    throw new Error(`preampDb pada ${label} tidak sah.`);
+  }
+  if (typeof obj.sampleRate !== 'number' || !Number.isFinite(obj.sampleRate) || obj.sampleRate <= 0) {
+    throw new Error(`sampleRate pada ${label} tidak sah.`);
+  }
+  if (typeof obj.solverVersion !== 'string' || obj.solverVersion.trim().length === 0) {
+    throw new Error(`solverVersion pada ${label} hilang.`);
+  }
+  if (
+    typeof obj.bandCount !== 'number' ||
+    !Number.isFinite(obj.bandCount) ||
+    obj.bandCount < 0 ||
+    obj.bandCount > MAX_PEQ_BANDS
+  ) {
+    throw new Error(`bandCount pada ${label} tidak sah.`);
+  }
+  if (typeof obj.headroomWarning !== 'boolean') {
+    throw new Error(`headroomWarning pada ${label} tidak sah.`);
+  }
+  if (
+    typeof obj.rmseDb !== 'number' ||
+    !Number.isFinite(obj.rmseDb) ||
+    obj.rmseDb < 0 ||
+    typeof obj.maxErrorDb !== 'number' ||
+    !Number.isFinite(obj.maxErrorDb) ||
+    obj.maxErrorDb < 0
+  ) {
+    throw new Error(`Statistik ralat pada ${label} tidak sah.`);
+  }
+
+  return {
+    mode: obj.mode as ConsolidationMode,
+    filters,
+    preampDb: obj.preampDb,
+    sampleRate: obj.sampleRate,
+    solverVersion: obj.solverVersion,
+    bandCount: Math.round(obj.bandCount),
+    headroomWarning: obj.headroomWarning,
+    rmseDb: obj.rmseDb,
+    maxErrorDb: obj.maxErrorDb,
+  };
 }

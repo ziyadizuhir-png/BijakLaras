@@ -96,8 +96,13 @@ export function IEMDetailSheet({
 
   const handleDelete = async (cascadeSessions: boolean) => {
     if (!record) return;
-    await deleteIemRecord(record.id, cascadeSessions);
-    handleClose();
+    try {
+      await deleteIemRecord(record.id, cascadeSessions);
+      handleClose();
+    } catch {
+      // Error is surfaced honestly by appStore via state.errorMessage
+      setConfirmDeleteOpen(false);
+    }
   };
 
   const viewingConfirmed = peqSource === 'confirmed' && latestSession !== null;
@@ -199,7 +204,12 @@ export function IEMDetailSheet({
               </button>
               <button
                 type="button"
-                onClick={() => setPeqSource('confirmed')}
+                onClick={() => {
+                  setPeqSource('confirmed');
+                  if (latestSession.peqSnapshot) {
+                    setLocalMode(latestSession.peqSnapshot.mode);
+                  }
+                }}
                 className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
                   peqSource === 'confirmed'
                     ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
@@ -220,7 +230,11 @@ export function IEMDetailSheet({
             layerA={cardLayerA}
             layerBFilters={cardLayerB}
             freqs={dspFreqs}
-            sampleRate={state.engineStatus.sampleRate}
+            sampleRate={
+              viewingConfirmed && latestSession.peqSnapshot
+                ? latestSession.peqSnapshot.sampleRate
+                : state.engineStatus.sampleRate
+            }
             mode={cardMode}
             onModeChange={(nextMode) => {
               if (canLivePreview) {
@@ -245,6 +259,7 @@ export function IEMDetailSheet({
                   : ms.iemScreen.detailPeqDraftLabel
                 : undefined
             }
+            frozenSnapshot={viewingConfirmed ? latestSession.peqSnapshot : undefined}
           />
 
           {/* Primary Actions */}

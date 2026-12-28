@@ -24,6 +24,79 @@ export const MAX_PEQ_BANDS = 10 as const;
 export const TONAL_SKIP_THRESHOLD_DB = 0.15;
 export const HEADROOM_WARNING_THRESHOLD_DB = -6.0;
 export const DEFAULT_PREAMP_MARGIN_DB = 0.5;
+export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1';
+
+const MAX_CONSOLIDATION_CACHE_ENTRIES = 24;
+const freqGridSigCache = new WeakMap<Float64Array, string>();
+const consolidationCache = new Map<string, ConsolidationResult>();
+let cacheHits = 0;
+let cacheMisses = 0;
+
+function getFreqGridSignature(freqs: Float64Array): string {
+  const cached = freqGridSigCache.get(freqs);
+  if (cached !== undefined) {
+    return cached;
+  }
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < freqs.length; i++) {
+    const quantized = Math.round((freqs[i] ?? 0) * 1000);
+    hash ^= quantized & 0xff;
+    hash = Math.imul(hash, 0x01000193);
+    hash ^= (quantized >>> 8) & 0xff;
+    hash = Math.imul(hash, 0x01000193);
+    hash ^= (quantized >>> 16) & 0xff;
+    hash = Math.imul(hash, 0x01000193);
+  }
+  const sig = `${freqs.length}:${(hash >>> 0).toString(16)}`;
+  freqGridSigCache.set(freqs, sig);
+  return sig;
+}
+
+function serializeFiltersForSignature(filters: readonly PEQFilter[]): string {
+  if (filters.length === 0) return '';
+  let out = '';
+  for (let i = 0; i < filters.length; i++) {
+    const f = filters[i]!;
+    out += `${f.id}|${f.enabled ? 1 : 0}|${f.type}|${f.fc}|${f.gain}|${f.q};`;
+  }
+  return out;
+}
+
+export function buildConsolidationSignature(input: ConsolidatePEQInput): string {
+  const sr = input.sampleRate ?? DEFAULT_SAMPLE_RATE;
+  const la = input.layerA;
+  const gridSig = getFreqGridSignature(input.freqs);
+  return [
+    PEQ_CONSOLIDATOR_VERSION,
+    input.mode,
+    sr,
+    gridSig,
+    `A:${la.bass},${la.tilt},${la.vocal},${la.air}`,
+    `L0:${serializeFiltersForSignature(input.layer0Filters)}`,
+    `LB:${serializeFiltersForSignature(input.layerBFilters)}`,
+  ].join('#');
+}
+
+function cloneConsolidationResult(res: ConsolidationResult): ConsolidationResult {
+  return {
+    ...res,
+    filters: res.filters.map((f) => ({ ...f })),
+  };
+}
+
+export function clearConsolidationCache(): void {
+  consolidationCache.clear();
+  cacheHits = 0;
+  cacheMisses = 0;
+}
+
+export function getConsolidationCacheStats(): { hits: number; misses: number; size: number } {
+  return {
+    hits: cacheHits,
+    misses: cacheMisses,
+    size: consolidationCache.size,
+  };
+}
 
 export interface ConsolidatePEQInput {
   layer0Filters: readonly PEQFilter[];
@@ -139,8 +212,20 @@ function fitTonalIntoBudget(
 /**
  * Consolidates Layer 0, Layer A, and Layer B into a hardware-ready PEQ preset
  * strictly bounded to <= 10 bands across all 3 modes ('full', 'tasteOnly', 'sweepOnly').
+ * Uses a bounded signature-based cache so unchanged EQ states never re-run the solver.
  */
 export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult {
+  const sig = buildConsolidationSignature(input);
+  const hit = consolidationCache.get(sig);
+  if (hit) {
+    cacheHits++;
+    // Refresh LRU order
+    consolidationCache.delete(sig);
+    consolidationCache.set(sig, hit);
+    return cloneConsolidationResult(hit);
+  }
+  cacheMisses++;
+
   const {
     layer0Filters,
     layerA,
@@ -237,7 +322,7 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
       ? { rmseDb: 0, maxErrorDb: 0 }
       : computeErrorStats(targetResp, consolidatedResp);
 
-  return {
+  const result: ConsolidationResult = {
     mode,
     filters: resultFilters,
     preampDb,
@@ -251,4 +336,14 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
     rmseDb,
     maxErrorDb,
   };
+
+  if (consolidationCache.size >= MAX_CONSOLIDATION_CACHE_ENTRIES) {
+    const oldestKey = consolidationCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      consolidationCache.delete(oldestKey);
+    }
+  }
+  consolidationCache.set(sig, cloneConsolidationResult(result));
+
+  return result;
 }

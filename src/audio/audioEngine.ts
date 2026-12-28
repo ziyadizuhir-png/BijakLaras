@@ -21,8 +21,22 @@
  *     -> AudioContext.destination
  */
 
-import type { ConsolidationMode, LayerAState, LayerBFilter, PEQFilter } from '../types/index.ts';
-import { createLogGrid, DEFAULT_LAYER_A, DEFAULT_MAX_HZ, DEFAULT_MIN_HZ, DEFAULT_PPO } from '../dsp/index.ts';
+import type {
+  ConsolidationMode,
+  ConsolidationResult,
+  LayerAState,
+  LayerBFilter,
+  PEQFilter,
+} from '../types/index.ts';
+import {
+  buildConsolidationSignature,
+  consolidatePEQ,
+  createLogGrid,
+  DEFAULT_LAYER_A,
+  DEFAULT_MAX_HZ,
+  DEFAULT_MIN_HZ,
+  DEFAULT_PPO,
+} from '../dsp/index.ts';
 import {
   analyzeTrackLoudness,
   buildRoutingSnapshot,
@@ -55,6 +69,14 @@ export interface EqEngineInput {
   layerA: LayerAState;
   layerBFilters: readonly LayerBFilter[];
   freqs: Float64Array;
+}
+
+export interface RoutingUpdateInput {
+  eqState?: EqEngineInput;
+  auditionMode?: AuditionMode;
+  layerBBypassed?: boolean;
+  preview10Band?: boolean;
+  consolidationMode?: ConsolidationMode;
 }
 
 export interface AudioEngineStatus {
@@ -213,6 +235,8 @@ export class BijakLarasAudioEngine {
   private loopEndSec: number | null = null;
   private trackTrimDb = 0;
   private trackNormalizeEnabled = true;
+  /** Monotonic cancellation token preventing late-resolving decodeAudioData from overwriting newer tracks. */
+  private loadSessionId = 0;
 
   // Engine monitoring controls (never in DSP math)
   private masterVolumeDb = sliderToMasterDb(0.8);
@@ -230,6 +254,9 @@ export class BijakLarasAudioEngine {
   private preview10Band = false;
   private consolidationMode: ConsolidationMode = 'full';
   private lastSnapshot: RoutingSnapshot | null = null;
+  private lastConsolidationSig: string | null = null;
+  private lastConsolidationResult: ConsolidationResult | null = null;
+  private routingApplyCount = 0;
 
   /**
    * Lazily constructs the AudioContext + shared EQ audio graph and resumes it
@@ -396,24 +423,41 @@ export class BijakLarasAudioEngine {
   /**
    * Decodes a local audio file completely in device memory (FLAC/WAV/MP3/M4A/OGG
    * according to browser decoder support) and calculates safe track RMS loudness trim.
+   * Returns `null` if a newer `loadAudioFile()` call superseded this decode before completion.
    */
-  public async loadAudioFile(file: File): Promise<LoadedTrackMeta> {
+  public async loadAudioFile(file: File): Promise<LoadedTrackMeta | null> {
+    const sessionId = ++this.loadSessionId;
     const ctx = await this.ensureContext();
+    if (sessionId !== this.loadSessionId) {
+      return null;
+    }
 
     let arrayBuf: ArrayBuffer;
     try {
       arrayBuf = await file.arrayBuffer();
     } catch {
+      if (sessionId !== this.loadSessionId) {
+        return null;
+      }
       throw new Error('Gagal membaca fail audio lokal dari peranti anda.');
+    }
+    if (sessionId !== this.loadSessionId) {
+      return null;
     }
 
     let decoded: AudioBuffer;
     try {
       decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
     } catch {
+      if (sessionId !== this.loadSessionId) {
+        return null;
+      }
       throw new Error(
         `Format fail "${file.name}" tidak disokong atau rosak pada pelayar ini. Cuba fail FLAC, WAV, MP3, M4A, atau OGG.`,
       );
+    }
+    if (sessionId !== this.loadSessionId) {
+      return null;
     }
 
     const wasPlaying = this.isPlaying;
@@ -434,6 +478,9 @@ export class BijakLarasAudioEngine {
 
     if (wasPlaying) {
       await this.play();
+      if (sessionId !== this.loadSessionId) {
+        return null;
+      }
     }
 
     return {
@@ -562,24 +609,44 @@ export class BijakLarasAudioEngine {
   }
 
   /**
-   * Updates active Layer 0 / Layer A / Layer B filters smoothly without interrupting playback.
+   * Atomically updates EQ filters, audition mode, Layer B bypass, 10-band preview,
+   * and consolidation mode in a single graph pass (calls `applyRoutingToGraph()` once).
    */
-  public setEqState(state: EqEngineInput): void {
-    this.eqState = state;
+  public updateRouting(input: RoutingUpdateInput): void {
+    if (input.eqState !== undefined) {
+      this.eqState = input.eqState;
+    }
+    if (input.auditionMode !== undefined) {
+      this.auditionMode = input.auditionMode;
+    }
+    if (input.layerBBypassed !== undefined) {
+      this.layerBBypassed = input.layerBBypassed;
+    }
+    if (input.preview10Band !== undefined) {
+      this.preview10Band = input.preview10Band;
+    }
+    if (input.consolidationMode !== undefined) {
+      this.consolidationMode = input.consolidationMode;
+    }
     this.applyRoutingToGraph();
   }
 
+  /**
+   * Updates active Layer 0 / Layer A / Layer B filters smoothly without interrupting playback.
+   */
+  public setEqState(state: EqEngineInput): void {
+    this.updateRouting({ eqState: state });
+  }
+
   public setAuditionMode(mode: AuditionMode): void {
-    this.auditionMode = mode;
-    this.applyRoutingToGraph();
+    this.updateRouting({ auditionMode: mode });
   }
 
   /**
    * Toggles Layer B Peak & Dip bypass independently while keeping Layer 0 + Layer A active.
    */
   public setLayerBBypassed(bypass: boolean): void {
-    this.layerBBypassed = bypass;
-    this.applyRoutingToGraph();
+    this.updateRouting({ layerBBypassed: bypass });
   }
 
   /**
@@ -587,11 +654,14 @@ export class BijakLarasAudioEngine {
    * with a smooth ~22ms crossfade and midband A/B loudness match.
    */
   public setPreview10Band(enabled: boolean, mode?: ConsolidationMode): void {
-    this.preview10Band = enabled;
-    if (mode !== undefined) {
-      this.consolidationMode = mode;
-    }
-    this.applyRoutingToGraph();
+    this.updateRouting({
+      preview10Band: enabled,
+      ...(mode !== undefined ? { consolidationMode: mode } : {}),
+    });
+  }
+
+  public getRoutingApplyCount(): number {
+    return this.routingApplyCount;
   }
 
   /**
@@ -642,7 +712,24 @@ export class BijakLarasAudioEngine {
   }
 
   private applyRoutingToGraph(): void {
+    this.routingApplyCount++;
     const sampleRate = this.ctx?.sampleRate ?? 48000;
+    const consolidationInput = {
+      layer0Filters: this.eqState.layer0Filters,
+      layerA: this.eqState.layerA,
+      layerBFilters: this.eqState.layerBFilters,
+      freqs: this.eqState.freqs,
+      mode: this.consolidationMode,
+      sampleRate,
+    };
+    const sig = buildConsolidationSignature(consolidationInput);
+    let cachedConsolidation = this.lastConsolidationResult;
+    if (!cachedConsolidation || this.lastConsolidationSig !== sig) {
+      cachedConsolidation = consolidatePEQ(consolidationInput);
+      this.lastConsolidationSig = sig;
+      this.lastConsolidationResult = cachedConsolidation;
+    }
+
     const snapshot = buildRoutingSnapshot({
       layer0Filters: this.eqState.layer0Filters,
       layerA: this.eqState.layerA,
@@ -653,6 +740,7 @@ export class BijakLarasAudioEngine {
       preview10Band: this.preview10Band,
       consolidationMode: this.consolidationMode,
       sampleRate,
+      precomputedConsolidation: cachedConsolidation,
     });
     this.lastSnapshot = snapshot;
 
@@ -786,6 +874,7 @@ export class BijakLarasAudioEngine {
   }
 
   public async dispose(): Promise<void> {
+    this.loadSessionId++;
     this.stopSourceNode();
     this.isPlaying = false;
     this.branchATonalRack?.dispose();

@@ -1,0 +1,128 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  clearConsolidationCache,
+  createLayerBFilter,
+  createLogGrid,
+  DEFAULT_LAYER_A,
+  getConsolidationCacheStats,
+} from '../../dsp/index.ts';
+import { BijakLarasAudioEngine } from '../audioEngine.ts';
+
+function createMockAudioBuffer(labelValue: number, durationSec: number): AudioBuffer {
+  const samples = new Float32Array(2048).fill(labelValue);
+  return {
+    duration: durationSec,
+    length: samples.length,
+    numberOfChannels: 1,
+    sampleRate: 48000,
+    getChannelData: () => samples,
+    copyFromChannel: () => {},
+    copyToChannel: () => {},
+  } as unknown as AudioBuffer;
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function createFakeFile(name: string): File {
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  return {
+    name,
+    arrayBuffer: async () => bytes.buffer.slice(0),
+  } as unknown as File;
+}
+
+describe('Phase 1 Audio Engine Integrity: Decode Cancellation, Atomic Routing & Consolidation Cache', () => {
+  it('discards late-resolving Track A decodeAudioData when Track B finishes first', async () => {
+    const engine = new BijakLarasAudioEngine();
+    const deferredA = createDeferred<AudioBuffer>();
+    const deferredB = createDeferred<AudioBuffer>();
+
+    const trackADecodingStarted = createDeferred<void>();
+    let decodeCall = 0;
+    const mockCtx = {
+      sampleRate: 48000,
+      currentTime: 0,
+      state: 'running',
+      resume: vi.fn(async () => {}),
+      decodeAudioData: vi.fn(() => {
+        decodeCall++;
+        if (decodeCall === 1) {
+          trackADecodingStarted.resolve();
+          return deferredA.promise;
+        }
+        return deferredB.promise;
+      }),
+      close: vi.fn(async () => {}),
+    } as unknown as AudioContext;
+
+    vi.spyOn(engine, 'ensureContext').mockResolvedValue(mockCtx);
+
+    const bufA = createMockAudioBuffer(0.25, 180);
+    const bufB = createMockAudioBuffer(0.5, 240);
+
+    // Start loading Track A and wait until it is actively inside ctx.decodeAudioData()
+    const loadA = engine.loadAudioFile(createFakeFile('track-a.flac'));
+    await trackADecodingStarted.promise;
+
+    // Now rapidly switch to Track B while Track A is still decoding
+    const loadB = engine.loadAudioFile(createFakeFile('track-b.flac'));
+
+    // Track B finishes decoding first
+    deferredB.resolve(bufB);
+    const metaB = await loadB;
+    expect(metaB).not.toBeNull();
+    expect(metaB?.name).toBe('track-b.flac');
+    expect(engine.getAudioBuffer()).toBe(bufB);
+
+    // Track A resolves late — MUST be discarded and MUST NOT overwrite Track B's AudioBuffer
+    deferredA.resolve(bufA);
+    const metaA = await loadA;
+    expect(metaA).toBeNull();
+    expect(engine.getAudioBuffer()).toBe(bufB);
+    expect(engine.getStatus().durationSec).toBe(240);
+  });
+
+  it('performs atomic updateRouting in a single graph pass and reuses cached consolidation on mode switches', () => {
+    clearConsolidationCache();
+    const engine = new BijakLarasAudioEngine();
+    const freqs = createLogGrid();
+    const eqState = {
+      layer0Filters: [{ id: 'l0-1', enabled: true, type: 'PK' as const, fc: 300, gain: -2.5, q: 1.4 }],
+      layerA: { ...DEFAULT_LAYER_A, bass: 3.0, tilt: 1.0, air: 1.5 },
+      layerBFilters: [createLayerBFilter('peak', 8000, 0, { id: 'p1', gain: -3.5, q: 6.0 })],
+      freqs,
+    };
+
+    expect(engine.getRoutingApplyCount()).toBe(0);
+
+    // Single atomic update for EQ state + audition + bypass + preview + consolidation mode
+    engine.updateRouting({
+      eqState,
+      auditionMode: 'tuned',
+      layerBBypassed: false,
+      preview10Band: false,
+      consolidationMode: 'full',
+    });
+
+    expect(engine.getRoutingApplyCount()).toBe(1);
+    const statsAfterFirst = getConsolidationCacheStats();
+    expect(statsAfterFirst.misses).toBe(1);
+
+    // Toggling auditionMode / preview10Band / layerBBypassed without changing EQ state
+    // MUST NOT re-run the consolidation solver (0 new misses)
+    engine.updateRouting({ auditionMode: 'raw', preview10Band: false });
+    engine.updateRouting({ auditionMode: 'tuned', preview10Band: true });
+    engine.updateRouting({ auditionMode: 'tuned', layerBBypassed: true, preview10Band: false });
+
+    expect(engine.getRoutingApplyCount()).toBe(4);
+    expect(getConsolidationCacheStats().misses).toBe(1);
+  });
+});
