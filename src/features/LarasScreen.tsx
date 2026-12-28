@@ -242,6 +242,7 @@ export function LarasScreen() {
               label={t.laras.sliders[axis].label}
               lowLabel={t.laras.sliders[axis].low}
               highLabel={t.laras.sliders[axis].high}
+              neutralLabel={t.laras.sliderNeutral}
               value={state.layerA[axis]}
               min={LAYER_A_BOUNDS[axis].min}
               max={LAYER_A_BOUNDS[axis].max}

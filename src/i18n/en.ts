@@ -57,6 +57,7 @@ export const en: AppDictionary = {
       air: { label: 'Air', low: 'Smooth', high: 'Open' },
     },
     sliderResetHint: 'Double-tap to reset to center',
+    sliderNeutral: 'Neutral',
     checkPeakDip: 'Check Peak & Dip',
     peakDipStaleHint: 'Recheck',
     confirmSound: 'Confirm Sound',

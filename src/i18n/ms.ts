@@ -55,6 +55,7 @@ export const ms = {
       air: { label: 'Air', low: 'Lembut', high: 'Terbuka' },
     },
     sliderResetHint: 'Dwi-ketik untuk pulang ke tengah',
+    sliderNeutral: 'Neutral',
     checkPeakDip: 'Semak Peak & Dip',
     peakDipStaleHint: 'Semak semula',
     confirmSound: 'Sahkan Bunyi',

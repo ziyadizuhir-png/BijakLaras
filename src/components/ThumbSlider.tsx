@@ -5,6 +5,7 @@ export interface ThumbSliderProps {
   label: string;
   lowLabel: string;
   highLabel: string;
+  neutralLabel?: string;
   value: number;
   min: number;
   max: number;
@@ -53,6 +54,7 @@ export function ThumbSlider({
   label,
   lowLabel,
   highLabel,
+  neutralLabel = 'Neutral',
   value,
   min,
   max,
@@ -139,8 +141,8 @@ export function ThumbSlider({
   const isNeutral = Math.abs(value) < 1e-6;
 
   return (
-    <div className="min-h-[60px] flex flex-col justify-center select-none">
-      <div className="flex items-baseline justify-between mb-1">
+    <div className="min-h-[64px] flex flex-col justify-center select-none">
+      <div className="flex items-baseline justify-between mb-0.5">
         <button
           type="button"
           onDoubleClick={handleLabelDoubleTap}
@@ -148,17 +150,6 @@ export function ThumbSlider({
         >
           {label}
         </button>
-        <div className="flex items-center gap-3 text-[11px] font-medium text-[var(--color-text-muted)]">
-          <span className={value < -0.15 ? 'text-[var(--color-text-primary)]' : ''}>
-            {lowLabel}
-          </span>
-          <span className="opacity-30" aria-hidden="true">
-            ·
-          </span>
-          <span className={value > 0.15 ? 'text-[var(--color-text-primary)]' : ''}>
-            {highLabel}
-          </span>
-        </div>
       </div>
 
       <div
@@ -169,14 +160,14 @@ export function ThumbSlider({
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={Number(value.toFixed(2))}
-        aria-valuetext={isNeutral ? 'Neutral' : value > 0 ? highLabel : lowLabel}
+        aria-valuetext={isNeutral ? neutralLabel : value > 0 ? highLabel : lowLabel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onKeyDown={handleKeyDown}
         style={{ touchAction: 'none' }}
-        className="relative h-12 flex items-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-xl"
+        className="relative h-10 flex items-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-xl"
       >
         {/* 6px thick track */}
         <div className="relative w-full h-[6px] rounded-full bg-[var(--color-surface-2)] overflow-visible">
@@ -212,6 +203,31 @@ export function ThumbSlider({
                 : 'bg-[#F5F5F7] ring-2 ring-[var(--color-accent)]/60'
             }`}
           />
+        </span>
+      </div>
+
+      {/* Left · Neutral · Right labels aligned directly beneath full-width track */}
+      <div className="grid grid-cols-3 items-center text-[11px] font-medium -mt-0.5 pointer-events-none">
+        <span
+          className={`text-left transition-colors ${
+            value < -0.15 ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-muted)]'
+          }`}
+        >
+          {lowLabel}
+        </span>
+        <span
+          className={`text-center transition-colors ${
+            isNeutral ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)]/55'
+          }`}
+        >
+          {neutralLabel}
+        </span>
+        <span
+          className={`text-right transition-colors ${
+            value > 0.15 ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-muted)]'
+          }`}
+        >
+          {highLabel}
         </span>
       </div>
     </div>
