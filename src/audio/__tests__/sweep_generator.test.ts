@@ -1,6 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BijakLarasAudioEngine } from '../audioEngine.ts';
 import { BijakLarasSweepGenerator } from '../sweepGenerator.ts';
+import {
+  buildPeriodicThirdOctPinkWavetable,
+  computePeakDb,
+  computeRmsDb,
+  DEFAULT_SWEEP_BASE_DBFS,
+  DEFAULT_SWEEP_MAX_PEAK_DBFS,
+  PINK_WAVETABLE_SHOULDER_LIMIT,
+  PINK_WAVETABLE_STRIDE,
+  pinkNoiseNyquistKnee,
+  pinkNoisePlaybackRate,
+} from '../sweepMath.ts';
+import { fftRadix2 } from '../smartLoopMath.ts';
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void;
@@ -69,6 +81,7 @@ function createMockWebAudioEnv(sampleRate = 48000) {
   const bufferSources: Array<{
     buffer: AudioBuffer | null;
     loop: boolean;
+    playbackRate: MockAudioParam;
     start: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>;
     connect: ReturnType<typeof vi.fn>;
@@ -129,6 +142,7 @@ function createMockWebAudioEnv(sampleRate = 48000) {
       const src = {
         buffer: null as AudioBuffer | null,
         loop: false,
+        playbackRate: createMockAudioParam(1),
         start: vi.fn(),
         stop: vi.fn(),
         connect: vi.fn(),
@@ -417,5 +431,96 @@ describe('Phase 2 SweepGenerator: Race Conditions, Continuous Sine/Warble & Safe
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('periodic 1/3-octave pink wavetable is calibrated to -28 dBFS RMS, strictly band-limited, and Nyquist-safe', () => {
+    const table = buildPeriodicThirdOctPinkWavetable();
+    const rmsDb = computeRmsDb(table);
+    const peakDb = computePeakDb(table);
+
+    expect(Math.abs(rmsDb - DEFAULT_SWEEP_BASE_DBFS)).toBeLessThan(0.2);
+    expect(peakDb).toBeLessThanOrEqual(DEFAULT_SWEEP_MAX_PEAK_DBFS + 1e-6);
+
+    // Verify band-limiting via FFT on a 16384-sample window: nominal carrier is at bin N / stride = 1024
+    const fftSize = 16384;
+    const re = new Float64Array(fftSize);
+    const im = new Float64Array(fftSize);
+    for (let i = 0; i < fftSize; i++) {
+      const hann = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (fftSize - 1)));
+      re[i] = table[i]! * hann;
+    }
+    fftRadix2(re, im);
+
+    const nominalBin = fftSize / PINK_WAVETABLE_STRIDE; // 1024
+    let inBandPower = 0;
+    let outOfBandPower = 0;
+    for (let k = 1; k < fftSize / 2; k++) {
+      const p = re[k]! * re[k]! + im[k]! * im[k]!;
+      const octDist = Math.abs(Math.log2(k / nominalBin));
+      if (octDist <= 0.28) {
+        inBandPower += p;
+      } else if (octDist >= 0.4) {
+        outOfBandPower += p;
+      }
+    }
+    // Over 99.9% of spectral energy sits inside the 1/3-octave passband + cosine shoulders (> 30 dB rejection)
+    expect(10 * Math.log10(inBandPower / Math.max(outOfBandPower, 1e-30))).toBeGreaterThan(30);
+
+    // Nyquist knee anti-aliasing check on 44.1 kHz and 32 kHz (Bluetooth HFP) sample rates
+    for (const sr of [44100, 48000, 32000]) {
+      const rate16k = pinkNoisePlaybackRate(16000, sr);
+      const effectiveCenterHz = (rate16k * sr) / PINK_WAVETABLE_STRIDE;
+      const upperShoulderHz = effectiveCenterHz * PINK_WAVETABLE_SHOULDER_LIMIT;
+      expect(upperShoulderHz).toBeLessThan(sr * 0.5);
+      expect(pinkNoiseNyquistKnee(sr)).toBeCloseTo((sr * 0.5) / PINK_WAVETABLE_SHOULDER_LIMIT, 4);
+    }
+  });
+
+  it('glides 1/3 Oct Pink Noise smoothly over 60 scrubs and A/B/C alternation with only 1 cached buffer creation', async () => {
+    vi.useFakeTimers();
+    const env = createMockWebAudioEnv(44100);
+    const mockEngine = {
+      ensureContext: vi.fn(async () => env.ctx),
+      getSweepInputNode: vi.fn(() => env.sweepInputNode),
+      setSweepGateOpen: env.setSweepGateOpen,
+    } as unknown as BijakLarasAudioEngine;
+
+    const gen = new BijakLarasSweepGenerator(mockEngine);
+    await gen.start(4000, 'thirdOctNoise');
+
+    expect(gen.getActiveSourceCount()).toBe(1);
+    expect(env.createBuffer).toHaveBeenCalledTimes(1);
+    expect(env.bufferSources).toHaveLength(1);
+    const noiseSrc = env.bufferSources[0]!;
+    expect(noiseSrc.loop).toBe(true);
+    expect(noiseSrc.playbackRate.value).toBeCloseTo(pinkNoisePlaybackRate(4000, 44100), 6);
+
+    // 60 consecutive frequency drags -> 0 extra buffer rebuilds, 60 smooth playbackRate glides
+    for (let i = 1; i <= 60; i++) {
+      gen.setFrequency(4000 + i * 200);
+    }
+    expect(env.createBuffer).toHaveBeenCalledTimes(1);
+    expect(env.bufferSources).toHaveLength(1);
+    expect(noiseSrc.playbackRate.setTargetAtTime).toHaveBeenCalledTimes(60);
+    expect(noiseSrc.playbackRate.value).toBeCloseTo(pinkNoisePlaybackRate(16000, 44100), 6);
+
+    // Banding Jiran A -> B -> C reuses the same cached AudioBuffer and continuous BufferSource
+    gen.setNeighborBounds(7000, 8600);
+    gen.setFrequency(7800);
+    gen.setNeighborActive(true);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(env.createBuffer).toHaveBeenCalledTimes(1);
+    expect(gen.getState().neighborPhase).toBe('A');
+    vi.advanceTimersByTime(750);
+    expect(gen.getState().neighborPhase).toBe('B');
+    vi.advanceTimersByTime(750);
+    expect(gen.getState().neighborPhase).toBe('C');
+    expect(env.createBuffer).toHaveBeenCalledTimes(1);
+
+    gen.stop();
+    expect(gen.getActiveSourceCount()).toBe(0);
+    gen.dispose();
   });
 });

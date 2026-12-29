@@ -9,6 +9,8 @@
  * Zero DOM or Web Audio runtime dependencies — directly unit-testable in Vitest.
  */
 
+import { fftRadix2 } from './smartLoopMath.ts';
+
 export type SweepToneMode = 'sine' | 'warble' | 'thirdOctNoise';
 export type SweepChannelMode = 'stereo' | 'left' | 'right';
 export type NeighborMode = 'lowerHalfOct' | 'upperHalfOct' | 'ref1k';
@@ -564,3 +566,152 @@ export function generatePureSine(
   const faded = applyEdgeFade(raw, sampleRate, fadeMs);
   return normalizeBufferToRmsDb(faded, DEFAULT_SWEEP_BASE_DBFS, DEFAULT_SWEEP_MAX_PEAK_DBFS);
 }
+
+// Periodic complex-envelope 1/3-octave band-limited pink noise wavetable constants
+// (technique inspired by unveil-eq pink.ts, MIT License, calibrated to 1/3-octave IEC bandwidth).
+export const PINK_WAVETABLE_HALF_WIDTH_OCT = 1 / 6; // ±1/6 oct = 1/3 octave total -3 dB width
+export const PINK_WAVETABLE_SHOULDER_LIMIT = Math.pow(2, 1.5 * PINK_WAVETABLE_HALF_WIDTH_OCT); // 2^(1/4) ≈ 1.1892
+export const PINK_WAVETABLE_STRIDE = 16; // 16 samples per nominal carrier cycle
+export const PINK_WAVETABLE_CYCLES = 16384; // 16384 cycles => ~2.1s seamless loop @ 7.8 kHz
+
+let cachedPinkThirdOctWavetable: Float32Array | null = null;
+
+/**
+ * Synthesizes a seamless, strictly periodic 1/3-octave band-limited pink noise wavetable
+ * calibrated to -28 dBFS RMS (peak <= -1.0 dBFS).
+ *
+ * Because the wavetable is naturally periodic with `PINK_WAVETABLE_STRIDE` samples per
+ * nominal carrier cycle, changing its `AudioBufferSourceNode.playbackRate` sweeps the
+ * 1/3-octave constant-Q band smoothly across 20 Hz..16 kHz with 0 buffer rebuilds.
+ */
+export function buildPeriodicThirdOctPinkWavetable(): Float32Array {
+  const cycles = PINK_WAVETABLE_CYCLES;
+  const stride = PINK_WAVETABLE_STRIDE;
+  const size = cycles; // Envelope FFT length (max baseband bin ~3100 << size/2 = 8192)
+  const mask = size - 1;
+  const halfWidth = PINK_WAVETABLE_HALF_WIDTH_OCT;
+  const limit = PINK_WAVETABLE_SHOULDER_LIMIT;
+
+  const re = new Float64Array(size);
+  const im = new Float64Array(size);
+
+  const low = Math.ceil(cycles / limit);
+  const high = Math.floor(cycles * limit);
+  let seed = 0x37a36b19;
+
+  for (let k = low; k <= high; k++) {
+    // Cosine power taper hits exact -3.01 dB (half power) at ±1/6 octave (offset = 1),
+    // then smooth cubic Hermite rolloff reaches 0 at ±1/4 octave (offset = 1.5).
+    const offset = Math.abs(Math.log2(k / cycles)) / halfWidth;
+    if (offset >= 1.5) continue;
+    const t = Math.min(1, 2 * (1.5 - offset));
+    const taper = Math.cos((Math.PI / 4) * offset) * t * t * (3 - 2 * t);
+    // 1/sqrt(k) amplitude => 1/k pink power spectrum across the passband
+    const amplitude = taper / Math.sqrt(k);
+
+    // Deterministic Xorshift32 phase so repeated sessions & A/B/C share identical texture
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    const phase = (seed * Math.PI) / 0x80000000;
+    const binIdx = (k - cycles) & mask;
+    re[binIdx] = amplitude * Math.cos(phase);
+    im[binIdx] = amplitude * Math.sin(phase);
+  }
+
+  // Inverse complex FFT via conjugate -> forward FFT -> conjugate
+  for (let i = 0; i < size; i++) {
+    im[i] = -im[i]!;
+  }
+  fftRadix2(re, im);
+  for (let i = 0; i < size; i++) {
+    im[i] = -im[i]!;
+  }
+
+  // Cubic Catmull-Rom interpolate the slow baseband envelope onto `stride` samples/cycle
+  // and modulate onto the quadrature carrier cos/sin.
+  const out = new Float32Array(stride * cycles);
+  const cosTable = new Float64Array(stride);
+  const sinTable = new Float64Array(stride);
+  for (let p = 0; p < stride; p++) {
+    const angle = (2 * Math.PI * p) / stride;
+    cosTable[p] = Math.cos(angle);
+    sinTable[p] = Math.sin(angle);
+  }
+
+  let meanSum = 0;
+  for (let i = 0; i < size; i++) {
+    const a = (i - 1) & mask;
+    const b = (i + 1) & mask;
+    const c = (i + 2) & mask;
+
+    const ra = re[a]!;
+    const ri = re[i]!;
+    const rb = re[b]!;
+    const rc = re[c]!;
+    const ia = im[a]!;
+    const ii = im[i]!;
+    const ib = im[b]!;
+    const ic = im[c]!;
+
+    const baseN = i * stride;
+    for (let j = 0; j < stride; j++) {
+      const t = j / stride;
+      const u = 1 - t;
+      const s = t * u * 0.5;
+      const wa = -u * s;
+      const wb = u + (2 - 3 * t) * s;
+      const wc = t + (3 * t - 1) * s;
+      const wd = -t * s;
+
+      const x = wa * ra + wb * ri + wc * rb + wd * rc;
+      const y = wa * ia + wb * ii + wc * ib + wd * ic;
+      const sample = x * cosTable[j]! - y * sinTable[j]!;
+      out[baseN + j] = sample;
+      meanSum += sample;
+    }
+  }
+
+  // Remove any tiny residual DC and calibrate strictly to -28 dBFS RMS (peak <= -1 dBFS)
+  const dc = meanSum / out.length;
+  for (let i = 0; i < out.length; i++) {
+    out[i] = out[i]! - dc;
+  }
+  return normalizeBufferToRmsDb(out, DEFAULT_SWEEP_BASE_DBFS, DEFAULT_SWEEP_MAX_PEAK_DBFS);
+}
+
+/**
+ * Returns the lazily-cached periodic 1/3-octave pink noise wavetable (computed once).
+ */
+export function getPeriodicThirdOctPinkWavetable(): Float32Array {
+  if (!cachedPinkThirdOctWavetable) {
+    cachedPinkThirdOctWavetable = buildPeriodicThirdOctPinkWavetable();
+  }
+  return cachedPinkThirdOctWavetable;
+}
+
+/**
+ * Highest center frequency (Hz) whose upper 1/3-octave shoulder stays safely below
+ * Nyquist (`0.5 * sampleRate`) without aliasing.
+ */
+export function pinkNoiseNyquistKnee(sampleRate: number): number {
+  const safeSr = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000;
+  return (safeSr * 0.5) / PINK_WAVETABLE_SHOULDER_LIMIT;
+}
+
+/**
+ * Computes the exact `AudioBufferSourceNode.playbackRate` that centers the periodic
+ * 1/3-octave pink noise wavetable at `fcHz` on a context running at `sampleRate`,
+ * smoothly compressing above `pinkNoiseNyquistKnee(sampleRate)` so upper-band shoulders
+ * never alias across Nyquist on 44.1 kHz or lower sample-rate outputs.
+ */
+export function pinkNoisePlaybackRate(fcHz: number, sampleRate: number): number {
+  const safeSr = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000;
+  const clampedFc = Math.min(Math.max(fcHz, SWEEP_MIN_FC), SWEEP_MAX_FC);
+  const knee = pinkNoiseNyquistKnee(safeSr);
+  const maxSafeCenter = knee * 0.99;
+  const effectiveHz =
+    clampedFc <= knee ? clampedFc : Math.min(maxSafeCenter, (clampedFc + knee) * 0.5);
+  return (effectiveHz * PINK_WAVETABLE_STRIDE) / safeSr;
+}
+

@@ -12,6 +12,8 @@
  *   - `playSessionId` generation token checked after EVERY `await` (`ensureContext()`).
  *   - Pure Sine uses a continuous `OscillatorNode` with 8 ms `setTargetAtTime` glide (0 buffer rebuilds).
  *   - Warble (±6%, 6 Hz) uses real-time Web Audio FM (`LFO -> depthGain -> mainOsc.frequency`, 0 buffer rebuilds).
+ *   - 1/3 Oct Pink Noise uses a cached periodic complex-envelope wavetable with real-time 8 ms
+ *     `playbackRate` glide and Nyquist-knee anti-aliasing (0 buffer rebuilds while scrubbing).
  *   - 25 ms smooth gate ramp on Stop + automatic stop on `document.hidden` (`visibilitychange`) and `pagehide`.
  */
 
@@ -20,7 +22,8 @@ import {
   computeAbcNeighborFreqs,
   dbfsToLinear,
   DEFAULT_SWEEP_BASE_DBFS,
-  generatePinkNarrowbandNoise,
+  getPeriodicThirdOctPinkWavetable,
+  pinkNoisePlaybackRate,
   SWEEP_MAX_FC,
   SWEEP_MIN_FC,
   type NeighborAbcFreqs,
@@ -51,10 +54,6 @@ const WARBLE_DEPTH_RATIO = 0.06;
 const NEIGHBOR_TONE_MS = 700;
 const NEIGHBOR_FADE_SEC = 0.025; // 25 ms fade-in / fade-out
 const NEIGHBOR_GAP_MS = 50; // 50 ms silent gap between A, B, C
-
-// Narrowband noise buffer loop parameters (noise mode only; Sine & Warble NEVER build buffers)
-const NOISE_SCRUB_DEBOUNCE_MS = 40;
-const NOISE_LOOP_DURATION_SEC = 2.0;
 
 // Unit sine peak amplitude corresponding to exact -28 dBFS RMS (RMS = peak / sqrt(2))
 const OSC_RMS_CALIBRATION_GAIN = dbfsToLinear(DEFAULT_SWEEP_BASE_DBFS) * Math.SQRT2;
@@ -156,29 +155,6 @@ function createChannelRouter(ctx: AudioContext, initialMode: SweepChannelMode): 
   };
 }
 
-/**
- * Applies a short crossfade wrap on the last 40 ms onto the first 40 ms so continuous
- * looping narrowband pink noise repeats seamlessly without a periodic seam click.
- */
-function makeSeamlessLoop(samples: Float32Array, sampleRate: number): Float32Array {
-  const n = samples.length;
-  const xfade = Math.min(Math.floor(n / 4), Math.round(sampleRate * 0.04));
-  if (xfade <= 2) return samples;
-
-  const outLen = n - xfade;
-  const out = new Float32Array(outLen);
-  for (let i = 0; i < xfade; i++) {
-    const t = i / (xfade - 1);
-    const wIn = 0.5 * (1 - Math.cos(Math.PI * t));
-    const wOut = 1 - wIn;
-    out[i] = (samples[i] ?? 0) * wIn + (samples[outLen + i] ?? 0) * wOut;
-  }
-  for (let i = xfade; i < outLen; i++) {
-    out[i] = samples[i] ?? 0;
-  }
-  return out;
-}
-
 interface ActiveRig {
   mode: SweepToneMode;
   ctx: AudioContext;
@@ -194,6 +170,7 @@ interface ActiveRig {
 
 export class BijakLarasSweepGenerator {
   private readonly engine: BijakLarasAudioEngine;
+  private readonly pinkAudioBufferCache = new WeakMap<AudioContext, AudioBuffer>();
 
   private activeRig: ActiveRig | null = null;
   private liveSourceCount = 0;
@@ -211,7 +188,6 @@ export class BijakLarasSweepGenerator {
   private markerEndHz: number | null = null;
 
   private neighborStepTimerId: ReturnType<typeof setTimeout> | null = null;
-  private noiseScrubTimerId: ReturnType<typeof setTimeout> | null = null;
   private onStateChange: ((s: SweepGeneratorState) => void) | null = null;
 
   private readonly handleVisibilityChange = (): void => {
@@ -326,10 +302,10 @@ export class BijakLarasSweepGenerator {
   }
 
   /**
-   * Real-time frequency update:
-   *  - Pure Sine & Warble: updates running OscillatorNode (and Warble depth GainNode) immediately
-   *    via `cancelScheduledValues` + `setTargetAtTime(..., 0.008)` with ZERO buffer regeneration and ZERO debounce.
-   *  - 1/3 Oct Pink Noise: throttled buffer rebuild only when noise mode is active.
+   * Real-time frequency update (ALL 3 modes: Pure Sine, Warble, and 1/3 Oct Pink Noise):
+   *  - Pure Sine & Warble: updates running OscillatorNode (and Warble depth GainNode) via 8 ms glide.
+   *  - 1/3 Oct Pink Noise: updates running wavetable AudioBufferSourceNode `playbackRate` via 8 ms glide.
+   *  ZERO buffer regenerations and ZERO scrub debounce across all modes.
    */
   public setFrequency(fcHz: number): void {
     if (!Number.isFinite(fcHz)) return;
@@ -338,37 +314,16 @@ export class BijakLarasSweepGenerator {
 
     if (!this.isPlaying) return;
 
-    // During Banding Jiran A/B/C, update live if currently playing phase B on continuous osc
+    // During Banding Jiran A/B/C, update live if currently playing phase B
     if (this.neighborActive) {
-      if (
-        this.neighborPhase === 'B' &&
-        this.activeRig &&
-        (this.activeRig.mode === 'sine' || this.activeRig.mode === 'warble')
-      ) {
-        this.glideContinuousOscFrequency(this.activeRig, this.fcHz);
+      if (this.neighborPhase === 'B' && this.activeRig && !this.activeRig.stopped) {
+        this.glideRigFrequency(this.activeRig, this.fcHz);
       }
       return;
     }
 
-    if (
-      this.activeRig &&
-      (this.toneMode === 'sine' || this.toneMode === 'warble') &&
-      this.activeRig.mode === this.toneMode
-    ) {
-      this.glideContinuousOscFrequency(this.activeRig, this.fcHz);
-      return;
-    }
-
-    // Only narrowband pink noise requires buffer synthesis
-    if (this.toneMode === 'thirdOctNoise') {
-      if (this.noiseScrubTimerId !== null) {
-        clearTimeout(this.noiseScrubTimerId);
-      }
-      this.noiseScrubTimerId = setTimeout(() => {
-        this.noiseScrubTimerId = null;
-        if (!this.isPlaying || this.toneMode !== 'thirdOctNoise') return;
-        void this.refreshActiveTone();
-      }, NOISE_SCRUB_DEBOUNCE_MS);
+    if (this.activeRig && !this.activeRig.stopped && this.activeRig.mode === this.toneMode) {
+      this.glideRigFrequency(this.activeRig, this.fcHz);
     }
   }
 
@@ -428,9 +383,21 @@ export class BijakLarasSweepGenerator {
     }
   }
 
-  private glideContinuousOscFrequency(rig: ActiveRig, hz: number): void {
-    if (!rig.mainOsc) return;
+  private glideRigFrequency(rig: ActiveRig, hz: number): void {
     const now = rig.ctx.currentTime;
+    if (rig.mode === 'thirdOctNoise' && rig.bufferSource) {
+      const rate = pinkNoisePlaybackRate(hz, rig.ctx.sampleRate);
+      const param = rig.bufferSource.playbackRate;
+      if (param && typeof param.setTargetAtTime === 'function') {
+        param.cancelScheduledValues(now);
+        param.setTargetAtTime(rate, now, FREQ_GLIDE_TAU_SEC);
+      } else if (param) {
+        param.value = rate;
+      }
+      return;
+    }
+
+    if (!rig.mainOsc) return;
     const safeHz = clampFreqForContext(hz, rig.ctx.sampleRate);
 
     rig.mainOsc.frequency.cancelScheduledValues(now);
@@ -442,9 +409,21 @@ export class BijakLarasSweepGenerator {
     }
   }
 
-  private snapContinuousOscFrequency(rig: ActiveRig, hz: number): void {
-    if (!rig.mainOsc) return;
+  private snapRigFrequency(rig: ActiveRig, hz: number): void {
     const now = rig.ctx.currentTime;
+    if (rig.mode === 'thirdOctNoise' && rig.bufferSource) {
+      const rate = pinkNoisePlaybackRate(hz, rig.ctx.sampleRate);
+      const param = rig.bufferSource.playbackRate;
+      if (param && typeof param.setValueAtTime === 'function') {
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(rate, now);
+      } else if (param) {
+        param.value = rate;
+      }
+      return;
+    }
+
+    if (!rig.mainOsc) return;
     const safeHz = clampFreqForContext(hz, rig.ctx.sampleRate);
 
     rig.mainOsc.frequency.cancelScheduledValues(now);
@@ -460,7 +439,8 @@ export class BijakLarasSweepGenerator {
    * Executes crisp Banding Jiran `A -> gap -> B -> gap -> C -> gap` cycle:
    *  - 700 ms tone burst (25 ms fade-in + 650 ms sustain + 25 ms fade-out)
    *  - 50 ms silent gap between bursts
-   *  - For Sine & Warble: reuses continuous OscillatorNode(s) cleanly without rebuilding buffers.
+   *  - All 3 modes (Sine, Warble, and 1/3 Oct Pink Noise) reuse their continuous rig
+   *    cleanly without rebuilding buffers.
    */
   private runNeighborCycle(ctx: AudioContext, token: number, phase: 'A' | 'B' | 'C'): void {
     if (token !== this.playSessionId || !this.isPlaying || !this.neighborActive) {
@@ -476,26 +456,21 @@ export class BijakLarasSweepGenerator {
     const now = ctx.currentTime;
     const toneDurSec = NEIGHBOR_TONE_MS / 1000;
 
-    if (this.toneMode === 'sine' || this.toneMode === 'warble') {
-      // Reuse existing continuous rig if matching toneMode, otherwise create once
-      if (!this.activeRig || this.activeRig.mode !== this.toneMode || this.activeRig.stopped) {
-        this.startContinuousRig(ctx, phaseHz, 0);
-      } else {
-        this.snapContinuousOscFrequency(this.activeRig, phaseHz);
-      }
-
-      const rig = this.activeRig;
-      if (rig) {
-        const env = rig.envelopeGain.gain;
-        env.cancelScheduledValues(now);
-        env.setValueAtTime(0, now);
-        env.linearRampToValueAtTime(1, now + NEIGHBOR_FADE_SEC);
-        env.setValueAtTime(1, now + Math.max(NEIGHBOR_FADE_SEC, toneDurSec - NEIGHBOR_FADE_SEC));
-        env.linearRampToValueAtTime(0, now + toneDurSec);
-      }
+    // Reuse existing continuous rig if matching toneMode, otherwise create once
+    if (!this.activeRig || this.activeRig.mode !== this.toneMode || this.activeRig.stopped) {
+      this.startContinuousRig(ctx, phaseHz, 0);
     } else {
-      // Narrowband pink noise: play 700 ms burst with 25 ms fades
-      this.startNoiseRig(ctx, phaseHz, NEIGHBOR_FADE_SEC, toneDurSec);
+      this.snapRigFrequency(this.activeRig, phaseHz);
+    }
+
+    const rig = this.activeRig;
+    if (rig) {
+      const env = rig.envelopeGain.gain;
+      env.cancelScheduledValues(now);
+      env.setValueAtTime(0, now);
+      env.linearRampToValueAtTime(1, now + NEIGHBOR_FADE_SEC);
+      env.setValueAtTime(1, now + Math.max(NEIGHBOR_FADE_SEC, toneDurSec - NEIGHBOR_FADE_SEC));
+      env.linearRampToValueAtTime(0, now + toneDurSec);
     }
 
     // Schedule 50 ms silent gap after the 700 ms burst
@@ -515,7 +490,7 @@ export class BijakLarasSweepGenerator {
 
   private startContinuousRig(ctx: AudioContext, hz: number, fadeInSec: number): void {
     if (this.toneMode === 'thirdOctNoise') {
-      this.startNoiseRig(ctx, hz, fadeInSec, null);
+      this.startNoiseRig(ctx, hz, fadeInSec);
       return;
     }
 
@@ -585,41 +560,43 @@ export class BijakLarasSweepGenerator {
     };
   }
 
-  private buildNoiseLoopAudioBuffer(ctx: AudioContext, hz: number): AudioBuffer {
-    const sr = ctx.sampleRate;
-    const rawDuration = NOISE_LOOP_DURATION_SEC + 0.04;
-    const mono = generatePinkNarrowbandNoise(hz, sr, rawDuration, Math.round(hz) + 1337, 0);
-    const seamless = makeSeamlessLoop(mono, sr);
-    const buffer = ctx.createBuffer(2, seamless.length, sr);
-    buffer.getChannelData(0).set(seamless);
-    buffer.getChannelData(1).set(seamless);
+  private getOrCreatePinkWavetableBuffer(ctx: AudioContext): AudioBuffer {
+    const cached = this.pinkAudioBufferCache.get(ctx);
+    if (cached) {
+      return cached;
+    }
+    const wavetable = getPeriodicThirdOctPinkWavetable();
+    const buffer = ctx.createBuffer(2, wavetable.length, ctx.sampleRate);
+    buffer.getChannelData(0).set(wavetable);
+    buffer.getChannelData(1).set(wavetable);
+    this.pinkAudioBufferCache.set(ctx, buffer);
     return buffer;
   }
 
-  private startNoiseRig(
-    ctx: AudioContext,
-    hz: number,
-    fadeSec: number,
-    burstDurationSec: number | null,
-  ): void {
+  private startNoiseRig(ctx: AudioContext, hz: number, fadeInSec: number): void {
     this.fadeOutAndReleaseRig(STOP_FADE_SEC);
 
     const sweepInput = this.engine.getSweepInputNode();
     const now = ctx.currentTime;
-    const buffer = this.buildNoiseLoopAudioBuffer(ctx, hz);
+    const buffer = this.getOrCreatePinkWavetableBuffer(ctx);
 
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
 
-    const envelopeGain = ctx.createGain();
-    envelopeGain.gain.setValueAtTime(0, now);
-    envelopeGain.gain.linearRampToValueAtTime(1, now + Math.max(0.005, fadeSec));
+    const initialRate = pinkNoisePlaybackRate(hz, ctx.sampleRate);
+    if (source.playbackRate && typeof source.playbackRate.setValueAtTime === 'function') {
+      source.playbackRate.setValueAtTime(initialRate, now);
+    } else if (source.playbackRate) {
+      source.playbackRate.value = initialRate;
+    }
 
-    if (burstDurationSec !== null) {
-      const fadeOutStart = now + Math.max(fadeSec, burstDurationSec - fadeSec);
-      envelopeGain.gain.setValueAtTime(1, fadeOutStart);
-      envelopeGain.gain.linearRampToValueAtTime(0, now + burstDurationSec);
+    const envelopeGain = ctx.createGain();
+    if (fadeInSec > 0) {
+      envelopeGain.gain.setValueAtTime(0, now);
+      envelopeGain.gain.linearRampToValueAtTime(1, now + Math.max(0.005, fadeInSec));
+    } else {
+      envelopeGain.gain.setValueAtTime(0, now);
     }
 
     const channelRouter = createChannelRouter(ctx, this.channelMode);
@@ -693,10 +670,6 @@ export class BijakLarasSweepGenerator {
     if (this.neighborStepTimerId !== null) {
       clearTimeout(this.neighborStepTimerId);
       this.neighborStepTimerId = null;
-    }
-    if (this.noiseScrubTimerId !== null) {
-      clearTimeout(this.noiseScrubTimerId);
-      this.noiseScrubTimerId = null;
     }
   }
 
