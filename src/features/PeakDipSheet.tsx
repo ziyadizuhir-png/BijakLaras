@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 import type { LayerBFilter, LayerBKind } from '../types/index.ts';
 import {
   detectLayerBOverlap,
@@ -235,6 +243,30 @@ export function PeakDipSheet() {
     setSweepFrequency(nextHz);
   };
 
+  const handleScrubKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      nudgeFreq(1);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      nudgeFreq(-1);
+    } else if (e.key === 'PageUp') {
+      e.preventDefault();
+      const nextHz = Math.round(Math.min(maxHz, clampedFc * Math.pow(NUDGE_RATIO, 5)));
+      setSweepFrequency(nextHz);
+    } else if (e.key === 'PageDown') {
+      e.preventDefault();
+      const nextHz = Math.round(Math.max(minHz, clampedFc / Math.pow(NUDGE_RATIO, 5)));
+      setSweepFrequency(nextHz);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setSweepFrequency(minHz);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setSweepFrequency(maxHz);
+    }
+  };
+
   const handleTogglePlayTone = () => {
     if (sweepState.isPlaying) {
       stopSweep();
@@ -417,6 +449,7 @@ export function PeakDipSheet() {
 
         <button
           type="button"
+          aria-expanded={showOptions}
           onClick={() => setShowOptions((v) => !v)}
           className={`rounded-full px-2.5 py-1 text-[11px] font-medium border transition ${
             showOptions || nonDefaultBadgeParts.length > 0 || fullRange
@@ -469,6 +502,7 @@ export function PeakDipSheet() {
               <button
                 key={m.id}
                 type="button"
+                aria-pressed={sweepState.toneMode === m.id}
                 onClick={() => setSweepToneMode(m.id)}
                 className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
                   sweepState.toneMode === m.id
@@ -492,6 +526,7 @@ export function PeakDipSheet() {
                   <button
                     key={ch.id}
                     type="button"
+                    aria-pressed={sweepState.channelMode === ch.id}
                     onClick={() => setSweepChannelMode(ch.id)}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
                       sweepState.channelMode === ch.id
@@ -507,6 +542,7 @@ export function PeakDipSheet() {
 
             <button
               type="button"
+              aria-pressed={fullRange}
               onClick={handleToggleFullRange}
               className={`rounded-lg px-2.5 py-1 text-[11px] font-medium border transition ${
                 fullRange
@@ -530,6 +566,7 @@ export function PeakDipSheet() {
             </div>
             <input
               type="range"
+              aria-label={ms.peakDipSheet.sweepOffsetHint}
               min={SWEEP_OFFSET_MIN_DB}
               max={SWEEP_OFFSET_MAX_DB}
               step={1}
@@ -568,6 +605,7 @@ export function PeakDipSheet() {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              aria-pressed={sweepState.isPlaying}
               onClick={handleTogglePlayTone}
               className={`h-8 px-3 rounded-xl text-[12px] font-semibold transition active:scale-[0.97] ${
                 sweepState.isPlaying
@@ -580,6 +618,7 @@ export function PeakDipSheet() {
 
             <button
               type="button"
+              aria-pressed={sweepState.neighborActive}
               onClick={handleToggleNeighbor}
               className={`h-8 px-2.5 rounded-xl text-[12px] font-semibold border transition active:scale-[0.97] ${
                 sweepState.neighborActive
@@ -599,8 +638,8 @@ export function PeakDipSheet() {
           <button
             type="button"
             onClick={() => nudgeFreq(-1)}
-            aria-label="Kurangkan frekuensi"
-            className="h-8 w-8 shrink-0 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[15px] font-semibold text-[var(--color-text-primary)] active:scale-95 transition"
+            aria-label={`${ms.peakDipSheet.fcLabel} −`}
+            className="h-10 w-10 shrink-0 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[16px] font-semibold text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
           >
             −
           </button>
@@ -609,16 +648,18 @@ export function PeakDipSheet() {
             ref={scrubRailRef}
             role="slider"
             tabIndex={0}
-            aria-label="Frekuensi sweep"
+            aria-label={ms.peakDipSheet.fcLabel}
             aria-valuemin={minHz}
             aria-valuemax={maxHz}
             aria-valuenow={Math.round(clampedFc)}
+            aria-valuetext={formatHz(clampedFc)}
             onPointerDown={handleScrubPointerDown}
             onPointerMove={handleScrubPointerMove}
             onPointerUp={handleScrubPointerUp}
             onPointerCancel={handleScrubPointerUp}
+            onKeyDown={handleScrubKeyDown}
             style={{ touchAction: 'none' }}
-            className="relative flex-1 h-9 flex items-center cursor-pointer"
+            className="relative flex-1 h-10 flex items-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-xl"
           >
             <div className="relative w-full h-[6px] rounded-full bg-white/[0.12]">
               {markerStartHz !== null && markerEndHz !== null && (
@@ -659,8 +700,8 @@ export function PeakDipSheet() {
           <button
             type="button"
             onClick={() => nudgeFreq(1)}
-            aria-label="Naikkan frekuensi"
-            className="h-8 w-8 shrink-0 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[15px] font-semibold text-[var(--color-text-primary)] active:scale-95 transition"
+            aria-label={`${ms.peakDipSheet.fcLabel} +`}
+            className="h-10 w-10 shrink-0 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[16px] font-semibold text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
           >
             +
           </button>
@@ -718,6 +759,7 @@ export function PeakDipSheet() {
       <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
         <button
           type="button"
+          aria-pressed={workspaceMode === 'scan'}
           onClick={() => setWorkspaceMode('scan')}
           className={`py-1.5 rounded-lg text-[12px] font-semibold transition ${
             workspaceMode === 'scan'
@@ -729,6 +771,7 @@ export function PeakDipSheet() {
         </button>
         <button
           type="button"
+          aria-pressed={workspaceMode === 'refine'}
           onClick={() => {
             setWorkspaceMode('refine');
             if (!expandedFilterId && state.layerB.length > 0) {
@@ -1119,6 +1162,7 @@ export function PeakDipSheet() {
                         </div>
                         <input
                           type="range"
+                          aria-label={ms.peakDipSheet.gainLabel}
                           min={bounds.minGain}
                           max={bounds.maxGain}
                           step={0.25}
@@ -1142,6 +1186,7 @@ export function PeakDipSheet() {
                         </div>
                         <input
                           type="range"
+                          aria-label={ms.peakDipSheet.qLabel}
                           min={bounds.minQ}
                           max={bounds.maxQ}
                           step={0.1}
@@ -1165,6 +1210,7 @@ export function PeakDipSheet() {
                         </div>
                         <input
                           type="range"
+                          aria-label={ms.peakDipSheet.fcLabel}
                           min={fcSliderMin}
                           max={fcSliderMax}
                           step={10}

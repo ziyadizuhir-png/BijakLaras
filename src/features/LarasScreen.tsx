@@ -1,4 +1,10 @@
-import { useCallback, useRef, type ChangeEvent, type PointerEvent } from 'react';
+import {
+  useCallback,
+  useRef,
+  type ChangeEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 import { LAYER_A_BOUNDS } from '../dsp/index.ts';
 import { useAppStore, type LoopPreset } from '../store/appStore.tsx';
 import { useI18n } from '../i18n/index.tsx';
@@ -75,6 +81,35 @@ export function LarasScreen() {
   const duration = state.track?.durationSec ?? 0;
   const progressPct = duration > 0 ? Math.min(100, (state.currentTimeSec / duration) * 100) : 0;
 
+  const formatTimeSec = (sec: number): string => {
+    const clamped = Math.max(0, Math.floor(sec));
+    const m = Math.floor(clamped / 60);
+    const s = clamped % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  };
+
+  const handleSeekKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!state.track || duration <= 0) return;
+    let nextSec: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+      nextSec = Math.min(duration, state.currentTimeSec + 5);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+      nextSec = Math.max(0, state.currentTimeSec - 5);
+    } else if (e.key === 'PageUp') {
+      nextSec = Math.min(duration, state.currentTimeSec + 15);
+    } else if (e.key === 'PageDown') {
+      nextSec = Math.max(0, state.currentTimeSec - 15);
+    } else if (e.key === 'Home') {
+      nextSec = 0;
+    } else if (e.key === 'End') {
+      nextSec = duration;
+    }
+    if (nextSec !== null) {
+      e.preventDefault();
+      seekTrack(nextSec);
+    }
+  };
+
   // Subtle loop-window highlight on the progress bar when Bass / Vokal / Treble Smart Loop is active
   const activeWin =
     state.activeLoopPreset !== 'full' && state.loopWindows && duration > 0
@@ -92,6 +127,10 @@ export function LarasScreen() {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col px-5 pb-3">
+      <h1 className="sr-only">
+        {t.appName} — {t.tabs.laras}
+      </h1>
+
       {/* Hidden local audio input */}
       <input
         ref={fileInputRef}
@@ -164,12 +203,18 @@ export function LarasScreen() {
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(progressPct)}
+          aria-valuetext={
+            duration > 0
+              ? `${formatTimeSec(state.currentTimeSec)} / ${formatTimeSec(duration)}`
+              : '0:00 / 0:00'
+          }
           onPointerDown={handleSeekPointerDown}
           onPointerMove={handleSeekPointerMove}
           onPointerUp={handleSeekPointerUp}
           onPointerCancel={handleSeekPointerUp}
+          onKeyDown={handleSeekKeyDown}
           style={{ touchAction: 'none' }}
-          className={`h-7 flex items-center ${state.track ? 'cursor-pointer' : 'opacity-40'}`}
+          className={`h-7 flex items-center outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-md ${state.track ? 'cursor-pointer' : 'opacity-40'}`}
         >
           <div className="relative w-full h-[2.5px] rounded-full bg-white/[0.12] overflow-hidden">
             {activeWin && loopWidthPct > 0 && (
@@ -208,6 +253,7 @@ export function LarasScreen() {
               <button
                 key={pill.id}
                 type="button"
+                aria-pressed={isActive}
                 onClick={() => selectLoopPreset(pill.id)}
                 className={`flex-1 rounded-full py-1.5 text-[11px] font-medium transition ${
                   isActive

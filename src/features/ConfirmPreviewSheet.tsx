@@ -241,6 +241,7 @@ export function ConfirmPreviewSheet() {
                   <button
                     key={opt.id}
                     type="button"
+                    aria-pressed={active}
                     disabled={opt.disabled}
                     onClick={() => setAuditionMode(opt.id)}
                     className={`py-1.5 rounded-lg text-[12px] font-medium transition ${
@@ -260,6 +261,7 @@ export function ConfirmPreviewSheet() {
 
           {/* Full Hardware-Aware Personal PEQ Card */}
           <PersonalPEQCard
+            headingLevel={2}
             iemId={state.activeIem.id ?? 'active'}
             iemName={state.activeIem.name.trim() || 'IEM'}
             isActiveIem={true}

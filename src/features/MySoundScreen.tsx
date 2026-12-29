@@ -156,6 +156,7 @@ export function MySoundScreen() {
             <button
               key={rig}
               type="button"
+              aria-pressed={selectedRig === rig}
               onClick={() => setActiveMySoundRig(rig)}
               className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition ${
                 selectedRig === rig

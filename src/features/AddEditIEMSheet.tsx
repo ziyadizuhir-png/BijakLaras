@@ -189,6 +189,7 @@ export function AddEditIEMSheet({
               <button
                 key={rig}
                 type="button"
+                aria-pressed={rigType === rig}
                 onClick={() => handleRigSelect(rig)}
                 className={`py-2 rounded-lg text-[12px] font-medium transition ${
                   rigType === rig
@@ -223,6 +224,7 @@ export function AddEditIEMSheet({
             <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
               <button
                 type="button"
+                aria-pressed={effectiveSelectedMode === 'ief2025'}
                 onClick={() => setStartingMode('ief2025')}
                 className={`py-2 rounded-lg text-[12px] font-medium transition ${
                   effectiveSelectedMode === 'ief2025'
@@ -234,6 +236,7 @@ export function AddEditIEMSheet({
               </button>
               <button
                 type="button"
+                aria-pressed={effectiveSelectedMode === 'mySound'}
                 onClick={() => setStartingMode('mySound')}
                 className={`py-2 rounded-lg text-[12px] font-medium tabular-nums transition ${
                   effectiveSelectedMode === 'mySound'
@@ -266,6 +269,7 @@ export function AddEditIEMSheet({
           <input
             ref={fileInputRef}
             type="file"
+            aria-label={ms.iemScreen.frFileLabel}
             accept=".txt,.csv,text/plain,text/csv"
             onChange={handleFileChange}
             className="hidden"

@@ -46,6 +46,8 @@ export interface PersonalPEQCardProps {
   sourceLabel?: string;
   /** Immutable PEQ snapshot captured at session confirmation time. */
   frozenSnapshot?: ConfirmedPEQSnapshot;
+  /** Heading level for card title so modal heading hierarchy never skips a level. */
+  headingLevel?: 2 | 3;
 }
 
 function rmseBadgeClass(tier: RmseQualityTier): string {
@@ -88,9 +90,11 @@ export function PersonalPEQCard({
   compact = false,
   sourceLabel,
   frozenSnapshot,
+  headingLevel = 3,
 }: PersonalPEQCardProps) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const HeadingTag = headingLevel === 2 ? 'h2' : 'h3';
 
   // Local fallback constraints when inspecting a non-active historical IEM
   const [localConstraints, setLocalConstraints] = useState<ExportHardwareConstraints>(
@@ -272,9 +276,9 @@ export function PersonalPEQCard({
       <div className="flex items-start justify-between gap-2">
         <div className="space-y-0.5">
           <div className="flex items-center gap-2">
-            <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--color-text-primary)]">
+            <HeadingTag className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--color-text-primary)]">
               {t.peqCard.title}
-            </h3>
+            </HeadingTag>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums border ${
                 isExhausted
@@ -319,6 +323,7 @@ export function PersonalPEQCard({
               <button
                 key={p.id}
                 type="button"
+                aria-pressed={presetId === p.id}
                 onClick={() => handleSelectPreset(p.id)}
                 className={`py-1.5 px-1 rounded-lg text-[11px] font-medium transition truncate ${
                   presetId === p.id
@@ -338,6 +343,7 @@ export function PersonalPEQCard({
                 <div className="flex items-center gap-2">
                   <input
                     type="range"
+                    aria-label={t.peqCard.customBandsLabel}
                     min={1}
                     max={10}
                     step={1}
@@ -358,6 +364,7 @@ export function PersonalPEQCard({
                 <div className="inline-flex p-0.5 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
                   <button
                     type="button"
+                    aria-pressed={!hardwareConstraints.allowShelves}
                     onClick={() => updateCustomField({ allowShelves: false })}
                     className={`px-2 py-0.5 rounded-md text-[10px] font-medium ${
                       !hardwareConstraints.allowShelves
@@ -369,6 +376,7 @@ export function PersonalPEQCard({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={hardwareConstraints.allowShelves}
                     onClick={() => updateCustomField({ allowShelves: true })}
                     className={`px-2 py-0.5 rounded-md text-[10px] font-medium ${
                       hardwareConstraints.allowShelves
@@ -388,6 +396,7 @@ export function PersonalPEQCard({
                 <div className="flex items-center gap-2">
                   <input
                     type="range"
+                    aria-label={t.peqCard.customMinGainLabel}
                     min={-24}
                     max={-1}
                     step={1}
@@ -408,6 +417,7 @@ export function PersonalPEQCard({
                 <div className="flex items-center gap-2">
                   <input
                     type="range"
+                    aria-label={t.peqCard.customMaxGainLabel}
                     min={1}
                     max={24}
                     step={1}
@@ -426,6 +436,7 @@ export function PersonalPEQCard({
                 <div className="flex items-center gap-2">
                   <input
                     type="range"
+                    aria-label={t.peqCard.customMinQLabel}
                     min={0.1}
                     max={4.0}
                     step={0.1}
@@ -444,6 +455,7 @@ export function PersonalPEQCard({
                 <div className="flex items-center gap-2">
                   <input
                     type="range"
+                    aria-label={t.peqCard.customMaxQLabel}
                     min={1.0}
                     max={18.0}
                     step={0.5}
@@ -468,6 +480,7 @@ export function PersonalPEQCard({
             <button
               key={opt.id}
               type="button"
+              aria-pressed={effectiveMode === opt.id}
               onClick={() => onModeChange(opt.id)}
               className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
                 effectiveMode === opt.id
@@ -486,6 +499,7 @@ export function PersonalPEQCard({
         <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
           <button
             type="button"
+            aria-pressed={!preview10Band}
             onClick={() => onPreview10BandChange(false)}
             className={`py-1.5 rounded-lg text-[12px] font-medium transition ${
               !preview10Band
@@ -497,6 +511,7 @@ export function PersonalPEQCard({
           </button>
           <button
             type="button"
+            aria-pressed={preview10Band}
             onClick={() => onPreview10BandChange(true)}
             className={`py-1.5 rounded-lg text-[12px] font-medium transition ${
               preview10Band

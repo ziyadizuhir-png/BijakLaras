@@ -50,7 +50,7 @@ export function AppShell({ children }: AppShellProps) {
           <button
             type="button"
             onClick={() => setActiveTab('iem')}
-            className="min-w-0 flex items-center gap-2 text-left group"
+            className="min-w-0 min-h-[36px] flex items-center gap-2 text-left group"
           >
             <span className="text-[17px] font-semibold tracking-[-0.02em] truncate text-[var(--color-text-primary)] group-hover:opacity-85 transition">
               {iemTitle}

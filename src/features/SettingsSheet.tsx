@@ -243,6 +243,7 @@ export function SettingsSheet() {
             <button
               key={rig}
               type="button"
+              aria-pressed={selectedRig === rig}
               onClick={() => setSelectedRig(rig)}
               className={`py-1.5 rounded-lg text-[12px] font-medium transition ${
                 selectedRig === rig
@@ -294,6 +295,7 @@ export function SettingsSheet() {
             <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
               <button
                 type="button"
+                aria-pressed={importKind === 'final_base_target'}
                 onClick={() => setImportKind('final_base_target')}
                 className={`py-1.5 rounded-md text-[11px] font-medium transition ${
                   importKind === 'final_base_target'
@@ -305,6 +307,7 @@ export function SettingsSheet() {
               </button>
               <button
                 type="button"
+                aria-pressed={importKind === 'raw_df'}
                 onClick={() => setImportKind('raw_df')}
                 className={`py-1.5 rounded-md text-[11px] font-medium transition ${
                   importKind === 'raw_df'
@@ -456,8 +459,9 @@ export function SettingsSheet() {
             <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
               <button
                 type="button"
+                aria-pressed={locale === 'ms'}
                 onClick={() => setLocale('ms')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
+                className={`min-h-[34px] min-w-[40px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
                   locale === 'ms'
                     ? 'bg-[var(--color-accent-solid)] text-white'
                     : 'text-[var(--color-text-muted)]'
@@ -467,8 +471,9 @@ export function SettingsSheet() {
               </button>
               <button
                 type="button"
+                aria-pressed={locale === 'en'}
                 onClick={() => setLocale('en')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
+                className={`min-h-[34px] min-w-[40px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
                   locale === 'en'
                     ? 'bg-[var(--color-accent-solid)] text-white'
                     : 'text-[var(--color-text-muted)]'

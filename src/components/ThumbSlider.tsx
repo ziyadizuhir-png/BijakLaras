@@ -146,7 +146,8 @@ export function ThumbSlider({
         <button
           type="button"
           onDoubleClick={handleLabelDoubleTap}
-          className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--color-text-primary)] text-left"
+          aria-label={`${label} — ${neutralLabel}`}
+          className="min-h-[28px] py-0.5 text-[15px] font-semibold tracking-[-0.01em] text-[var(--color-text-primary)] text-left"
         >
           {label}
         </button>
