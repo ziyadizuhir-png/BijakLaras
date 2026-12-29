@@ -98,6 +98,7 @@ export function PeakDipSheet() {
     setExportConstraints,
     setPreview10Band,
     setAuditionMode,
+    applyAuditionRouting,
     ensureMusicPlaying,
   } = useAppStore();
   const { t: ms } = useI18n();
@@ -333,8 +334,11 @@ export function PeakDipSheet() {
     setLocalSweepBounds(null);
     setExpandedFilterId(null);
     setRefinementHeadroomLock(false);
-    setPreview10Band(false);
-    setLayerBBypassed(bypassLayerB);
+    applyAuditionRouting({
+      auditionMode: 'tuned',
+      layerBBypassed: bypassLayerB,
+      preview10Band: false,
+    });
     if (state.track) {
       await ensureMusicPlaying();
     }

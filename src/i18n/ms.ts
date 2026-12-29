@@ -463,4 +463,20 @@ export const ms = {
     'IEC-711': '711',
     OTHER: 'Lain',
   },
+
+  storeToasts: {
+    unnamedIem: 'IEM Tanpa Nama',
+    iemUpdated: (name: string) => `IEM dikemas kini: ${name}`,
+    iemAdded: (name: string) => `IEM ditambah: ${name}`,
+    iemDeleted: 'IEM dipadamkan.',
+    sessionDeleted: 'Sesi dipadamkan.',
+    targetSaved: (rigType: string, name: string) => `Target ${rigType} disimpan: ${name}`,
+    targetRestored: (rigType: string) => `Target ${rigType} dipulihkan ke lalai.`,
+    backupDownloaded: 'Backup JSON dimuat turun.',
+    targetReadError: 'Gagal membaca atau menyimpan fail target.',
+    audioLoadError: 'Gagal memuatkan fail audio.',
+    audioPlayError: 'Gagal memulakan main balik audio.',
+    sweepStartError: 'Gagal memulakan nada sweep.',
+    layerBAddError: 'Gagal menambah penapis Peak & Dip.',
+  },
 } as const;

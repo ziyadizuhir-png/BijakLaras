@@ -465,4 +465,20 @@ export const en: AppDictionary = {
     'IEC-711': '711',
     OTHER: 'Other',
   },
+
+  storeToasts: {
+    unnamedIem: 'Untitled IEM',
+    iemUpdated: (name: string) => `IEM updated: ${name}`,
+    iemAdded: (name: string) => `IEM added: ${name}`,
+    iemDeleted: 'IEM deleted.',
+    sessionDeleted: 'Session deleted.',
+    targetSaved: (rigType: string, name: string) => `${rigType} target saved: ${name}`,
+    targetRestored: (rigType: string) => `${rigType} target restored to default.`,
+    backupDownloaded: 'JSON backup downloaded.',
+    targetReadError: 'Failed to read or save target file.',
+    audioLoadError: 'Failed to load audio file.',
+    audioPlayError: 'Failed to start audio playback.',
+    sweepStartError: 'Failed to start sweep tone.',
+    layerBAddError: 'Failed to add Peak & Dip filter.',
+  },
 };

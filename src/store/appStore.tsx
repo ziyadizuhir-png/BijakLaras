@@ -104,7 +104,7 @@ import {
   type RestoreMode,
   type SessionRecord,
 } from '../db/index.ts';
-import { ms } from '../i18n/ms.ts';
+import { useI18n } from '../i18n/index.tsx';
 
 export type AppTab = 'laras' | 'iem' | 'mysound';
 export type LoopPreset = 'full' | 'bass' | 'vocal' | 'treble';
@@ -899,6 +899,7 @@ export interface AppStoreContextValue {
 const AppStoreContext = createContext<AppStoreContextValue | null>(null);
 
 export function AppStoreProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const [state, dispatch] = useReducer(reducer, initialState);
   const [sweepState, setSweepState] = useState<SweepGeneratorState>(INITIAL_SWEEP_STATE);
   const [newIemWizardPreset, setNewIemWizardPreset] = useState<NewIemWizardPreset | null>(null);
@@ -1374,8 +1375,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       sweepGenRef.current?.stop();
       engineRef.current?.pause();
-      dispatch({ type: 'SET_PLAYING', isPlaying: false });
       engineRef.current?.setRefinementHeadroomLock(false);
+      engineRef.current?.releaseTunedSweepLock(false);
+      dispatch({ type: 'SET_PLAYING', isPlaying: false });
+      if (engineRef.current) {
+        dispatch({ type: 'SYNC_ENGINE_STATUS', status: engineRef.current.getStatus() });
+      }
 
       const record = state.iems.find((i) => i.id === iemId);
       if (!record) return;
@@ -1468,7 +1473,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
       const record: IEMRecord = {
         id,
-        name: input.name.trim() || 'IEM Tanpa Nama',
+        name: input.name.trim() || t.storeToasts.unnamedIem,
         rigType: input.rigType,
         notes: input.notes.trim(),
         rawFR: serializeFRCurve(input.rawFR),
@@ -1507,6 +1512,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       // Automatically activate if creating a new IEM or updating the currently active one
       if (!existing || state.activeIem.id === record.id) {
         sweepGenRef.current?.stop();
+        engineRef.current?.pause();
+        engineRef.current?.setRefinementHeadroomLock(false);
+        engineRef.current?.releaseTunedSweepLock(false);
+        dispatch({ type: 'SET_PLAYING', isPlaying: false });
+        if (engineRef.current) {
+          dispatch({ type: 'SYNC_ENGINE_STATUS', status: engineRef.current.getStatus() });
+        }
         dispatch({
           type: 'LOAD_ACTIVE_IEM_RECORD',
           record,
@@ -1520,7 +1532,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      showToast(existing ? `IEM dikemas kini: ${record.name}` : `IEM ditambah: ${record.name}`);
+      showToast(existing ? t.storeToasts.iemUpdated(record.name) : t.storeToasts.iemAdded(record.name));
       return record;
     },
     [
@@ -1531,6 +1543,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       state.activeIem.id,
       showToast,
       reportStorageError,
+      t,
     ],
   );
 
@@ -1553,6 +1566,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
       if (state.activeIem.id === iemId) {
         sweepGenRef.current?.stop();
+        engineRef.current?.pause();
+        engineRef.current?.setRefinementHeadroomLock(false);
+        engineRef.current?.releaseTunedSweepLock(false);
+        dispatch({ type: 'SET_PLAYING', isPlaying: false });
+        if (engineRef.current) {
+          dispatch({ type: 'SYNC_ENGINE_STATUS', status: engineRef.current.getStatus() });
+        }
         const fallback = nextIems[0];
         if (fallback) {
           const rawFR = deserializeFRCurve(fallback.rawFR);
@@ -1572,7 +1592,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      showToast('IEM dipadamkan.');
+      showToast(t.storeToasts.iemDeleted);
     },
     [
       flushPendingWrites,
@@ -1581,6 +1601,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       state.activeIem.id,
       showToast,
       reportStorageError,
+      t,
     ],
   );
 
@@ -1593,9 +1614,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         throw err;
       }
       dispatch({ type: 'REMOVE_SESSION_LOCAL', sessionId });
-      showToast('Sesi dipadamkan.');
+      showToast(t.storeToasts.sessionDeleted);
     },
-    [showToast, reportStorageError],
+    [showToast, reportStorageError, t],
   );
 
   const importCustomDFFile = useCallback(
@@ -1667,13 +1688,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           registry: nextRegistry,
           refitted,
         });
-        showToast(`Target ${rigType} disimpan: ${cleanName}`);
+        showToast(t.storeToasts.targetSaved(rigType, cleanName));
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Gagal membaca atau menyimpan fail target.';
+        const msg = err instanceof Error ? err.message : t.storeToasts.targetReadError;
         dispatch({ type: 'SET_ERROR', message: msg });
       }
     },
-    [state.customTargetRecords, state.sessions, state.activeIem, showToast],
+    [state.customTargetRecords, state.sessions, state.activeIem, showToast, t],
   );
 
   const removeCustomTarget = useCallback(
@@ -1729,12 +1750,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           registry: nextRegistry,
           refitted,
         });
-        showToast(`Target ${rigType} dipulihkan ke lalai.`);
+        showToast(t.storeToasts.targetRestored(rigType));
       } catch (err) {
         reportStorageError('pemulihan target lalai', err);
       }
     },
-    [state.customTargetRecords, state.sessions, state.activeIem, showToast, reportStorageError],
+    [state.customTargetRecords, state.sessions, state.activeIem, showToast, reportStorageError, t],
   );
 
   const loadAudioFile = useCallback(async (file: File) => {
@@ -1759,11 +1780,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
     } catch (err) {
       if (seq !== trackLoadSeqRef.current) return;
-      const msg = err instanceof Error ? err.message : 'Gagal memuatkan fail audio.';
+      const msg = err instanceof Error ? err.message : t.storeToasts.audioLoadError;
       dispatch({ type: 'SET_ERROR', message: msg });
       dispatch({ type: 'SET_LOOP_WINDOWS', windows: null, analyzing: false });
     }
-  }, []);
+  }, [t]);
 
   const ensureMusicPlaying = useCallback(async () => {
     const engine = engineRef.current;
@@ -1791,10 +1812,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal memulakan main balik audio.';
+      const msg = err instanceof Error ? err.message : t.storeToasts.audioPlayError;
       dispatch({ type: 'SET_ERROR', message: msg });
     }
-  }, [state.isPlaying, state.track]);
+  }, [state.isPlaying, state.track, t]);
 
   const seekTrack = useCallback((sec: number) => {
     const engine = engineRef.current;
@@ -1807,11 +1828,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     (preset: LoopPreset, options?: { restartFromWindowStart?: boolean }) => {
       const engine = engineRef.current;
       if (!state.track || !engine) {
-        showToast('Muat naik lagu lokal dahulu untuk gunakan Smart Loop.');
+        showToast(t.laras.smartLoopNeedTrackToast);
         return;
       }
       if (state.loopAnalyzing && preset !== 'full') {
-        showToast('Menganalisis segmen Smart Loop FFT...');
+        showToast(t.laras.smartLoopAnalyzingToast);
         return;
       }
       const restart = options?.restartFromWindowStart === true;
@@ -1826,7 +1847,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_CURRENT_TIME', sec: engine.getCurrentTimeSec() });
       }
     },
-    [state.track, state.loopAnalyzing, state.loopWindows, showToast],
+    [state.track, state.loopAnalyzing, state.loopWindows, showToast, t],
   );
 
   const shiftActiveLoopWindow = useCallback(
@@ -1877,11 +1898,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_AUDITION_MODE', mode: prevAuditionMode });
         dispatch({ type: 'SET_PLAYING', isPlaying: false });
         dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
-        const msg = err instanceof Error ? err.message : 'Gagal memulakan nada sweep.';
+        const msg = err instanceof Error ? err.message : t.storeToasts.sweepStartError;
         dispatch({ type: 'SET_ERROR', message: msg });
       }
     },
-    [state.isPlaying, state.auditionMode],
+    [state.isPlaying, state.auditionMode, t],
   );
 
   const setSweepFrequency = useCallback((fcHz: number) => {
@@ -1990,12 +2011,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'ADD_LAYER_B', filter: created });
         return created;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Gagal menambah penapis Peak & Dip.';
+        const msg = err instanceof Error ? err.message : t.storeToasts.layerBAddError;
         dispatch({ type: 'SET_ERROR', message: msg });
         return null;
       }
     },
-    [state.layerB.length, state.layerA, layer0Filters, state.engineStatus.sampleRate],
+    [state.layerB.length, state.layerA, layer0Filters, state.engineStatus.sampleRate, t],
   );
 
   const updateLayerBFilter = useCallback(
@@ -2033,7 +2054,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       saveAsNeutral = false,
     }: SaveSessionInput): Promise<SessionRecord | null> => {
       if (!state.activeIem.rawFR) {
-        showToast(ms.confirmSheet.noFrSaveNotice);
+        showToast(t.confirmSheet.noFrSaveNotice);
         return null;
       }
 
@@ -2124,7 +2145,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
       dispatch({ type: 'ADD_SESSION_LOCAL', session: record, resetLayerA: saveAsNeutral });
       const nextCount = state.sessions.length + 1;
-      showToast(`Sesi disahkan & disimpan lokal (${nextCount} sesi).`);
+      showToast(t.confirmSheet.savedToast(nextCount));
       return record;
     },
     [
@@ -2140,6 +2161,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       activeTargetChecksum,
       showToast,
       reportStorageError,
+      t,
     ],
   );
 
@@ -2148,47 +2170,51 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       await flushPendingWrites();
       const backup = await exportBackupPayload(getDefaultDatabase());
       downloadBackupJson(backup);
-      showToast('Backup JSON dimuat turun.');
+      showToast(t.storeToasts.backupDownloaded);
     } catch (err) {
       reportStorageError('eksport backup JSON', err);
       throw err;
     }
-  }, [flushPendingWrites, showToast, reportStorageError]);
+  }, [flushPendingWrites, showToast, reportStorageError, t]);
 
   const applyBackupRestore = useCallback(
     async (backup: BijakLarasBackup, mode: RestoreMode) => {
       try {
         await flushPendingWrites();
         sweepGenRef.current?.stop();
+        engineRef.current?.pause();
+        engineRef.current?.setRefinementHeadroomLock(false);
+        engineRef.current?.releaseTunedSweepLock(false);
+        dispatch({ type: 'SET_PLAYING', isPlaying: false });
         const summary = await restoreBackup(getDefaultDatabase(), backup, mode);
         await hydrateFromDb();
-        showToast(
-          mode === 'merge'
-            ? `Backup digabung (${summary.iemCount} IEM · ${summary.sessionCount} sesi).`
-            : `Semua data dipulihkan (${summary.iemCount} IEM · ${summary.sessionCount} sesi).`,
-        );
+        showToast(t.settingsSheet.restoreSuccessToast(mode, summary.iemCount, summary.sessionCount));
         return summary;
       } catch (err) {
         reportStorageError('pemulihan backup JSON', err);
         throw err;
       }
     },
-    [flushPendingWrites, hydrateFromDb, showToast, reportStorageError],
+    [flushPendingWrites, hydrateFromDb, showToast, reportStorageError, t],
   );
 
   const resetAllAppData = useCallback(async () => {
     try {
       await flushPendingWrites();
       sweepGenRef.current?.stop();
+      engineRef.current?.pause();
+      engineRef.current?.setRefinementHeadroomLock(false);
+      engineRef.current?.releaseTunedSweepLock(false);
+      dispatch({ type: 'SET_PLAYING', isPlaying: false });
       clearSmartLoopCache();
       await resetAllData(getDefaultDatabase());
       await hydrateFromDb();
-      showToast('Semua data lokal telah ditetapkan semula.');
+      showToast(t.settingsSheet.resetDoneToast);
     } catch (err) {
       reportStorageError('penetapan semula data lokal', err);
       throw err;
     }
-  }, [flushPendingWrites, hydrateFromDb, showToast, reportStorageError]);
+  }, [flushPendingWrites, hydrateFromDb, showToast, reportStorageError, t]);
 
   const value = useMemo<AppStoreContextValue>(
     () => ({
