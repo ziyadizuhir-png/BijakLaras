@@ -222,7 +222,7 @@ export function SettingsSheet() {
         </p>
       </section>
 
-      {/* 2. Active JM-1 Target Inspection & Persisted Custom Override */}
+      {/* 2. Active IEF 2025 Target Inspection & Persisted Custom Override */}
       <section className="space-y-2.5 pt-1">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
           {ms.settingsSheet.targetHeading}

@@ -26,7 +26,7 @@ import type {
 } from '../types/index.ts';
 import { cascadeMagnitudeDb, DEFAULT_SAMPLE_RATE } from './biquad.ts';
 import { DEFAULT_REF_HZ, interpolateLogLinear, normalizeAtFrequency } from './grid.ts';
-import { computeLayerAResponse } from './layerA.ts';
+import { computeLayerAResponse, getMaxAbsLayerADelta } from './layerA.ts';
 
 export const CONFIDENCE_HIGH_MIN_NEFF = 2.5;
 export const CONFIDENCE_HIGH_MIN_WEIGHT = 2.5;
@@ -300,12 +300,7 @@ export function computeEffectiveSessionContribution(session: IEMSessionSnapshot)
     };
   }
 
-  const maxAbsLayerA = Math.max(
-    Math.abs(session.layerA.bass),
-    Math.abs(session.layerA.tilt),
-    Math.abs(session.layerA.vocal),
-    Math.abs(session.layerA.air),
-  );
+  const maxAbsLayerA = getMaxAbsLayerADelta(session.layerA);
 
   // If started from My Sound without independent blind verification, heavily dampen contribution
   if (!session.blindVerified) {

@@ -1,6 +1,6 @@
 /**
  * Natural English UI dictionary for Bijak Laras (100% key parity with `ms.ts`).
- * Universal audiophile terms (`PEQ`, `Hz`, `dB`, `Q`, `RMSE`, `JM-1`, `Wavelet`, `AutoEQ`)
+ * Universal audiophile terms (`PEQ`, `Hz`, `dB`, `Q`, `RMSE`, `IEF 2025`, `Wavelet`, `AutoEQ`)
  * remain consistent across both languages.
  */
 
@@ -17,7 +17,7 @@ export const en: AppDictionary = {
 
   header: {
     selectIem: 'Select IEM',
-    badgeJm1Base: 'JM-1 Base',
+    badgeIefBase: 'IEF 2025 Base',
     badgeMySoundBase: 'My Sound',
     badgeNeedsTarget: (rigLabel: string) => `Needs ${rigLabel} Target`,
     badgeDirectEq: 'Direct EQ',
@@ -53,9 +53,8 @@ export const en: AppDictionary = {
     smartLoopShiftForwardAria: 'Shift loop section forward',
     sliders: {
       bass: { label: 'Bass', low: 'Light', high: 'Punchy' },
-      tilt: { label: 'Tone', low: 'Warm', high: 'Bright' },
       vocal: { label: 'Vocal', low: 'Relaxed', high: 'Forward' },
-      air: { label: 'Air', low: 'Smooth', high: 'Open' },
+      treble: { label: 'Treble', low: 'Smooth', high: 'Bright' },
     },
     sliderResetHint: 'Double-tap to reset to center',
     sliderNeutral: 'Neutral',
@@ -70,7 +69,7 @@ export const en: AppDictionary = {
     catchTrialHint:
       'One control trial may intentionally match — choose No Difference if both sound identical.',
     flatLayerANotice:
-      'All 4 tuning sliders are still at Neutral (0 dB), so Option A and B will sound identical. You can skip the blind test.',
+      'All 3 tuning sliders are still at Neutral (0 dB), so Option A and B will sound identical. You can skip the blind test.',
     excerptLabel: 'Test Excerpt',
     autoExcerptBadge: (presetLabel: string) => `Auto Excerpt · ${presetLabel}`,
     autoExcerptAnalyzing: 'Auto Excerpt · Analyzing…',
@@ -97,13 +96,13 @@ export const en: AppDictionary = {
     outcomeTuned: (wins: number, total: number) =>
       `Your tuning was chosen ${wins}/${total} times — blind verified.`,
     outcomeBaseline: (wins: number, total: number) =>
-      `Baseline reference was chosen ${wins}/${total} times — neutral may sound more natural.`,
+      `Baseline reference was chosen ${wins}/${total} times — the IEF 2025 base may sound more natural.`,
     outcomeInconclusive: (bestWins: number, total: number) =>
       `Result not yet consistent (${bestWins}/${total}, requires ${total}/${total} to verify) — saved as unverified.`,
     outcomeSkipped: 'Without blind test · weight 0.5',
     losingTunedWarning:
       'If you still save your Tuned curve after Baseline won, this session will be marked Unverified (low weight).',
-    saveNeutralButton: 'Save as Neutral (Layer A = 0)',
+    saveNeutralButton: 'Save as IEF 2025 Base (Layer A = 0)',
     keepMySoundBaseButton: 'Keep My Sound Base',
     keepTunedButton: 'Save Tuned (Unverified)',
   },
@@ -117,7 +116,7 @@ export const en: AppDictionary = {
     branch10Band: '10-Band PEQ Preview',
     auditionLabel: 'Compare Mode',
     modeRaw: 'Raw',
-    modeJm1: 'JM-1 Base',
+    modeIef2025: 'IEF 2025 Base',
     modeMySoundBase: 'My Sound Base',
     modeTuned: 'Tuned',
     consolidationModeLabel: 'Personal PEQ Mode',
@@ -210,7 +209,7 @@ export const en: AppDictionary = {
     workspaceScanTab: '1. Scan & Mark',
     workspaceRefineTab: (count: number) => `2. Fine Tune (${count})`,
     largePeakCutAirHint:
-      "Large peak cut saved — recheck the Air slider if you'd like more openness.",
+      "Large peak cut saved — recheck the Treble slider if you'd like more brightness.",
     dismissHintAria: 'Dismiss hint',
     activeFiltersHeading: 'Active Peak & Dip Filters',
     noFiltersEmpty: 'No Peak cuts or Dip fills yet.',
@@ -247,9 +246,9 @@ export const en: AppDictionary = {
     trackNormLabel: 'Track Loudness Trim',
     trackNormDesc: 'Normalize track digital loudness (~ -14 dBFS RMS) with a -1.0 dBFS peak ceiling.',
     osDspReminder: 'Tip: Turn off Dolby Atmos, DTS, or phone system EQ before tuning.',
-    targetHeading: 'JM-1 Base Target & DF Reference',
+    targetHeading: 'IEF 2025 Base Target & DF Reference',
     targetDesc:
-      'Built-in offline JM-1 targets (-1 tilt, +2 dB bass) for B&K 5128 and IEC-711. Custom .txt imports are saved locally to IndexedDB.',
+      'Built-in offline IEF Preference 2025 targets for B&K 5128 and IEC-711. Custom .txt imports are saved locally to IndexedDB.',
     rigLabel: 'Reference Rig',
     sourceUserProvided: 'Built-in (Offline)',
     sourceCustomImport: 'Custom Import',
@@ -321,7 +320,7 @@ export const en: AppDictionary = {
     placeholderTargetNotice: (rigLabel: string) =>
       `Needs ${rigLabel} Target — this IEM will be saved without a base target (empty Layer 0) until a rig target is imported.`,
     startingModeLabel: 'AutoEQ Starting Target',
-    startingModeJm1: 'JM-1 Base',
+    startingModeIef2025: 'IEF 2025 Base',
     startingModeMySound: (count: number) => `My Sound (${count} IEMs)`,
     startingModeBuildingHint:
       'My Sound profile is still building — low-confidence regions are dampened automatically.',
@@ -373,12 +372,12 @@ export const en: AppDictionary = {
     nEffBadge: (nEff: number) => `N_eff ${nEff.toFixed(1)}`,
     mismatchBanner: (mismatch: number, total: number) =>
       `${mismatch} of ${total} sessions used a different target version than the currently active target.`,
-    viewDelta: 'Delta vs JM-1',
+    viewDelta: 'Delta vs IEF 2025',
     viewFull: 'Full FR',
     overlayRawIem: 'Raw IEM',
     overlayTunedIem: 'Tuned IEM',
     legendMySound: 'My Sound',
-    legendBaseTarget: 'JM-1 Base',
+    legendBaseTarget: 'IEF 2025 Base',
     confidenceHigh: 'High',
     confidenceMedium: 'Medium',
     confidenceLow: 'Low',

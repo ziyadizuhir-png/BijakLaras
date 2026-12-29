@@ -10,7 +10,7 @@ import {
   computeMySound,
   createDefaultTargetRegistry,
   createLogGrid,
-  DEFAULT_JM1_MODIFIER,
+  DEFAULT_DF_MODIFIER,
   DEFAULT_LAYER_A,
   formatWaveletGraphicEQ,
   getTargetReferenceForRig,
@@ -51,7 +51,7 @@ describe('Phase 5: Export filename sanitizers & Wavelet/Target builders', () => 
     const layer0: PEQFilter[] = [
       { id: 'l0-1', enabled: true, type: 'PK', fc: 250, gain: -2.0, q: 1.4 },
     ];
-    const layerA = { ...DEFAULT_LAYER_A, bass: 3.0, air: 2.0 };
+    const layerA = { ...DEFAULT_LAYER_A, bass: 3.0, treble: 2.0 };
     const layerB: LayerBFilter[] = [
       { id: 'lb-1', enabled: true, type: 'PK', kind: 'peak', fc: 7800, gain: -4.0, q: 6.0 },
       { id: 'lb-2', enabled: false, type: 'PK', kind: 'dip', fc: 10000, gain: 2.5, q: 3.0 },
@@ -105,7 +105,7 @@ describe('Phase 5: Export filename sanitizers & Wavelet/Target builders', () => 
 
   it('exports My Sound target .txt that round-trips cleanly via parseCustomDFTarget (48 PPO, 1 kHz = 0 dB)', () => {
     const reg = createDefaultTargetRegistry();
-    const base5128 = resolveBaseTarget(getTargetReferenceForRig(reg, 'BK-5128'), DEFAULT_JM1_MODIFIER);
+    const base5128 = resolveBaseTarget(getTargetReferenceForRig(reg, 'BK-5128'), DEFAULT_DF_MODIFIER);
 
     const mySound = computeMySound(
       [
@@ -115,7 +115,7 @@ describe('Phase 5: Export filename sanitizers & Wavelet/Target builders', () => 
           rigType: 'BK-5128',
           rawFR: base5128,
           layer0Filters: [],
-          layerA: { ...DEFAULT_LAYER_A, bass: 2.5, air: 1.5 },
+          layerA: { ...DEFAULT_LAYER_A, bass: 2.5, treble: 1.5 },
           layerB: [],
           qualityWeight: 1.0,
           blindVerified: true,
@@ -127,7 +127,7 @@ describe('Phase 5: Export filename sanitizers & Wavelet/Target builders', () => 
     );
 
     const txt = buildMySoundTargetTxt(mySound, {
-      targetName: 'JM-1 DF 5128',
+      targetName: 'IEF Preference 2025 5128',
       targetChecksum: 'abcd1234',
       exportedAt: 1700000000000,
     });

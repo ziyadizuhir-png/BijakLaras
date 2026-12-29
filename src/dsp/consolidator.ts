@@ -190,13 +190,17 @@ export function buildConsolidationSignature(input: ConsolidatePEQInput): string 
   const gridSig = getFreqGridSignature(input.freqs);
   const c = sanitizeExportConstraints(input.constraints);
   const constraintSig = `${c.presetId}:${c.maxBands}:${c.allowShelves ? 1 : 0}:${c.minGain}:${c.maxGain}:${c.minQ}:${c.maxQ}`;
+  const layerASig =
+    la.schema === 'v1_4slider'
+      ? `A:v1:${la.bass},${la.legacyTilt ?? 0},${la.vocal},${la.legacyAir ?? 0}`
+      : `A:v2:${la.bass},${la.vocal},${la.treble}`;
   return [
     PEQ_CONSOLIDATOR_VERSION,
     input.mode,
     sr,
     gridSig,
     constraintSig,
-    `A:${la.bass},${la.tilt},${la.vocal},${la.air}`,
+    layerASig,
     `L0:${serializeFiltersForSignature(input.layer0Filters)}`,
     `LB:${serializeFiltersForSignature(input.layerBFilters)}`,
   ].join('#');

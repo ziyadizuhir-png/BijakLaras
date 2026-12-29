@@ -39,7 +39,8 @@ export const LAYER_B_BOUNDS = {
   },
 } as const;
 
-export const DOUBLE_BOOST_AIR_THRESHOLD_DB = 2.0;
+export const DOUBLE_BOOST_TREBLE_THRESHOLD_DB = 2.0;
+export const DOUBLE_BOOST_AIR_THRESHOLD_DB = DOUBLE_BOOST_TREBLE_THRESHOLD_DB;
 export const DOUBLE_BOOST_DIP_FREQ_HZ = 6000;
 
 export interface LayerBCountNotice {
@@ -653,19 +654,20 @@ export function hasAnyStaleLayerBFilter(
 }
 
 /**
- * Returns a gentle, non-blocking Bahasa Melayu hint if Layer A `air` is already
+ * Returns a gentle, non-blocking Bahasa Melayu hint if Layer A `treble` is already
  * raised (>= +2.0 dB) and the user adds a positive `dip` boost above 6,000 Hz.
  */
 export function getDoubleBoostHint(
   layerA: LayerAState,
   candidate: Pick<LayerBFilter, 'kind' | 'fc'>,
 ): string | null {
+  const trebleGain = layerA.schema === 'v1_4slider' ? (layerA.legacyAir ?? 0) : layerA.treble;
   if (
-    layerA.air >= DOUBLE_BOOST_AIR_THRESHOLD_DB &&
+    trebleGain >= DOUBLE_BOOST_TREBLE_THRESHOLD_DB &&
     candidate.kind === 'dip' &&
     candidate.fc > DOUBLE_BOOST_DIP_FREQ_HZ
   ) {
-    return 'Treble (Air) sudah dinaikkan — untuk cerahkan keseluruhan treble, laras di tab Laras. Gunakan Isi Dip hanya untuk lekuk setempat yang jelas kosong pada muzik.';
+    return 'Treble sudah dinaikkan — untuk cerahkan keseluruhan treble, laras di tab Laras. Gunakan Isi Dip hanya untuk lekuk setempat yang jelas kosong pada muzik.';
   }
   return null;
 }

@@ -41,17 +41,28 @@ export interface LayerBFilter extends PEQFilter {
 }
 
 /**
- * Layer A: 4 fixed macro taste controls (NO 7-band or 10-band drawer).
+ * Active Phase 1 macro slider axes (Hibrid C: 3 orthogonal bands).
+ */
+export type LayerAAxis = 'bass' | 'vocal' | 'treble';
+
+/**
+ * Layer A: 3 fixed orthogonal macro taste controls (Hibrid C on IEF Preference 2025).
+ * Optional `schema: 'v1_4slider'` + `legacyTilt`/`legacyAir` fields are read-only
+ * compatibility metadata preserved for historical v1 sessions & backups.
  */
 export interface LayerAState {
-  /** Low shelf at 105 Hz, Q = 0.707 (-4.0 to +6.0 dB). */
+  /** Low shelf at 85 Hz, Q = 0.707 (-6.0 to +5.0 dB). */
   bass: number;
-  /** Dual-shelf tilt pair: LSC 400 Hz (-x) + HSC 2500 Hz (+x), Q = 0.5 (-3.0 to +3.0 dB). */
-  tilt: number;
-  /** Peaking at 1800 Hz, Q = 0.9 (-3.5 to +3.5 dB). */
+  /** Peaking at 2000 Hz, Q = 0.8 (-3.5 to +3.5 dB). */
   vocal: number;
-  /** High shelf at 10000 Hz, Q = 0.707 (-4.5 to +4.5 dB). */
-  air: number;
+  /** High shelf at 4800 Hz, Q = 0.707 (-5.0 to +6.0 dB). */
+  treble: number;
+  /** Optional schema version marker; omitted or `'v2_3slider'` uses Hibrid C 3-slider DSP. */
+  schema?: 'v1_4slider' | 'v2_3slider';
+  /** Read-only legacy v1 tilt (-3..+3 dB) for bit-exact historical v1 session playback/My Sound. */
+  legacyTilt?: number;
+  /** Read-only legacy v1 air (-4.5..+4.5 dB) for bit-exact historical v1 session playback/My Sound. */
+  legacyAir?: number;
 }
 
 export type ConsolidationMode = 'full' | 'tasteOnly' | 'sweepOnly';
@@ -176,7 +187,7 @@ export interface IEMSessionSnapshot {
   /** Immutable consolidated PEQ snapshot saved at session confirmation time. */
   peqSnapshot?: ConfirmedPEQSnapshot;
   /** Starting AutoEQ baseline mode used when tuning this session (guards against circular learning). */
-  startingMode?: 'jm1' | 'mySound' | 'my_sound';
+  startingMode?: 'ief2025' | 'jm1' | 'mySound' | 'my_sound';
   qualityWeight: number;
   blindVerified: boolean;
   confirmedAt: number;

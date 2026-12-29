@@ -28,7 +28,7 @@ export type BlindABOutcome =
 
 export interface BlindABTrial {
   index: number;
-  baselineMode: 'jm1Base' | 'raw';
+  baselineMode: 'ief2025Base' | 'raw';
   slotA: BlindABRole;
   slotB: BlindABRole;
   /** True for identical-EQ catch trials (slotA === slotB) verifying listener doesn't hallucinate differences. */
@@ -126,7 +126,7 @@ export function createBlindABSession(
   options: CreateBlindABSessionOptions = {},
 ): BlindABTrial[] {
   const safeCount = Math.max(1, Math.min(BLIND_AB_TRIAL_COUNT, Math.round(trialCount)));
-  const baselineMode: 'jm1Base' | 'raw' = hasLayer0 ? 'jm1Base' : 'raw';
+  const baselineMode: 'ief2025Base' | 'raw' = hasLayer0 ? 'ief2025Base' : 'raw';
 
   // Balanced slot assignment: floor(N/2) vs ceil(N/2)
   const tunedOnACount =
@@ -400,11 +400,10 @@ const EXCERPT_DOMINANT_MIN_DB = 1.0;
  * Selects the most relevant Smart Loop excerpt when Blind A/B opens:
  *  1. If the listener already chose a specific Smart Loop on Laras (`bass`, `vocal`, or `treble`),
  *     preserve that exact excerpt so Blind A/B immediately plays what they were just tuning.
- *  2. If on `full` and broad `tilt` was adjusted (>= 0.5 dB), keep `full`.
- *  3. If on `full` and a single band (`bass`, `vocal`, or `air`) was adjusted — or clearly
+ *  2. If on `full` and a single band (`bass`, `vocal`, or `treble`) was adjusted — or clearly
  *     dominates (>= 1.0 dB and >= 2x the next largest band) — auto-focus that matching excerpt
- *     (`bass` -> `'bass'`, `vocal` -> `'vocal'`, `air` -> `'treble'`).
- *  4. Otherwise keep `'full'`.
+ *     (`bass` -> `'bass'`, `vocal` -> `'vocal'`, `treble` -> `'treble'`).
+ *  3. Otherwise keep `'full'`.
  */
 export function resolveRecommendedBlindABLoopPreset(
   currentLoopPreset: BlindABExcerptPreset,
@@ -414,15 +413,18 @@ export function resolveRecommendedBlindABLoopPreset(
     return currentLoopPreset;
   }
 
-  const absTilt = Number.isFinite(layerA.tilt) ? Math.abs(layerA.tilt) : 0;
-  if (absTilt >= EXCERPT_AXIS_MIN_DB) {
-    return 'full';
+  if (layerA.schema === 'v1_4slider') {
+    const absTilt = Number.isFinite(layerA.legacyTilt) ? Math.abs(layerA.legacyTilt ?? 0) : 0;
+    if (absTilt >= EXCERPT_AXIS_MIN_DB) {
+      return 'full';
+    }
   }
 
+  const trebleVal = layerA.schema === 'v1_4slider' ? (layerA.legacyAir ?? 0) : layerA.treble;
   const candidates: Array<{ preset: BlindABExcerptPreset; mag: number }> = [
     { preset: 'bass', mag: Number.isFinite(layerA.bass) ? Math.abs(layerA.bass) : 0 },
     { preset: 'vocal', mag: Number.isFinite(layerA.vocal) ? Math.abs(layerA.vocal) : 0 },
-    { preset: 'treble', mag: Number.isFinite(layerA.air) ? Math.abs(layerA.air) : 0 },
+    { preset: 'treble', mag: Number.isFinite(trebleVal) ? Math.abs(trebleVal) : 0 },
   ];
   candidates.sort((a, b) => b.mag - a.mag);
 

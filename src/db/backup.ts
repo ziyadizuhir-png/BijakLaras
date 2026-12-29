@@ -203,8 +203,10 @@ function validateIEMRecord(raw: unknown, idx: number): IEMRecord {
     createdAt: obj.createdAt,
     updatedAt: obj.updatedAt,
   };
-  if (obj.startingMode === 'jm1' || obj.startingMode === 'mySound') {
-    record.startingMode = obj.startingMode;
+  if (obj.startingMode === 'ief2025' || obj.startingMode === 'jm1') {
+    record.startingMode = 'ief2025';
+  } else if (obj.startingMode === 'mySound') {
+    record.startingMode = 'mySound';
   }
   if (
     typeof obj.startingMySoundCount === 'number' &&
@@ -292,8 +294,10 @@ function validateSessionRecord(raw: unknown, idx: number): SessionRecord {
     consolidatedPreampDb: obj.consolidatedPreampDb,
     confirmedAt: obj.confirmedAt,
   };
-  if (obj.startingMode === 'jm1' || obj.startingMode === 'mySound') {
-    record.startingMode = obj.startingMode;
+  if (obj.startingMode === 'ief2025' || obj.startingMode === 'jm1') {
+    record.startingMode = 'ief2025';
+  } else if (obj.startingMode === 'mySound') {
+    record.startingMode = 'mySound';
   }
   if (
     typeof obj.startingMySoundCount === 'number' &&

@@ -33,13 +33,12 @@ function make8BandLayer0(): PEQFilter[] {
 describe('Hybrid <= 10-Band PEQ Consolidator', () => {
   const freqs = createLogGrid();
 
-  it('compresses Layer 0 (8) + Layer A (4 sliders = 5 biquads) + Layer B (2 Peak + 1 Dip) into <= 10 bands while preserving Layer B verbatim', () => {
+  it('compresses Layer 0 (8) + Layer A (3 sliders = 3 biquads) + Layer B (2 Peak + 1 Dip) into <= 10 bands while preserving Layer B verbatim', () => {
     const layer0 = make8BandLayer0();
     const layerA: LayerAState = {
       bass: 2.5,
-      tilt: -1.2,
       vocal: 1.5,
-      air: 1.8,
+      treble: 1.8,
     };
     const layerB: LayerBFilter[] = [
       createLayerBFilter('peak', 6400, 0, { id: 'b-peak-1', gain: -4.0, q: 6.0 }),
@@ -112,7 +111,7 @@ describe('Hybrid <= 10-Band PEQ Consolidator', () => {
 
     const full = consolidatePEQ({
       layer0Filters: layer0,
-      layerA: { bass: 2.0, tilt: 0, vocal: 0, air: 0 },
+      layerA: { bass: 2.0, vocal: 0, treble: 0 },
       layerBFilters: layerB,
       freqs,
       mode: 'full',
@@ -124,13 +123,13 @@ describe('Hybrid <= 10-Band PEQ Consolidator', () => {
     expect(full.tonalSlotsExhausted).toBe(true);
   });
 
-  it('triggers headroomWarning when combined Layer 0 + Air +3.0 dB + Dip +2.5 dB @ 10 kHz drives preamp below -6.0 dB', () => {
+  it('triggers headroomWarning when combined Layer 0 + Treble +3.5 dB + Dip +2.5 dB @ 10 kHz drives preamp below -6.0 dB', () => {
     const layer0: PEQFilter[] = [
       { id: 'l0-air', enabled: true, type: 'HSC', fc: 6500, gain: 1.5, q: 0.71 },
     ];
     const layerA: LayerAState = {
       ...DEFAULT_LAYER_A,
-      air: 3.5,
+      treble: 3.5,
     };
     const layerB: LayerBFilter[] = [
       createLayerBFilter('dip', 10000, 0, { id: 'dip-10k', gain: 2.5, q: 3.0 }),
@@ -144,7 +143,7 @@ describe('Hybrid <= 10-Band PEQ Consolidator', () => {
       mode: 'full',
     });
 
-    // Combined peak around 10 kHz is ~1.5 + ~1.75 + 2.5 ≈ 5.8 dB (+ higher >10 kHz) -> preamp < -6.0 dB
+    // Combined peak around 10 kHz drives preamp below -6.0 dB
     expect(res.preampDb).toBeLessThan(-6.0);
     expect(res.headroomWarning).toBe(true);
   });
@@ -168,7 +167,7 @@ describe('Hybrid <= 10-Band PEQ Consolidator', () => {
     clearConsolidationCache();
     const input = {
       layer0Filters: make8BandLayer0(),
-      layerA: { bass: 2.5, tilt: -1.0, vocal: 1.0, air: 1.5 },
+      layerA: { bass: 2.5, vocal: 1.0, treble: 1.5 },
       layerBFilters: [createLayerBFilter('peak', 8000, 0, { id: 'p-cache', gain: -3.0, q: 6.0 })],
       freqs,
       mode: 'full' as const,
@@ -195,7 +194,7 @@ describe('Hybrid <= 10-Band PEQ Consolidator', () => {
     clearConsolidationCache();
     const freqs = createLogGrid();
     const layer0 = make8BandLayer0();
-    const layerA = { bass: 3.5, tilt: -1.5, vocal: 2.0, air: 2.5 };
+    const layerA = { bass: 3.5, vocal: 2.0, treble: 2.5 };
     const layerB = [createLayerBFilter('peak', 8200, 0, { id: 'pk-1', gain: -4.0, q: 9.5 })];
 
     const twsConstraints = EXPORT_HARDWARE_PRESETS.tws5pk;

@@ -1,6 +1,6 @@
 /**
  * Kamus UI Bahasa Melayu semula jadi untuk Bijak Laras.
- * Istilah audio standard dikekalkan (JM-1, PEQ, Peak, Dip, Bass, Tona, Vokal, Air,
+ * Istilah audio standard dikekalkan (IEF 2025, PEQ, Peak, Dip, Bass, Vokal, Treble,
  * AutoEQ, Preamp, Gain, Q, Warble, Sine, FLAC, WAV, MP3).
  */
 
@@ -15,7 +15,7 @@ export const ms = {
 
   header: {
     selectIem: 'Pilih IEM',
-    badgeJm1Base: 'Asas JM-1',
+    badgeIefBase: 'Asas IEF 2025',
     badgeMySoundBase: 'My Sound',
     badgeNeedsTarget: (rigLabel: string) => `Perlu Target ${rigLabel}`,
     badgeDirectEq: 'EQ Terus',
@@ -51,9 +51,8 @@ export const ms = {
     smartLoopShiftForwardAria: 'Anjak segmen loop ke hadapan',
     sliders: {
       bass: { label: 'Bass', low: 'Ringan', high: 'Padat' },
-      tilt: { label: 'Tona', low: 'Hangat', high: 'Terang' },
       vocal: { label: 'Vokal', low: 'Santai', high: 'Dekat' },
-      air: { label: 'Air', low: 'Lembut', high: 'Terbuka' },
+      treble: { label: 'Treble', low: 'Lembut', high: 'Cerah' },
     },
     sliderResetHint: 'Dwi-ketik untuk pulang ke tengah',
     sliderNeutral: 'Neutral',
@@ -68,7 +67,7 @@ export const ms = {
     catchTrialHint:
       'Satu pusingan kawalan mungkin sengaja sama — pilih Tiada Beza jika tiada perbezaan didengar.',
     flatLayerANotice:
-      'Semua 4 slider Laras masih di Neutral (0 dB), jadi Pilihan A dan B akan berbunyi sama. Anda boleh terus langkau ujian buta.',
+      'Semua 3 slider Laras masih di Neutral (0 dB), jadi Pilihan A dan B akan berbunyi sama. Anda boleh terus langkau ujian buta.',
     excerptLabel: 'Potongan Ujian',
     autoExcerptBadge: (presetLabel: string) => `Potongan Auto · ${presetLabel}`,
     autoExcerptAnalyzing: 'Potongan Auto · Menganalisis…',
@@ -95,13 +94,13 @@ export const ms = {
     outcomeTuned: (wins: number, total: number) =>
       `Talaan anda dipilih ${wins}/${total} kali — disahkan ujian buta.`,
     outcomeBaseline: (wins: number, total: number) =>
-      `Rujukan asal dipilih ${wins}/${total} kali — asas neutral mungkin lebih selesa.`,
+      `Rujukan asal dipilih ${wins}/${total} kali — asas IEF 2025 mungkin lebih selesa.`,
     outcomeInconclusive: (bestWins: number, total: number) =>
       `Keputusan belum konsisten (${bestWins}/${total}, perlu ${total}/${total} untuk disahkan) — disimpan tanpa status disahkan.`,
     outcomeSkipped: 'Tanpa ujian buta · pemberat 0.5',
     losingTunedWarning:
       'Jika anda tetap simpan Talaan walaupun rujukan asal menang, sesi ini akan ditanda Tidak Disahkan (pemberat rendah).',
-    saveNeutralButton: 'Simpan Sebagai Neutral (Layer A = 0)',
+    saveNeutralButton: 'Simpan Sebagai Asas IEF 2025 (Layer A = 0)',
     keepMySoundBaseButton: 'Kekalkan Asas My Sound',
     keepTunedButton: 'Simpan Talaan (Tidak Disahkan)',
   },
@@ -115,7 +114,7 @@ export const ms = {
     branch10Band: 'Pratonton PEQ 10-Band',
     auditionLabel: 'Banding Mod',
     modeRaw: 'Asal',
-    modeJm1: 'Asas JM-1',
+    modeIef2025: 'Asas IEF 2025',
     modeMySoundBase: 'Asas My Sound',
     modeTuned: 'Talaan',
     consolidationModeLabel: 'Mod Personal PEQ',
@@ -208,7 +207,7 @@ export const ms = {
     workspaceScanTab: '1. Cari & Tanda',
     workspaceRefineTab: (count: number) => `2. Laras Halus (${count})`,
     largePeakCutAirHint:
-      'Potongan peak besar disimpan — semak semula slider Air jika mahu rasa lebih terbuka.',
+      'Potongan peak besar disimpan — semak semula slider Treble jika mahu rasa lebih cerah.',
     dismissHintAria: 'Tutup petua',
     activeFiltersHeading: 'Penapis Peak & Dip Aktif',
     noFiltersEmpty: 'Belum ada potongan Peak atau isian Dip.',
@@ -245,9 +244,9 @@ export const ms = {
     trackNormLabel: 'Track Loudness Trim',
     trackNormDesc: 'Samakan paras digital antara lagu (~ -14 dBFS RMS) dengan had puncak -1.0 dBFS.',
     osDspReminder: 'Tip: Matikan Dolby Atmos, DTS, atau EQ sistem telefon sebelum menala.',
-    targetHeading: 'Sasaran Asas JM-1 & Rujukan DF',
+    targetHeading: 'Sasaran Asas IEF 2025 & Rujukan DF',
     targetDesc:
-      'Target JM-1 rasmi (-1 tilt, +2 dB bass) terbina luar talian untuk B&K 5128 dan IEC-711. Import fail .txt tersuai disimpan terus ke IndexedDB.',
+      'Target rasmi IEF Preference 2025 terbina luar talian untuk B&K 5128 dan IEC-711. Import fail .txt tersuai disimpan terus ke IndexedDB.',
     rigLabel: 'Rig Rujukan',
     sourceUserProvided: 'Disediakan (Luar Talian)',
     sourceCustomImport: 'Import Tersuai',
@@ -319,7 +318,7 @@ export const ms = {
     placeholderTargetNotice: (rigLabel: string) =>
       `Perlu Target ${rigLabel} — IEM ini akan disimpan dalam mod tanpa asas (Layer 0 kosong) sehingga target rig diimport.`,
     startingModeLabel: 'Sasaran Permulaan AutoEQ',
-    startingModeJm1: 'Asas JM-1',
+    startingModeIef2025: 'Asas IEF 2025',
     startingModeMySound: (count: number) => `My Sound (${count} IEM)`,
     startingModeBuildingHint:
       'Profil My Sound masih dibina — kawasan keyakinan rendah diredam secara automatik.',
@@ -371,12 +370,12 @@ export const ms = {
     nEffBadge: (nEff: number) => `N_eff ${nEff.toFixed(1)}`,
     mismatchBanner: (mismatch: number, total: number) =>
       `${mismatch} daripada ${total} sesi menggunakan versi target yang berbeza daripada target aktif semasa.`,
-    viewDelta: 'Delta vs JM-1',
+    viewDelta: 'Delta vs IEF 2025',
     viewFull: 'FR Penuh',
     overlayRawIem: 'Asal IEM',
     overlayTunedIem: 'Talaan IEM',
     legendMySound: 'My Sound',
-    legendBaseTarget: 'Asas JM-1',
+    legendBaseTarget: 'Asas IEF 2025',
     confidenceHigh: 'Tinggi',
     confidenceMedium: 'Sederhana',
     confidenceLow: 'Rendah',

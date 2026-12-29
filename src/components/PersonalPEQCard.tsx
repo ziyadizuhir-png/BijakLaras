@@ -19,6 +19,7 @@ import {
   EXPORT_HARDWARE_PRESETS,
   formatAutoEqPEQ,
   formatWaveletGraphicEQ,
+  isLayerAFlat,
   MAX_PEQ_BANDS,
   type RmseQualityTier,
 } from '../dsp/index.ts';
@@ -172,10 +173,7 @@ export function PersonalPEQCard({
         dialedOnTunedCurve:
           effectiveMode === 'sweepOnly' &&
           (layer0Filters.some((f) => f.enabled && Math.abs(f.gain) > 1e-9) ||
-            Math.abs(layerA.bass) > 1e-9 ||
-            Math.abs(layerA.tilt) > 1e-9 ||
-            Math.abs(layerA.vocal) > 1e-9 ||
-            Math.abs(layerA.air) > 1e-9),
+            !isLayerAFlat(layerA)),
         headroomWarning: frozenSnapshot.headroomWarning,
         rmseDb: frozenSnapshot.rmseDb,
         maxErrorDb: frozenSnapshot.maxErrorDb,

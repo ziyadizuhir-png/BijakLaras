@@ -1,6 +1,6 @@
 # Bijak Laras
 
-**Neutralkan ke JM-1, laras 4 kawalan mengikut telinga, dapat Personal PEQ mesra perkakasan (5–10 band), dan bina profil bunyi peribadi merentas pelbagai IEM — terus dari telefon anda.**
+**Neutralkan ke IEF Preference 2025, laras 3 kawalan ortogonal mengikut telinga, dapat Personal PEQ mesra perkakasan (5–10 band), dan bina profil bunyi peribadi merentas pelbagai IEM — terus dari telefon anda.**
 
 **Buka Terus (PWA):** [https://ziyadizuhir-png.github.io/BijakLaras/](https://ziyadizuhir-png.github.io/BijakLaras/)
 
@@ -10,27 +10,26 @@
 
 ## Mengapa Bijak Laras?
 
-Kebanyakan alat EQ terus memaksa IEM anda mengikut satu graf sasaran generik atau membiarkan anda melaras terlalu banyak slider di atas *stock tuning* yang sangat berbeza. **Bijak Laras** membalikkan proses ini:
+Kebanyakan alat EQ terus memaksa IEM anda mengikut satu graf sasaran generik atau membiarkan anda melaras terlalu banyak slider bertindih di atas *stock tuning* yang sangat berbeza. **Bijak Laras** membalikkan proses ini:
 
-1. Semua IEM disamakan dahulu ke asas neutral **JM-1 (-1 dB/oct tilt, +2 dB bass)** supaya titik mula lebih konsisten.
-2. Anda melaras mengikut telinga menggunakan **4 kawalan besar sahaja** (tanpa graf atau angka dB yang mempengaruhi persepsi).
+1. Semua IEM disamakan dahulu ke asas **IEF Preference 2025** (diasingkan secara ketat bagi rig **B&K 5128** dan **IEC-711**) supaya titik mula terus sedap didengar dan konsisten.
+2. Anda melaras mengikut telinga menggunakan **3 kawalan ortogonal besar sahaja** (tanpa graf atau angka dB yang mempengaruhi persepsi).
 3. Sistem memisahkan **citarasa umum (`Layer A`)** daripada **pembetulan *Peak & Dip* khusus IEM (`Layer B`)**, sambil tetap menjana **Personal PEQ siap guna** yang diselaraskan dengan had perkakasan anda (10-band, TWS 5-band PK, atau profil tersuai seperti Moondrop Pudding).
 
 ---
 
 ## Aliran Kerja Utama
 
-### 1. Neutralkan Secara Senyap (`Asas JM-1`)
+### 1. Samakan Secara Senyap (`Asas IEF 2025`)
 - Import fail data *Frequency Response* (`.txt` / `.csv` daripada Squiglink, REW, atau AutoEq) beserta label rig pengukuran (`B&K 5128`, `IEC-711`, atau `Lain-lain`) yang diasingkan sepenuhnya.
-- Di belakang tabir, aplikasi memadankan respons ke sasaran neutral **JM-1 (-1 dB/oct tilt, +2 dB bass shelf)** pada grid **48 PPO** menggunakan enjin **RBJ Biquad**.
+- Di belakang tabir, aplikasi memadankan respons ke sasaran **IEF Preference 2025** pada grid **48 PPO** menggunakan enjin **RBJ Biquad**.
 - Penalaan AutoEQ penuh dijalankan di bawah **5.5 kHz**, disusuli *weight taper* licin sehingga **10 kHz** dan `0` di atas 10 kHz supaya tidak mengejar ralat *coupler* atau variasi *ear tip*.
 
-### 2. Laras 4 Kawalan — Telinga Dahulu, Mata Kemudian
-Mainkan fail muzik lokal (FLAC, WAV, MP3) terus dalam aplikasi bersama **Smart Loop** (analisis FFT lokal memilih segmen bass/vokal/treble yang jelas untuk diulang lancar). Tanpa graf FR dan tanpa angka dB di skrin utama, laras hanya 4 kawalan dengan label `Rendah · Neutral · Tinggi`:
-- **Bass** (*Ringan · Neutral · Padat*) — `LSC 105 Hz`, `Q 0.707` (`-4.0` hingga `+6.0 dB`)
-- **Tona / Tilt** (*Hangat · Neutral · Terang*) — pasangan *dual-shelf tilt* seimbang (`LSC 400 Hz` & `HSC 2500 Hz`, `Q 0.5`, `±3.0 dB`)
-- **Vokal** (*Santai · Neutral · Dekat*) — `PK 1800 Hz`, `Q 0.9` (`±3.5 dB`) untuk kejelasan & kehadiran vokal lelaki/wanita tanpa bertindih dengan `Tona` (`2500 Hz`) atau mencipta *glare* di `4 kHz`
-- **Air** (*Lembut · Neutral · Terbuka*) — `HSC 10000 Hz`, `Q 0.707` (`±4.5 dB`) untuk ruang atas tulen tanpa menyentuh zon sibilans `5–7 kHz`
+### 2. Laras 3 Kawalan Ortogonal — Telinga Dahulu, Mata Kemudian
+Mainkan fail muzik lokal (FLAC, WAV, MP3) terus dalam aplikasi bersama **Smart Loop** (analisis FFT lokal memilih segmen bass/vokal/treble yang jelas untuk diulang lancar). Tanpa graf FR dan tanpa angka dB di skrin utama, laras hanya 3 kawalan bebas pertindihan (Hibrid C) dengan label `Rendah · Neutral · Tinggi`:
+- **Bass** (*Ringan · Neutral · Padat*) — `LSC 85 Hz`, `Q 0.707` (`-6.0` hingga `+5.0 dB`) untuk kawalan sub-bass dan *kick punch* yang bersih tanpa mengorek *lower-mids* (`150–400 Hz`)
+- **Vokal** (*Santai · Neutral · Dekat*) — `PK 2000 Hz`, `Q 0.8` (`-3.5` hingga `+3.5 dB`) untuk kehadiran vokal semula jadi dengan peralihan sekata ke *treble*
+- **Treble** (*Lembut · Neutral · Cerah*) — `HSC 4800 Hz`, `Q 0.707` (`-5.0` hingga `+6.0 dB`) untuk liputan penuh *lower-treble* hingga *air* tanpa *dead zone* `4.5–8 kHz` dan hampir sifar *bleed* pada vokal (`+0.09 dB` @ 2 kHz)
 
 **Kawalan Volume Konsisten (Enjin Sahaja):**
 - Satu **Master Volume Slider** nipis berstruktur logaritma (`-40 dB` hingga `0 dB`, *mute* di hujung kiri) diletakkan di zon pasif atas dan juga dalam helaian **Peak & Dip**.

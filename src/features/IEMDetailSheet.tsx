@@ -132,7 +132,7 @@ export function IEMDetailSheet({
       ? `${ms.header.badgeMySoundBase}${
           record.startingMySoundCount ? ` (${record.startingMySoundCount} IEM)` : ''
         }`
-      : ms.header.badgeJm1Base;
+      : ms.header.badgeIefBase;
 
   return (
     <BottomSheet
@@ -178,8 +178,8 @@ export function IEMDetailSheet({
             <div className="flex items-center justify-between px-3.5 py-2.5">
               <span className="text-[var(--color-text-muted)]">{ms.iemScreen.detailLayerA}</span>
               <span className="text-[12px] font-medium tabular-nums text-[var(--color-text-primary)]">
-                B {fmtSigned(record.draftLayerA.bass)} · T {fmtSigned(record.draftLayerA.tilt)} · V{' '}
-                {fmtSigned(record.draftLayerA.vocal)} · A {fmtSigned(record.draftLayerA.air)}
+                B {fmtSigned(record.draftLayerA.bass)} · V {fmtSigned(record.draftLayerA.vocal)} · Tr{' '}
+                {fmtSigned(record.draftLayerA.treble)}
               </span>
             </div>
             <div className="flex items-center justify-between px-3.5 py-2.5">

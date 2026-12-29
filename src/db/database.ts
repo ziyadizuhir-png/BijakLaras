@@ -100,6 +100,108 @@ export class BijakLarasDB extends Dexie {
             }
           });
       });
+
+    // Safe non-destructive v3 upgrade (IEF Preference 2025 + Hibrid C 3-slider):
+    //  - Normalizes legacy `startingMode: 'jm1'` -> `'ief2025'`
+    //  - Preserves confirmed historical v1 4-slider sessions via `schema: 'v1_4slider'`
+    //    so My Sound & exports remain acoustically faithful
+    //  - Upgrades active IEM drafts safely to `{ bass, vocal, treble }` so UI sliders never hit NaN
+    this.version(3)
+      .stores({
+        iems: 'id, rigType, name, updatedAt',
+        sessions: 'sessionId, iemId, rigType, confirmedAt, [iemId+confirmedAt]',
+        customTargets: 'id, rigType, importedAt',
+        settings: 'key',
+      })
+      .upgrade(async (tx) => {
+        const upgradeLegacyLayerAForHistory = (raw: unknown) => {
+          if (!raw || typeof raw !== 'object') return { bass: 0, vocal: 0, treble: 0 };
+          const obj = raw as Record<string, unknown>;
+          if ('tilt' in obj && 'air' in obj && !('treble' in obj)) {
+            return {
+              bass: typeof obj.bass === 'number' && Number.isFinite(obj.bass) ? obj.bass : 0,
+              vocal: typeof obj.vocal === 'number' && Number.isFinite(obj.vocal) ? obj.vocal : 0,
+              treble: 0,
+              schema: 'v1_4slider' as const,
+              legacyTilt: typeof obj.tilt === 'number' && Number.isFinite(obj.tilt) ? obj.tilt : 0,
+              legacyAir: typeof obj.air === 'number' && Number.isFinite(obj.air) ? obj.air : 0,
+            };
+          }
+          return raw;
+        };
+
+        const upgradeDraftLayerA = (raw: unknown) => {
+          if (!raw || typeof raw !== 'object') return { bass: 0, vocal: 0, treble: 0 };
+          const obj = raw as Record<string, unknown>;
+          if ('treble' in obj && typeof obj.treble === 'number' && Number.isFinite(obj.treble)) {
+            return raw;
+          }
+          const bass = typeof obj.bass === 'number' && Number.isFinite(obj.bass) ? obj.bass : 0;
+          const vocal = typeof obj.vocal === 'number' && Number.isFinite(obj.vocal) ? obj.vocal : 0;
+          const air = typeof obj.air === 'number' && Number.isFinite(obj.air) ? obj.air : 0;
+          const tilt = typeof obj.tilt === 'number' && Number.isFinite(obj.tilt) ? obj.tilt : 0;
+          const approxTreble = Math.max(-5.0, Math.min(6.0, Math.round((tilt + air * 0.5) * 10) / 10));
+          return {
+            bass: Math.max(-6.0, Math.min(5.0, Math.round(bass * 10) / 10)),
+            vocal: Math.max(-3.5, Math.min(3.5, Math.round(vocal * 10) / 10)),
+            treble: Object.is(approxTreble, -0) ? 0 : approxTreble,
+          };
+        };
+
+        await tx
+          .table<IEMRecord, string>('iems')
+          .toCollection()
+          .modify((iem) => {
+            if ((iem.startingMode as string | undefined) === 'jm1') {
+              iem.startingMode = 'ief2025';
+            }
+            iem.draftLayerA = upgradeDraftLayerA(iem.draftLayerA) as IEMRecord['draftLayerA'];
+            if (iem.tunedAtLayerA) {
+              iem.tunedAtLayerA = upgradeLegacyLayerAForHistory(
+                iem.tunedAtLayerA,
+              ) as IEMRecord['tunedAtLayerA'];
+            }
+            if (Array.isArray(iem.draftLayerB)) {
+              iem.draftLayerB = iem.draftLayerB.map((f) =>
+                f.tunedAtLayerA
+                  ? {
+                      ...f,
+                      tunedAtLayerA: upgradeLegacyLayerAForHistory(
+                        f.tunedAtLayerA,
+                      ) as typeof f.tunedAtLayerA,
+                    }
+                  : f,
+              );
+            }
+          });
+
+        await tx
+          .table<SessionRecord, string>('sessions')
+          .toCollection()
+          .modify((sess) => {
+            if ((sess.startingMode as string | undefined) === 'jm1') {
+              sess.startingMode = 'ief2025';
+            }
+            sess.layerA = upgradeLegacyLayerAForHistory(sess.layerA) as SessionRecord['layerA'];
+            if (sess.tunedAtLayerA) {
+              sess.tunedAtLayerA = upgradeLegacyLayerAForHistory(
+                sess.tunedAtLayerA,
+              ) as SessionRecord['tunedAtLayerA'];
+            }
+            if (Array.isArray(sess.layerB)) {
+              sess.layerB = sess.layerB.map((f) =>
+                f.tunedAtLayerA
+                  ? {
+                      ...f,
+                      tunedAtLayerA: upgradeLegacyLayerAForHistory(
+                        f.tunedAtLayerA,
+                      ) as typeof f.tunedAtLayerA,
+                    }
+                  : f,
+              );
+            }
+          });
+      });
   }
 }
 

@@ -2,9 +2,9 @@
  * Rig-isolated target reference registry loaded 100% offline via Vite `?raw` imports.
  *
  * STRICT RULES:
- *  - Never fabricate numeric arrays and claim them as genuine JM-1 DF measurements.
+ *  - Never fabricate numeric arrays and claim them as genuine target measurements.
  *  - Bundled `BK-5128` and `IEC-711` targets come strictly from the user-provided
- *    final base target files (`tilt -1 dB/oct`, `+2 dB bass shelf @ 105 Hz`), marked
+ *    IEF Preference 2025 final base target files, marked
  *    `isPlaceholder: false`, `source: 'user_provided'`, `targetKind: 'final_base_target'`.
  *  - Never cross-apply `BK-5128` data to `IEC-711` or vice versa.
  *  - Rigs without a genuine reference file (`OTHER`) stay explicit placeholders
@@ -14,19 +14,19 @@
 import type { FRCurve, RigType, TargetReference } from '../../types/index.ts';
 import { createLogGrid, DEFAULT_MAX_HZ, DEFAULT_MIN_HZ, DEFAULT_PPO } from '../grid.ts';
 import { parseFRText } from '../parser.ts';
-import jm15128FinalRaw from './jm1-df-5128-tilt-n1-b105-p2.txt?raw';
-import jm1711FinalRaw from './jm1-df-711-tilt-n1-b105-p2.txt?raw';
+import ief20255128FinalRaw from './ief-preference-2025-5128.txt?raw';
+import ief2025711FinalRaw from './ief-preference-2025-711.txt?raw';
 
 export type TargetRegistry = Record<RigType, TargetReference>;
 
 const PLACEHOLDER_META: Record<RigType, { id: string; name: string }> = {
   'BK-5128': {
-    id: 'placeholder-bk-5128-jm1-df',
-    name: 'JM-1 DF (B&K 5128) — Placeholder',
+    id: 'placeholder-bk-5128-ief-2025',
+    name: 'IEF Preference 2025 (B&K 5128) — Placeholder',
   },
   'IEC-711': {
-    id: 'placeholder-iec-711-df',
-    name: 'Neutral DF (IEC-711) — Placeholder',
+    id: 'placeholder-iec-711-ief-2025',
+    name: 'IEF Preference 2025 (IEC-711) — Placeholder',
   },
   OTHER: {
     id: 'placeholder-other-df',
@@ -53,12 +53,12 @@ let cached711Target: TargetReference | null = null;
 
 function getBundled5128Target(): TargetReference {
   if (!cached5128Target) {
-    const name = 'JM-1 (-1 Tilt, +2 dB Bass · B&K 5128)';
+    const name = 'IEF Preference 2025 · B&K 5128';
     cached5128Target = {
-      id: 'user-provided-bk-5128-jm1-tilt-n1-b105-p2',
+      id: 'user-provided-bk-5128-ief-preference-2025',
       name,
       rigType: 'BK-5128',
-      curve: parseFRText(jm15128FinalRaw, { rigType: 'BK-5128', sourceName: name }),
+      curve: parseFRText(ief20255128FinalRaw, { rigType: 'BK-5128', sourceName: name }),
       isPlaceholder: false,
       source: 'user_provided',
       targetKind: 'final_base_target',
@@ -69,12 +69,12 @@ function getBundled5128Target(): TargetReference {
 
 function getBundled711Target(): TargetReference {
   if (!cached711Target) {
-    const name = 'JM-1 (-1 Tilt, +2 dB Bass · IEC-711)';
+    const name = 'IEF Preference 2025 · IEC-711';
     cached711Target = {
-      id: 'user-provided-iec-711-jm1-tilt-n1-b105-p2',
+      id: 'user-provided-iec-711-ief-preference-2025',
       name,
       rigType: 'IEC-711',
-      curve: parseFRText(jm1711FinalRaw, { rigType: 'IEC-711', sourceName: name }),
+      curve: parseFRText(ief2025711FinalRaw, { rigType: 'IEC-711', sourceName: name }),
       isPlaceholder: false,
       source: 'user_provided',
       targetKind: 'final_base_target',
@@ -101,8 +101,8 @@ export function createPlaceholderTargetReference(rigType: RigType): TargetRefere
 
 /**
  * Returns the default rig-isolated registry:
- *  - `BK-5128`: user-provided offline JM-1 final base target (`isPlaceholder: false`)
- *  - `IEC-711`: user-provided offline JM-1 final base target (`isPlaceholder: false`)
+ *  - `BK-5128`: user-provided offline IEF Preference 2025 final base target (`isPlaceholder: false`)
+ *  - `IEC-711`: user-provided offline IEF Preference 2025 final base target (`isPlaceholder: false`)
  *  - `OTHER`  : transparent placeholder (`isPlaceholder: true`)
  */
 export function createDefaultTargetRegistry(): TargetRegistry {

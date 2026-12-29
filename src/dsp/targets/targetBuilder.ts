@@ -1,9 +1,10 @@
 /**
  * Base Target builder & anti-double-tilt resolver:
- *   - For `targetKind === 'raw_df'`: applies JM-1 modifier (-1.0 dB/oct tilt, +2.0 dB bass shelf at 105 Hz Q 0.707)
+ *   - For `targetKind === 'raw_df'`: applies default DF modifier (-1.0 dB/oct tilt, +2.0 dB bass shelf at 105 Hz Q 0.707)
  *     and re-normalizes to 1,000 Hz = 0 dB.
- *   - For `targetKind === 'final_base_target'`: uses the normalized curve directly WITHOUT re-applying
- *     tilt or bass shelf modifiers (preventing double-tilt / double-bass).
+ *   - For `targetKind === 'final_base_target'` (including bundled IEF Preference 2025 targets):
+ *     uses the normalized curve directly WITHOUT re-applying tilt or bass shelf modifiers
+ *     (preventing double-tilt / double-bass).
  *
  * Pure TypeScript — zero DOM, React, or Web Audio dependencies.
  */
@@ -19,7 +20,7 @@ import { biquadMagnitudeDb, DEFAULT_SAMPLE_RATE } from '../biquad.ts';
 import { DEFAULT_REF_HZ, normalizeAtFrequency } from '../grid.ts';
 import { parseFRText } from '../parser.ts';
 
-export const DEFAULT_JM1_MODIFIER: TargetModifier = {
+export const DEFAULT_DF_MODIFIER: TargetModifier = {
   tiltDbPerOct: -1.0,
   bassShelfDb: 2.0,
   bassShelfFc: 105,
@@ -27,14 +28,14 @@ export const DEFAULT_JM1_MODIFIER: TargetModifier = {
 };
 
 /**
- * Builds the Base Neutral Target from a raw Diffuse Field (DF) curve:
+ * Builds a Base Target from a raw Diffuse Field (DF) curve:
  *   Tilt(f)      = modifier.tiltDbPerOct * log2(f / 1000)
  *   BassShelf(f) = RBJ LSC(Fc = modifier.bassShelfFc, Q = modifier.bassShelfQ, Gain = modifier.bassShelfDb)
  *   BaseTarget   = normalizeAt1kHz(referenceDF + Tilt + BassShelf)
  */
 export function buildBaseTarget(
   referenceDF: FRCurve,
-  modifier: TargetModifier = DEFAULT_JM1_MODIFIER,
+  modifier: TargetModifier = DEFAULT_DF_MODIFIER,
   sampleRate: number = DEFAULT_SAMPLE_RATE,
 ): FRCurve {
   const { freqs, spl } = referenceDF;
@@ -93,7 +94,7 @@ export function buildBaseTarget(
  */
 export function resolveBaseTarget(
   reference: TargetReference,
-  modifier: TargetModifier = DEFAULT_JM1_MODIFIER,
+  modifier: TargetModifier = DEFAULT_DF_MODIFIER,
   sampleRate: number = DEFAULT_SAMPLE_RATE,
 ): FRCurve {
   if (reference.targetKind === 'final_base_target') {

@@ -186,7 +186,7 @@ describe('Phase 1 Audio Engine Integrity: Decode Cancellation, Atomic Routing & 
     engine.updateRouting({
       eqState: {
         layer0Filters: [],
-        layerA: { ...DEFAULT_LAYER_A, air: 1.5 },
+        layerA: { ...DEFAULT_LAYER_A, treble: 1.5 },
         layerBFilters: [createLayerBFilter('peak', 6628, 0, { id: 'p1', gain: -3.0, q: 6.0 })],
         freqs,
       },
@@ -257,7 +257,7 @@ describe('Phase 1 Audio Engine Integrity: Decode Cancellation, Atomic Routing & 
     expect(engine.getCurrentTimeSec()).toBe(30);
   });
 
-  it('preserves all 15 tonal filters (10-band Layer 0 + 5 Layer A biquads including Air) in 16-slot tonal rack', () => {
+  it('preserves all 13 tonal filters (10-band Layer 0 + 3 Layer A biquads) in 16-slot tonal rack', () => {
     const layer0 = Array.from({ length: 10 }, (_, idx) => ({
       id: `l0-${idx}`,
       enabled: true,
@@ -266,10 +266,10 @@ describe('Phase 1 Audio Engine Integrity: Decode Cancellation, Atomic Routing & 
       gain: idx % 2 === 0 ? 1.5 : -1.5,
       q: 1.4,
     }));
-    const layerAFilters = layerAToFilters({ bass: 2.0, tilt: 1.0, vocal: 1.0, air: 2.0 });
-    expect(layerAFilters).toHaveLength(5);
+    const layerAFilters = layerAToFilters({ bass: 2.0, vocal: 1.0, treble: 2.0 });
+    expect(layerAFilters).toHaveLength(3);
 
     const slots = buildWorkletSlotCoeffs([...layer0, ...layerAFilters], 48000, 16);
-    expect(slots).toHaveLength(15);
+    expect(slots).toHaveLength(13);
   });
 });

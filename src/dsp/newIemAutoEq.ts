@@ -5,7 +5,7 @@
  *
  * ANTI-DRIFT GUARANTEE:
  *   When starting from `My Sound`, `Layer 0` fits `RawFR -> dampenedMySound`.
- *   Future `computeMySound` aggregations continue subtracting `baseTarget` (`JM-1`)
+ *   Future `computeMySound` aggregations continue subtracting `baseTarget` (`IEF Preference 2025`)
  *   from `EffectiveFR = normalize1kHz(RawFR + H_Layer0 + H_LayerA)`, so
  *   `PersonalDelta = EffectiveFR - BaseTarget` preserves the true realized preference
  *   without resetting or double-counting.
@@ -17,7 +17,7 @@ import type { FRCurve, MySoundResult, PEQFilter } from '../types/index.ts';
 import { fitAutoEQ, type AutoEQOptions } from './autoeq.ts';
 import { computeDampenedTarget } from './mysound.ts';
 
-export type StartingBaseMode = 'jm1' | 'mySound';
+export type StartingBaseMode = 'ief2025' | 'mySound';
 
 export interface BuildStartingLayer0Input {
   rawFR: FRCurve;
@@ -37,7 +37,7 @@ export interface StartingLayer0Result {
 /**
  * Builds the initial Layer 0 AutoEQ filter chain for a new (or re-imported) IEM.
  * Strictly isolates `rigType` — if `mySoundResult.rigType` disagrees with `rawFR.rigType`
- * or `baseTarget.rigType`, safely falls back to `'jm1'`.
+ * or `baseTarget.rigType`, safely falls back to `'ief2025'`.
  */
 export function buildStartingLayer0(input: BuildStartingLayer0Input): StartingLayer0Result {
   const { rawFR, baseTarget, mySoundResult, startingMode, autoEqOptions } = input;
@@ -54,7 +54,7 @@ export function buildStartingLayer0(input: BuildStartingLayer0Input): StartingLa
     return {
       targetUsed: baseTarget,
       layer0Filters: fitAutoEQ(rawFR, baseTarget, autoEqOptions),
-      effectiveStartMode: 'jm1',
+      effectiveStartMode: 'ief2025',
       usedMySoundIemCount: 0,
     };
   }

@@ -49,7 +49,7 @@ export interface IEMRecord {
   listeningTrimDb: number;
   targetId: string | null;
   targetChecksum: string | null;
-  startingMode?: 'jm1' | 'mySound';
+  startingMode?: 'ief2025' | 'mySound';
   startingMySoundCount?: number;
   createdAt: number;
   updatedAt: number;
@@ -70,7 +70,7 @@ export interface SessionRecord {
   listeningTrimDb: number;
   targetId: string | null;
   targetChecksum: string | null;
-  startingMode?: 'jm1' | 'mySound';
+  startingMode?: 'ief2025' | 'mySound';
   startingMySoundCount?: number;
   qualityWeight: number;
   blindVerified: boolean;
@@ -277,7 +277,56 @@ export function validateLayerAState(raw: unknown, label: string): LayerAState {
     throw new Error(`${label} tidak sah.`);
   }
   const obj = raw as Record<string, unknown>;
-  const fields: Array<keyof LayerAState> = ['bass', 'tilt', 'vocal', 'air'];
+
+  // Explicit legacy v1_4slider format (already migrated with schema + legacyTilt/legacyAir)
+  if (obj.schema === 'v1_4slider') {
+    const bass = obj.bass;
+    const vocal = obj.vocal;
+    const legacyTilt = obj.legacyTilt ?? 0;
+    const legacyAir = obj.legacyAir ?? 0;
+    if (
+      typeof bass !== 'number' ||
+      !Number.isFinite(bass) ||
+      typeof vocal !== 'number' ||
+      !Number.isFinite(vocal) ||
+      typeof legacyTilt !== 'number' ||
+      !Number.isFinite(legacyTilt) ||
+      typeof legacyAir !== 'number' ||
+      !Number.isFinite(legacyAir)
+    ) {
+      throw new Error(`${label} (v1) mengandungi nilai bukan nombor sah.`);
+    }
+    return quantizeLayerA({
+      bass,
+      vocal,
+      treble: 0,
+      schema: 'v1_4slider',
+      legacyTilt,
+      legacyAir,
+    });
+  }
+
+  // Raw legacy v1 backup JSON format: { bass, tilt, vocal, air } without `treble`
+  if ('tilt' in obj && 'air' in obj && !('treble' in obj)) {
+    const legacyFields = ['bass', 'tilt', 'vocal', 'air'] as const;
+    for (const key of legacyFields) {
+      const val = obj[key];
+      if (typeof val !== 'number' || !Number.isFinite(val)) {
+        throw new Error(`${label}.${key} mengandungi nilai bukan nombor sah.`);
+      }
+    }
+    return quantizeLayerA({
+      bass: obj.bass as number,
+      vocal: obj.vocal as number,
+      treble: 0,
+      schema: 'v1_4slider',
+      legacyTilt: obj.tilt as number,
+      legacyAir: obj.air as number,
+    });
+  }
+
+  // Standard Hibrid C 3-slider format: { bass, vocal, treble }
+  const fields = ['bass', 'vocal', 'treble'] as const;
   for (const key of fields) {
     const val = obj[key];
     if (typeof val !== 'number' || !Number.isFinite(val)) {
@@ -286,9 +335,8 @@ export function validateLayerAState(raw: unknown, label: string): LayerAState {
   }
   return quantizeLayerA({
     bass: obj.bass as number,
-    tilt: obj.tilt as number,
     vocal: obj.vocal as number,
-    air: obj.air as number,
+    treble: obj.treble as number,
   });
 }
 

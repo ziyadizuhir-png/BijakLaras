@@ -939,7 +939,7 @@ export class BijakLarasAudioEngine {
       if (this.auditionMode === 'raw') {
         branchATonalFilters = [];
         branchALayerBFilters = [];
-      } else if (this.auditionMode === 'jm1Base') {
+      } else if (this.auditionMode === 'ief2025Base') {
         branchATonalFilters = activeLayer0;
         branchALayerBFilters = [];
       } else if (this.layerBBypassed) {
@@ -1022,7 +1022,7 @@ export class BijakLarasAudioEngine {
 
     const now = this.ctx.currentTime;
 
-    // Configure Branch A (Enjin Penuh / Asas JM-1 / Asal / Layer B bypass)
+    // Configure Branch A (Enjin Penuh / Asas IEF 2025 / Asal / Layer B bypass)
     const activeLayer0 = this.eqState.layer0Filters.filter(
       (f) => f.enabled && Math.abs(f.gain) > 1e-9,
     );
@@ -1038,10 +1038,10 @@ export class BijakLarasAudioEngine {
       branchATonalFilters = [];
       branchALayerBFilters = [];
       branchAPreampDb = snapshot.branches.raw.preampDb;
-    } else if (this.auditionMode === 'jm1Base') {
+    } else if (this.auditionMode === 'ief2025Base') {
       branchATonalFilters = activeLayer0;
       branchALayerBFilters = [];
-      branchAPreampDb = snapshot.branches.jm1Base.preampDb;
+      branchAPreampDb = snapshot.branches.ief2025Base.preampDb;
     } else if (this.layerBBypassed) {
       branchATonalFilters = snapshot.branches.layerBBypass.filters;
       branchALayerBFilters = [];

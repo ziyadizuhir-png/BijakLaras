@@ -59,8 +59,8 @@ export function ConfirmPreviewSheet() {
   const auditionOptions: Array<{ id: AuditionMode; label: string; disabled?: boolean }> = [
     { id: 'raw', label: t.confirmSheet.modeRaw },
     {
-      id: 'jm1Base',
-      label: isMySoundStart ? t.confirmSheet.modeMySoundBase : t.confirmSheet.modeJm1,
+      id: 'ief2025Base',
+      label: isMySoundStart ? t.confirmSheet.modeMySoundBase : t.confirmSheet.modeIef2025,
       disabled: !hasLayer0Active,
     },
     { id: 'tuned', label: t.confirmSheet.modeTuned },
@@ -220,7 +220,7 @@ export function ConfirmPreviewSheet() {
                 type="button"
                 onClick={() => {
                   close();
-                  openNewIemWizard({ rigType: state.activeIem.rigType, startingMode: 'jm1' });
+                  openNewIemWizard({ rigType: state.activeIem.rigType, startingMode: 'ief2025' });
                 }}
                 className="w-full h-10 rounded-xl bg-[var(--color-accent)]/15 border border-[var(--color-accent)]/35 text-[12px] font-semibold text-[var(--color-accent)] hover:bg-[var(--color-accent)]/25 transition"
               >
@@ -229,7 +229,7 @@ export function ConfirmPreviewSheet() {
             </div>
           )}
 
-          {/* Live Audition Mode Switcher: Asal | Asas JM-1 (or Asas My Sound) | Talaan */}
+          {/* Live Audition Mode Switcher: Asal | Asas IEF 2025 (or Asas My Sound) | Talaan */}
           <div className="space-y-2">
             <span className="block text-xs font-medium text-[var(--color-text-muted)]">
               {t.confirmSheet.auditionLabel}

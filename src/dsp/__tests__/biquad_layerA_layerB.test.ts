@@ -63,26 +63,50 @@ describe('RBJ biquad math (PK, LSC, HSC)', () => {
   });
 });
 
-describe('Layer A fixed 4-control macro engine', () => {
-  it('keeps dual-shelf tilt (400 Hz / 2500 Hz, Q 0.5) balanced near 0 dB at 1 kHz', () => {
+describe('Layer A fixed 3-control orthogonal macro engine (Hibrid C)', () => {
+  it('keeps Bass (85 Hz), Vocal (2000 Hz Q0.8), and Treble (4800 Hz) clean and orthogonal', () => {
     const freqs = createLogGrid();
-    const brightTilt = computeLayerAResponse({ ...DEFAULT_LAYER_A, tilt: 2.5 }, freqs);
-    const at100 = interpolateLogLinear(freqs, brightTilt, new Float64Array([100])).spl[0]!;
-    const at1k = interpolateLogLinear(freqs, brightTilt, new Float64Array([1000])).spl[0]!;
-    const at10k = interpolateLogLinear(freqs, brightTilt, new Float64Array([10000])).spl[0]!;
+    const bassCut = computeLayerAResponse({ ...DEFAULT_LAYER_A, bass: -6.0 }, freqs);
+    const trebleBoost = computeLayerAResponse({ ...DEFAULT_LAYER_A, treble: 3.5 }, freqs);
 
-    expect(Math.abs(at1k)).toBeLessThan(0.15);
-    expect(at100).toBeLessThan(-1.5);
-    expect(at10k).toBeGreaterThan(1.5);
+    const bassAt50 = interpolateLogLinear(freqs, bassCut, new Float64Array([50])).spl[0]!;
+    const bassAt200 = interpolateLogLinear(freqs, bassCut, new Float64Array([200])).spl[0]!;
+    const trebleAt2k = interpolateLogLinear(freqs, trebleBoost, new Float64Array([2000])).spl[0]!;
+    const trebleAt8k = interpolateLogLinear(freqs, trebleBoost, new Float64Array([8000])).spl[0]!;
+
+    expect(bassAt50).toBeLessThan(-4.5);
+    expect(Math.abs(bassAt200)).toBeLessThan(0.3); // Clean lower-mids (no scoop)
+    expect(Math.abs(trebleAt2k)).toBeLessThan(0.15); // Near-zero bleed at Vocal Fc
+    expect(trebleAt8k).toBeGreaterThan(2.5);
   });
 
-  it('expands 4 active sliders into exactly 5 biquads and clamps bounds', () => {
-    const clamped = clampLayerA({ bass: 99, tilt: -99, vocal: 10, air: -10 });
-    expect(clamped).toEqual({ bass: 6.0, tilt: -3.0, vocal: 3.5, air: -4.5 });
+  it('expands 3 active sliders into exactly 3 biquads and clamps Hibrid C bounds', () => {
+    const clamped = clampLayerA({ bass: 99, vocal: 10, treble: -10 });
+    expect(clamped).toEqual({ bass: 5.0, vocal: 3.5, treble: -5.0 });
 
-    const filters = layerAToFilters({ bass: 2.0, tilt: 1.0, vocal: -1.5, air: 2.0 });
-    expect(filters).toHaveLength(5);
+    const clampedLow = clampLayerA({ bass: -99, vocal: -10, treble: 99 });
+    expect(clampedLow).toEqual({ bass: -6.0, vocal: -3.5, treble: 6.0 });
+
+    const filters = layerAToFilters({ bass: 2.0, vocal: -1.5, treble: 2.0 });
+    expect(filters).toHaveLength(3);
     expect(filters.map((f) => `${f.type}:${f.fc}:${f.q}`)).toEqual([
+      'LSC:85:0.707',
+      'PK:2000:0.8',
+      'HSC:4800:0.707',
+    ]);
+  });
+
+  it('preserves bit-exact v1_4slider filter expansion for historical sessions', () => {
+    const legacyFilters = layerAToFilters({
+      bass: 2.0,
+      vocal: -1.5,
+      treble: 0,
+      schema: 'v1_4slider',
+      legacyTilt: 1.0,
+      legacyAir: 2.0,
+    });
+    expect(legacyFilters).toHaveLength(5);
+    expect(legacyFilters.map((f) => `${f.type}:${f.fc}:${f.q}`)).toEqual([
       'LSC:105:0.707',
       'LSC:400:0.5',
       'HSC:2500:0.5',
@@ -97,11 +121,11 @@ describe('Layer A fixed 4-control macro engine', () => {
     expect(snapLayerADetent(0.15)).toBe(0.15);
     expect(snapLayerADetent(-0.5)).toBe(-0.5);
 
-    const snap = { bass: 1.0, tilt: 0, vocal: 0.5, air: 0 };
+    const snap = { bass: 1.0, vocal: 0.5, treble: 0 };
     expect(isLayerBStale(undefined, snap)).toBe(false);
-    expect(isLayerBStale(snap, { bass: 1.9, tilt: 0, vocal: 0.5, air: 0 })).toBe(false);
-    expect(isLayerBStale(snap, { bass: 2.0, tilt: 0, vocal: 0.5, air: 0 })).toBe(true);
-    expect(isLayerBStale(snap, { bass: 1.0, tilt: 0, vocal: 0.5, air: -1.1 })).toBe(true);
+    expect(isLayerBStale(snap, { bass: 1.9, vocal: 0.5, treble: 0 })).toBe(false);
+    expect(isLayerBStale(snap, { bass: 2.0, vocal: 0.5, treble: 0 })).toBe(true);
+    expect(isLayerBStale(snap, { bass: 1.0, vocal: 0.5, treble: -1.1 })).toBe(true);
   });
 });
 
@@ -135,19 +159,19 @@ describe('Layer B asymmetric Peak & Dip rules', () => {
     expect(getLayerBCountNotice(10).level).toBe('full');
   });
 
-  it('triggers gentle Bahasa Melayu double-boost hint when air >= +2.0 dB and dip > 6 kHz', () => {
+  it('triggers gentle Bahasa Melayu double-boost hint when treble >= +2.0 dB and dip > 6 kHz', () => {
     const hint = getDoubleBoostHint(
-      { ...DEFAULT_LAYER_A, air: 2.0 },
+      { ...DEFAULT_LAYER_A, treble: 2.0 },
       { kind: 'dip', fc: 8500 },
     );
     expect(hint).not.toBeNull();
-    expect(hint).toContain('Air');
+    expect(hint).toContain('Treble');
     expect(hint).toContain('Isi Dip');
 
-    // No hint when air < 2.0, or Peak cut, or Dip <= 6 kHz
-    expect(getDoubleBoostHint({ ...DEFAULT_LAYER_A, air: 1.5 }, { kind: 'dip', fc: 8500 })).toBeNull();
-    expect(getDoubleBoostHint({ ...DEFAULT_LAYER_A, air: 3.0 }, { kind: 'peak', fc: 8500 })).toBeNull();
-    expect(getDoubleBoostHint({ ...DEFAULT_LAYER_A, air: 3.0 }, { kind: 'dip', fc: 6000 })).toBeNull();
+    // No hint when treble < 2.0, or Peak cut, or Dip <= 6 kHz
+    expect(getDoubleBoostHint({ ...DEFAULT_LAYER_A, treble: 1.5 }, { kind: 'dip', fc: 8500 })).toBeNull();
+    expect(getDoubleBoostHint({ ...DEFAULT_LAYER_A, treble: 3.0 }, { kind: 'peak', fc: 8500 })).toBeNull();
+    expect(getDoubleBoostHint({ ...DEFAULT_LAYER_A, treble: 3.0 }, { kind: 'dip', fc: 6000 })).toBeNull();
   });
 
   it('guards against non-finite gain/Q overrides in createLayerBFilter', () => {
@@ -304,24 +328,21 @@ describe('Layer B asymmetric Peak & Dip rules', () => {
   it('quantizeLayerA cleans IEEE-754 decimal artifacts, eliminates -0, and respects bounds', () => {
     const cleaned = quantizeLayerA({
       bass: 0.1 + 0.2, // 0.30000000000000004
-      tilt: -0.04, // rounds to -0 -> must become +0
-      vocal: -1.1 - 0.1, // -1.2000000000000002
-      air: 9.99, // clamped to +4.5
+      vocal: -0.04, // rounds to -0 -> must become +0
+      treble: 9.99, // clamped to +6.0
     });
 
     expect(cleaned).toEqual({
       bass: 0.3,
-      tilt: 0,
-      vocal: -1.2,
-      air: 4.5,
+      vocal: 0,
+      treble: 6.0,
     });
-    expect(Object.is(cleaned.tilt, -0)).toBe(false);
+    expect(Object.is(cleaned.vocal, -0)).toBe(false);
 
-    const negZero = quantizeLayerA({ bass: -0, tilt: -0, vocal: -0, air: -0 });
+    const negZero = quantizeLayerA({ bass: -0, vocal: -0, treble: -0 });
     expect(Object.is(negZero.bass, -0)).toBe(false);
-    expect(Object.is(negZero.tilt, -0)).toBe(false);
     expect(Object.is(negZero.vocal, -0)).toBe(false);
-    expect(Object.is(negZero.air, -0)).toBe(false);
+    expect(Object.is(negZero.treble, -0)).toBe(false);
   });
 
   it('detectLayerBOverlap detects RBJ same-direction overlap, identifies dominant filter, and passes distant filters', () => {
@@ -416,8 +437,8 @@ describe('Layer B asymmetric Peak & Dip rules', () => {
       }),
     ).toBe(false);
 
-    // 2. Changing Air by +4.0 dB shifts 9500 Hz (near 10 kHz HSC corner) by >= 1.0 dB -> MUST mark stale
-    const airBoostedA = { ...DEFAULT_LAYER_A, air: 4.0 };
+    // 2. Changing Treble by +4.0 dB shifts 9500 Hz (above 4.8 kHz HSC corner) by >= 1.0 dB -> MUST mark stale
+    const trebleBoostedA = { ...DEFAULT_LAYER_A, treble: 4.0 };
     const baseAt9500 = computeBaseResponseAtFc(baseLayer0, initialA, 9500, 48000);
     const filter9500 = createLayerBFilter('peak', 9500, 1, {
       id: 'p-9500',
@@ -427,10 +448,10 @@ describe('Layer B asymmetric Peak & Dip rules', () => {
       tunedBaseDbAtFc: baseAt9500,
     });
     expect(
-      computeBaseResponseAtFc(baseLayer0, airBoostedA, 9500, 48000) - baseAt9500,
+      computeBaseResponseAtFc(baseLayer0, trebleBoostedA, 9500, 48000) - baseAt9500,
     ).toBeGreaterThanOrEqual(1.0);
     expect(
-      isLayerBFilterStale(filter9500, airBoostedA, undefined, 1.0, {
+      isLayerBFilterStale(filter9500, trebleBoostedA, undefined, 1.0, {
         layer0Filters: baseLayer0,
         sampleRate: 48000,
       }),

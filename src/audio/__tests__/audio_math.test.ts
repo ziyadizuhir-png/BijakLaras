@@ -111,16 +111,15 @@ describe('A/B midband loudness matching & buildRoutingSnapshot', () => {
   ];
   const layerA: LayerAState = {
     bass: 3.5,
-    tilt: -1.5,
     vocal: 2.0,
-    air: 2.5,
+    treble: 2.5,
   };
   const layerB: LayerBFilter[] = [
     createLayerBFilter('peak', 7400, 0, { id: 'b-peak', gain: -4.5, q: 6.0 }),
     createLayerBFilter('dip', 9600, 1, { id: 'b-dip', gain: 2.5, q: 3.0 }),
   ];
 
-  it('matches ITU-R BS.1770-4 K-weighted loudness within < 0.01 dB across bass, vocal, and air changes', () => {
+  it('matches ITU-R BS.1770-4 K-weighted loudness within < 0.01 dB across bass, vocal, and treble changes', () => {
     const flat = new Float64Array(freqs.length);
     const tunedResp = cascadeMagnitudeDb(layerAToFilters(layerA), freqs, 48000);
 
@@ -142,10 +141,10 @@ describe('A/B midband loudness matching & buildRoutingSnapshot', () => {
       48000,
     );
     const bassMatchDb = computeABMatchGainDb(freqs, flat, bassOnlyResp);
-    expect(bassMatchDb).toBeLessThan(-0.5);
+    expect(bassMatchDb).toBeLessThan(-0.3);
   });
 
-  it('separates Layer B bypass, JM-1 Base, Raw, and <=10-band Preview cleanly at real sampleRate (44.1 kHz)', () => {
+  it('separates Layer B bypass, IEF 2025 Base, Raw, and <=10-band Preview cleanly at real sampleRate (44.1 kHz)', () => {
     const snap = buildRoutingSnapshot({
       layer0Filters: layer0,
       layerA,
@@ -165,18 +164,18 @@ describe('A/B midband loudness matching & buildRoutingSnapshot', () => {
     expect(snap.branches.raw.filters).toHaveLength(0);
     expect(snap.branches.raw.preampDb).toBe(0);
 
-    // JM-1 Base branch: ONLY Layer 0
-    expect(snap.branches.jm1Base.filters).toHaveLength(layer0.length);
-    expect(snap.branches.jm1Base.filters.map((f) => f.id)).toEqual(layer0.map((f) => f.id));
+    // IEF 2025 Base branch: ONLY Layer 0
+    expect(snap.branches.ief2025Base.filters).toHaveLength(layer0.length);
+    expect(snap.branches.ief2025Base.filters.map((f) => f.id)).toEqual(layer0.map((f) => f.id));
 
-    // Layer B Bypass branch: Layer 0 + Layer A (5 biquads), NO Layer B
-    expect(snap.branches.layerBBypass.filters).toHaveLength(layer0.length + 5);
+    // Layer B Bypass branch: Layer 0 + Layer A (3 biquads), NO Layer B
+    expect(snap.branches.layerBBypass.filters).toHaveLength(layer0.length + 3);
     expect(snap.branches.layerBBypass.filters.some((f) => f.id === 'b-peak' || f.id === 'b-dip')).toBe(
       false,
     );
 
     // Full engine branch: Layer 0 + Layer A + Layer B
-    expect(snap.branches.fullEngine.filters).toHaveLength(layer0.length + 5 + layerB.length);
+    expect(snap.branches.fullEngine.filters).toHaveLength(layer0.length + 3 + layerB.length);
 
     // Preview 10-band branch: <= 10 filters with its own branch preamp
     expect(snap.branches.preview10Band.filters.length).toBeLessThanOrEqual(10);
@@ -190,7 +189,7 @@ describe('A/B midband loudness matching & buildRoutingSnapshot', () => {
       expect(Math.abs(branch.midbandLoudnessDb - refMid)).toBeLessThanOrEqual(0.5);
     }
 
-    // Verify active branch selection for layerBBypass, preview10Band, and jm1Base
+    // Verify active branch selection for layerBBypass, preview10Band, and ief2025Base
     const bypassSnap = buildRoutingSnapshot({
       layer0Filters: layer0,
       layerA,
@@ -228,27 +227,27 @@ describe('A/B midband loudness matching & buildRoutingSnapshot', () => {
     });
     expect(bypassOverridesPreview.activeBranch).toBe('layerBBypass');
 
-    const jm1Snap = buildRoutingSnapshot({
+    const iefSnap = buildRoutingSnapshot({
       layer0Filters: layer0,
       layerA,
       layerBFilters: layerB,
       freqs,
-      auditionMode: 'jm1Base',
+      auditionMode: 'ief2025Base',
       layerBBypassed: false,
       preview10Band: true,
       sampleRate: 44100,
     });
-    expect(jm1Snap.activeBranch).toBe('jm1Base');
+    expect(iefSnap.activeBranch).toBe('ief2025Base');
   });
 
-  it('produces identical RBJ worklet coefficients to src/dsp/biquad.ts (including tilt Q = 0.5 at 44.1 kHz)', () => {
-    const tiltFilters = layerAToFilters({ ...DEFAULT_LAYER_A, tilt: 2.0 });
-    expect(tiltFilters).toHaveLength(2);
-    const slots = buildWorkletSlotCoeffs(tiltFilters, 44100);
-    expect(slots).toHaveLength(2);
+  it('produces identical RBJ worklet coefficients to src/dsp/biquad.ts (including Hibrid C shelves & bell at 44.1 kHz)', () => {
+    const macroFilters = layerAToFilters({ bass: 2.0, vocal: -1.5, treble: 2.0 });
+    expect(macroFilters).toHaveLength(3);
+    const slots = buildWorkletSlotCoeffs(macroFilters, 44100);
+    expect(slots).toHaveLength(3);
 
-    for (let i = 0; i < tiltFilters.length; i++) {
-      const exact = biquadCoeffs(tiltFilters[i]!, 44100);
+    for (let i = 0; i < macroFilters.length; i++) {
+      const exact = biquadCoeffs(macroFilters[i]!, 44100);
       expect(slots[i]!.b0).toBe(exact.b0);
       expect(slots[i]!.b1).toBe(exact.b1);
       expect(slots[i]!.b2).toBe(exact.b2);
@@ -267,13 +266,13 @@ describe('A/B midband loudness matching & buildRoutingSnapshot', () => {
     expect(computeMusicMakeupDb(-11.0, true)).toBe(6.0);
     expect(computeMusicMakeupDb(-11.0, false)).toBe(3.0);
 
-    // Blind A/B invariance: refFloorMidbandDb is identical between jm1Base and tuned (layerBBypass)
+    // Blind A/B invariance: refFloorMidbandDb is identical between ief2025Base and tuned (layerBBypass)
     const snapA = buildRoutingSnapshot({
       layer0Filters: layer0,
       layerA,
       layerBFilters: layerB,
       freqs,
-      auditionMode: 'jm1Base',
+      auditionMode: 'ief2025Base',
       layerBBypassed: true,
       preview10Band: false,
       sampleRate: 48000,

@@ -165,23 +165,23 @@ export function summarizeMySound(
     if (notable.length === 0) {
       headline =
         locale === 'en'
-          ? 'Your preference tracks very closely to the JM-1 neutral reference.'
-          : 'Citarasa anda sangat hampir dengan sasaran neutral JM-1.';
+          ? 'Your preference tracks very closely to the IEF 2025 reference.'
+          : 'Citarasa anda sangat hampir dengan sasaran rujukan IEF 2025.';
     } else if (locale === 'en') {
       const phrases = notable.slice(0, 3).map((r) => `${r.descriptor} ${r.label.toLowerCase()}`);
       if (phrases.length === 1) {
-        headline = `Your profile leans toward ${phrases[0]} compared to JM-1.`;
+        headline = `Your profile leans toward ${phrases[0]} compared to IEF 2025.`;
       } else if (phrases.length === 2) {
-        headline = `Your profile leans toward ${phrases[0]} with ${phrases[1]} compared to JM-1.`;
+        headline = `Your profile leans toward ${phrases[0]} with ${phrases[1]} compared to IEF 2025.`;
       } else {
         headline = `Your profile combines ${phrases[0]}, ${phrases[1]}, and ${phrases[2]}.`;
       }
     } else {
       const phrases = notable.slice(0, 3).map((r) => `${r.label.toLowerCase()} ${r.descriptor}`);
       if (phrases.length === 1) {
-        headline = `Kecenderungan anda menunjukkan ${phrases[0]} berbanding asas JM-1.`;
+        headline = `Kecenderungan anda menunjukkan ${phrases[0]} berbanding asas IEF 2025.`;
       } else if (phrases.length === 2) {
-        headline = `Kecenderungan anda menunjukkan ${phrases[0]} dengan ${phrases[1]} berbanding JM-1.`;
+        headline = `Kecenderungan anda menunjukkan ${phrases[0]} dengan ${phrases[1]} berbanding IEF 2025.`;
       } else {
         headline = `Kecenderungan anda menggabungkan ${phrases[0]}, ${phrases[1]}, dan ${phrases[2]}.`;
       }

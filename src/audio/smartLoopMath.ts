@@ -41,7 +41,7 @@ export const DEFAULT_SNAP_SEARCH_SEC = 0.05;
 export const SMART_LOOP_BANDS: Record<SmartLoopBand, { minHz: number; maxHz: number }> = {
   bass: { minHz: 40, maxHz: 180 },
   vocal: { minHz: 400, maxHz: 3500 },
-  treble: { minHz: 5000, maxHz: 14000 },
+  treble: { minHz: 4500, maxHz: 14000 },
 };
 
 /**

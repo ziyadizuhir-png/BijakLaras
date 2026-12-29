@@ -9,7 +9,7 @@ import {
   consolidatePEQ,
   createDefaultTargetRegistry,
   createLogGrid,
-  DEFAULT_JM1_MODIFIER,
+  DEFAULT_DF_MODIFIER,
   DEFAULT_LAYER_A,
   getTargetReferenceForRig,
   normalizeAtFrequency,
@@ -71,8 +71,8 @@ describe('Phase 5: New IEM AutoEQ toward dampened My Sound', () => {
   const registry = createDefaultTargetRegistry();
   const bk5128TargetRef = getTargetReferenceForRig(registry, 'BK-5128');
   const iec711TargetRef = getTargetReferenceForRig(registry, 'IEC-711');
-  const base5128 = resolveBaseTarget(bk5128TargetRef, DEFAULT_JM1_MODIFIER);
-  const base711 = resolveBaseTarget(iec711TargetRef, DEFAULT_JM1_MODIFIER);
+  const base5128 = resolveBaseTarget(bk5128TargetRef, DEFAULT_DF_MODIFIER);
+  const base711 = resolveBaseTarget(iec711TargetRef, DEFAULT_DF_MODIFIER);
 
   it('fits a new BK-5128 IEM toward dampened My Sound while strictly enforcing > 5.5 kHz HpTF caps', () => {
     const sessions = buildConsistentSessions(base5128, 'BK-5128', 3, 4.0);
@@ -157,7 +157,7 @@ describe('Phase 5: New IEM AutoEQ toward dampened My Sound', () => {
       startingMode: 'mySound',
     });
 
-    expect(res.effectiveStartMode).toBe('jm1');
+    expect(res.effectiveStartMode).toBe('ief2025');
     expect(res.usedMySoundIemCount).toBe(0);
     // Since newBk5128Iem already matches base5128, fallback to JM-1 should produce near-flat EQ
     const eqResp = cascadeMagnitudeDb(res.layer0Filters, base5128.freqs);

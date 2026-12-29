@@ -6,7 +6,7 @@ import {
   cascadeMagnitudeDb,
   createDefaultTargetRegistry,
   createLogGrid,
-  DEFAULT_JM1_MODIFIER,
+  DEFAULT_DF_MODIFIER,
   fitAutoEQ,
   getTargetReferenceForRig,
   interpolateLogLinear,
@@ -16,7 +16,7 @@ import {
   withTargetReference,
 } from '../index.ts';
 
-describe('Bundled offline JM-1 user-provided targets (?raw) & anti-double-tilt checks', () => {
+describe('Bundled offline IEF Preference 2025 user-provided targets (?raw) & anti-double-tilt checks', () => {
   it('loads BK-5128 and IEC-711 offline via ?raw as final_base_target while keeping OTHER as placeholder', () => {
     const reg = createDefaultTargetRegistry();
 
@@ -54,7 +54,7 @@ describe('Bundled offline JM-1 user-provided targets (?raw) & anti-double-tilt c
       expect(at1k).toBeCloseTo(0, 8);
     }
 
-    // Confirm BK-5128 and IEC-711 remain strictly distinct (never silently cross-applied)
+    // Confirm BK-5128 and IEC-711 IEF Preference 2025 remain strictly distinct (never silently cross-applied)
     const at20_5128 = interpolateLogLinear(
       ref5128.curve.freqs,
       ref5128.curve.spl,
@@ -65,9 +65,9 @@ describe('Bundled offline JM-1 user-provided targets (?raw) & anti-double-tilt c
       ref711.curve.spl,
       new Float64Array([20]),
     ).spl[0]!;
-    expect(at20_5128).toBeCloseTo(3.61, 1);
-    expect(at20_711).toBeCloseTo(6.92, 1);
-    expect(Math.abs(at20_711 - at20_5128)).toBeGreaterThan(2.5);
+    expect(at20_5128).toBeCloseTo(6.21, 1);
+    expect(at20_711).toBeCloseTo(7.89, 1);
+    expect(Math.abs(at20_711 - at20_5128)).toBeGreaterThan(1.5);
   });
 
   it('prevents double-tilt / double-bass on final_base_target while applying ~+7.6 dB at 20 Hz on raw_df', () => {
@@ -76,7 +76,7 @@ describe('Bundled offline JM-1 user-provided targets (?raw) & anti-double-tilt c
     // 1) final_base_target mode: resolveBaseTarget MUST return exact normalized curve without re-applying modifiers
     for (const rig of ['BK-5128', 'IEC-711'] as const) {
       const ref = getTargetReferenceForRig(reg, rig);
-      const resolved = resolveBaseTarget(ref, DEFAULT_JM1_MODIFIER);
+      const resolved = resolveBaseTarget(ref, DEFAULT_DF_MODIFIER);
       expect(resolved.spl.length).toBe(ref.curve.spl.length);
       for (let i = 0; i < resolved.spl.length; i++) {
         expect(resolved.spl[i]).toBeCloseTo(ref.curve.spl[i]!, 10);
@@ -106,7 +106,7 @@ describe('Bundled offline JM-1 user-provided targets (?raw) & anti-double-tilt c
       targetKind: 'raw_df',
     };
 
-    const resolvedRaw = resolveBaseTarget(rawDfRef, DEFAULT_JM1_MODIFIER);
+    const resolvedRaw = resolveBaseTarget(rawDfRef, DEFAULT_DF_MODIFIER);
     const delta20Hz = resolvedRaw.spl[0]! - rawDfCurve.spl[0]!;
     expect(delta20Hz).toBeGreaterThan(7.4);
     expect(delta20Hz).toBeLessThan(7.8);
@@ -147,7 +147,7 @@ describe('Bundled offline JM-1 user-provided targets (?raw) & anti-double-tilt c
       extrapolatedHigh: false,
     };
 
-    const baseTarget = buildBaseTarget(flatDF, DEFAULT_JM1_MODIFIER);
+    const baseTarget = buildBaseTarget(flatDF, DEFAULT_DF_MODIFIER);
     const at1k = interpolateLogLinear(freqs, baseTarget.spl, new Float64Array([1000])).spl[0]!;
     expect(at1k).toBeCloseTo(0, 8);
 

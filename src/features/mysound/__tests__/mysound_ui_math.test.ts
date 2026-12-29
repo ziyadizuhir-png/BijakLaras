@@ -98,7 +98,7 @@ describe('My Sound Bahasa Melayu summary & baseline mismatch detection', () => {
 
     const neutral = summarizeMySound(makeSyntheticMySound(() => 0.1, 3));
     expect(neutral.regions.every((r) => r.descriptor === 'neutral')).toBe(true);
-    expect(neutral.headline).toMatch(/neutral JM-1/i);
+    expect(neutral.headline).toMatch(/rujukan IEF 2025/i);
   });
 
   it('counts sessions whose targetChecksum differs from the active rig target', () => {

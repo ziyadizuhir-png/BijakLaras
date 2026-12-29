@@ -38,7 +38,7 @@ export function AddEditIEMSheet({
 
   const [name, setName] = useState('');
   const [rigType, setRigType] = useState<RigType>('BK-5128');
-  const [startingMode, setStartingMode] = useState<StartingBaseMode>('jm1');
+  const [startingMode, setStartingMode] = useState<StartingBaseMode>('ief2025');
   const [notes, setNotes] = useState('');
   const [parsedFR, setParsedFR] = useState<FRCurve | null>(null);
   const [frLabel, setFrLabel] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export function AddEditIEMSheet({
     if (editingRecord) {
       setName(editingRecord.name);
       setRigType(editingRecord.rigType);
-      setStartingMode(editingRecord.startingMode ?? 'jm1');
+      setStartingMode(editingRecord.startingMode ?? 'ief2025');
       setNotes(editingRecord.notes);
       try {
         setParsedFR(deserializeFRCurve(editingRecord.rawFR));
@@ -74,7 +74,7 @@ export function AddEditIEMSheet({
       const defaultMode: StartingBaseMode =
         nextCanUse && (initialPreset?.startingMode === 'mySound' || nextCount >= 3)
           ? 'mySound'
-          : 'jm1';
+          : 'ief2025';
       setName('');
       setRigType(nextRig);
       setStartingMode(defaultMode);
@@ -90,11 +90,11 @@ export function AddEditIEMSheet({
       const nextInfo = getMySoundForRig(nextRig);
       const nextCount = nextInfo.result?.iemCount ?? 0;
       const nextCanUse = !nextInfo.targetRef.isPlaceholder && nextCount >= 1;
-      setStartingMode(nextCanUse && nextCount >= 3 ? 'mySound' : 'jm1');
+      setStartingMode(nextCanUse && nextCount >= 3 ? 'mySound' : 'ief2025');
     } else {
       const nextInfo = getMySoundForRig(nextRig);
       if (nextInfo.targetRef.isPlaceholder || (nextInfo.result?.iemCount ?? 0) < 1) {
-        setStartingMode('jm1');
+        setStartingMode('ief2025');
       }
     }
   };
@@ -120,7 +120,7 @@ export function AddEditIEMSheet({
 
   const rigChangedWithHistory =
     Boolean(editingRecord) && hasConfirmedSessions && editingRecord?.rigType !== rigType;
-  const effectiveSelectedMode: StartingBaseMode = canUseMySound ? startingMode : 'jm1';
+  const effectiveSelectedMode: StartingBaseMode = canUseMySound ? startingMode : 'ief2025';
 
   const handleSubmit = async () => {
     if (!parsedFR) {
@@ -223,14 +223,14 @@ export function AddEditIEMSheet({
             <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
               <button
                 type="button"
-                onClick={() => setStartingMode('jm1')}
+                onClick={() => setStartingMode('ief2025')}
                 className={`py-2 rounded-lg text-[12px] font-medium transition ${
-                  effectiveSelectedMode === 'jm1'
+                  effectiveSelectedMode === 'ief2025'
                     ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
                     : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
                 }`}
               >
-                {ms.iemScreen.startingModeJm1}
+                {ms.iemScreen.startingModeIef2025}
               </button>
               <button
                 type="button"

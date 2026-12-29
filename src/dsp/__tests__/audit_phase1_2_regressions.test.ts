@@ -166,7 +166,7 @@ describe('Technical Audit Fasa 1 & 2 Regressions', () => {
     const strongL0Boost: PEQFilter[] = [
       { id: 'l0-boost', enabled: true, type: 'PK', fc: 8000, gain: 6.5, q: 1.2 },
     ];
-    const strongAir = { ...DEFAULT_LAYER_A, air: 3.0 };
+    const strongTreble = { ...DEFAULT_LAYER_A, treble: 3.0 };
     const cumBoost = detectLayerBOverlap({
       existingFilters: [],
       candidateKind: 'dip',
@@ -174,7 +174,7 @@ describe('Technical Audit Fasa 1 & 2 Regressions', () => {
       candidateGain: 3.0,
       candidateQ: 3.0,
       layer0Filters: strongL0Boost,
-      layerA: strongAir,
+      layerA: strongTreble,
       sampleRate: 48000,
     });
     expect(cumBoost.hasOverlap).toBe(false);
@@ -182,7 +182,7 @@ describe('Technical Audit Fasa 1 & 2 Regressions', () => {
     expect(cumBoost.exceedsPracticalLimit).toBe(true);
     expect(cumBoost.shouldWarn).toBe(true);
 
-    // 3. Broad tonal boost (Layer A air +2.0 dB) + narrow resonance peak cut (-3.0 dB @ 8 kHz) = intentional & safe
+    // 3. Broad tonal boost (Layer A treble +3.5 dB) + narrow resonance peak cut (-3.0 dB @ 10 kHz) = intentional & safe
     const safeCoexist = detectLayerBOverlap({
       existingFilters: [],
       candidateKind: 'peak',
@@ -190,7 +190,7 @@ describe('Technical Audit Fasa 1 & 2 Regressions', () => {
       candidateGain: -3.0,
       candidateQ: 6.0,
       layer0Filters: [],
-      layerA: { ...DEFAULT_LAYER_A, air: 3.5 },
+      layerA: { ...DEFAULT_LAYER_A, treble: 3.5 },
       sampleRate: 48000,
     });
     expect(safeCoexist.classification).toBe('intentional_tonal_resonance');
@@ -297,7 +297,7 @@ describe('Technical Audit Fasa 1 & 2 Regressions', () => {
       { id: 'l0-3', enabled: true, type: 'PK', fc: 2500, gain: -3.5, q: 1.6 },
       { id: 'l0-4', enabled: true, type: 'HSC', fc: 7500, gain: -3.0, q: 0.8 },
     ];
-    const layerA = { bass: 3.5, tilt: -1.5, vocal: 1.5, air: 2.0 };
+    const layerA = { bass: 3.5, vocal: 1.5, treble: 2.0 };
     const heavyLayerB = [
       createLayerBFilter('peak', 4800, 0, { id: 'p1', gain: -2.5, q: 5.5 }),
       createLayerBFilter('peak', 6500, 1, { id: 'p2', gain: -5.0, q: 7.0 }),
@@ -344,11 +344,11 @@ describe('Technical Audit Fasa 1 & 2 Regressions', () => {
     const freqs = createLogGrid();
     const engine = new BijakLarasAudioEngine();
 
-    // 1. Enable preview10Band with heavy bass+air boost (drives preview preamp strongly negative)
+    // 1. Enable preview10Band with heavy bass+treble boost (drives preview preamp strongly negative)
     engine.updateRouting({
       eqState: {
         layer0Filters: [],
-        layerA: { bass: 6.0, tilt: 0, vocal: 3.5, air: 4.5 },
+        layerA: { bass: 5.0, vocal: 3.5, treble: 6.0 },
         layerBFilters: [],
         freqs,
       },
@@ -376,7 +376,7 @@ describe('Technical Audit Fasa 1 & 2 Regressions', () => {
 
   it('Audit #2: validateLayerBFilters preserves tunedBaseBandDb during backup restore', async () => {
     const { validateLayerBFilters } = await import('../../db/serialization.ts');
-    const band = computeBaseResponseAcrossBand([], { ...DEFAULT_LAYER_A, air: 2.0 }, 9000, 5.0, 48000);
+    const band = computeBaseResponseAcrossBand([], { ...DEFAULT_LAYER_A, treble: 2.0 }, 9000, 5.0, 48000);
     const f = createLayerBFilter('peak', 9000, 0, {
       id: 'p-backup',
       gain: -3.0,

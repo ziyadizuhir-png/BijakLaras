@@ -30,7 +30,7 @@ describe('Randomized 5-Trial Blind A/B Verification Gate (Unanimous 5/5 Guard)',
     for (const tr of withLayer0) {
       expect(tr.slotA).not.toBe(tr.slotB);
       expect(getTrialSlotAuditionMode(tr, tr.slotA === 'tuned' ? 'A' : 'B')).toBe('tuned');
-      expect(getTrialSlotAuditionMode(tr, tr.slotA === 'baseline' ? 'A' : 'B')).toBe('jm1Base');
+      expect(getTrialSlotAuditionMode(tr, tr.slotA === 'baseline' ? 'A' : 'B')).toBe('ief2025Base');
     }
 
     // Without Layer 0, baseline falls back to 'raw'
@@ -111,7 +111,7 @@ describe('Randomized 5-Trial Blind A/B Verification Gate (Unanimous 5/5 Guard)',
     expect(routeTuned.preview10Band).toBe(false);
     expect(routeBase.preview10Band).toBe(false);
     expect(routeTuned.auditionMode).toBe('tuned');
-    expect(routeBase.auditionMode).toBe('jm1Base');
+    expect(routeBase.auditionMode).toBe('ief2025Base');
   });
 
   it('requires unanimous 5/5 tuned picks for tuned_preferred (weight 1.0, verified) and does not mutate input trials', () => {
@@ -261,40 +261,37 @@ describe('Randomized 5-Trial Blind A/B Verification Gate (Unanimous 5/5 Guard)',
   it('auto-selects the relevant Smart Loop excerpt for Blind A/B while preserving explicit user Smart Loops', () => {
     // 1. Always preserve an explicitly active Smart Loop from Laras
     expect(
-      resolveRecommendedBlindABLoopPreset('bass', { bass: 0, tilt: 2.0, vocal: 2.0, air: 2.0 }),
+      resolveRecommendedBlindABLoopPreset('bass', { bass: 0, vocal: 2.0, treble: 2.0 }),
     ).toBe('bass');
     expect(
-      resolveRecommendedBlindABLoopPreset('vocal', { bass: 4.0, tilt: 0, vocal: 0, air: 0 }),
+      resolveRecommendedBlindABLoopPreset('vocal', { bass: 4.0, vocal: 0, treble: 0 }),
     ).toBe('vocal');
     expect(
-      resolveRecommendedBlindABLoopPreset('treble', { bass: 0, tilt: 0, vocal: 0, air: 0 }),
+      resolveRecommendedBlindABLoopPreset('treble', { bass: 0, vocal: 0, treble: 0 }),
     ).toBe('treble');
 
     // 2. From 'full', auto-focus a single adjusted axis
     expect(
-      resolveRecommendedBlindABLoopPreset('full', { bass: 3.0, tilt: 0, vocal: 0, air: 0 }),
+      resolveRecommendedBlindABLoopPreset('full', { bass: 3.0, vocal: 0, treble: 0 }),
     ).toBe('bass');
     expect(
-      resolveRecommendedBlindABLoopPreset('full', { bass: 0, tilt: 0, vocal: -1.5, air: 0 }),
+      resolveRecommendedBlindABLoopPreset('full', { bass: 0, vocal: -1.5, treble: 0 }),
     ).toBe('vocal');
     expect(
-      resolveRecommendedBlindABLoopPreset('full', { bass: 0, tilt: 0, vocal: 0, air: 2.0 }),
+      resolveRecommendedBlindABLoopPreset('full', { bass: 0, vocal: 0, treble: 2.0 }),
     ).toBe('treble');
 
     // 3. Dominant single axis (>= 1.0 dB and >= 2x runner-up) auto-focuses that axis
     expect(
-      resolveRecommendedBlindABLoopPreset('full', { bass: 3.0, tilt: 0, vocal: 0.5, air: 0 }),
+      resolveRecommendedBlindABLoopPreset('full', { bass: 3.0, vocal: 0.5, treble: 0 }),
     ).toBe('bass');
 
-    // 4. Broad tilt, balanced multi-band adjustments, or flat Layer A keep 'full'
+    // 4. Balanced multi-band adjustments or flat Layer A keep 'full'
     expect(
-      resolveRecommendedBlindABLoopPreset('full', { bass: 2.5, tilt: -1.0, vocal: 0, air: 0 }),
+      resolveRecommendedBlindABLoopPreset('full', { bass: 2.0, vocal: 1.5, treble: 0 }),
     ).toBe('full');
     expect(
-      resolveRecommendedBlindABLoopPreset('full', { bass: 2.0, tilt: 0, vocal: 1.5, air: 0 }),
-    ).toBe('full');
-    expect(
-      resolveRecommendedBlindABLoopPreset('full', { bass: 0, tilt: 0, vocal: 0, air: 0 }),
+      resolveRecommendedBlindABLoopPreset('full', { bass: 0, vocal: 0, treble: 0 }),
     ).toBe('full');
   });
 });

@@ -70,11 +70,11 @@ function makeIemRecord(id: string, overrides: Partial<IEMRecord> = {}): IEMRecor
     notes: 'Silicone M',
     rawFR: serializeFRCurve(makeFR(-0.5, 'BK-5128')),
     layer0Filters: [{ id: 'l0-1', enabled: true, type: 'PK', fc: 200, gain: 1.5, q: 1.2 }],
-    draftLayerA: { bass: 2.0, tilt: 0.5, vocal: -0.5, air: 1.0 },
+    draftLayerA: { bass: 2.0, vocal: -0.5, treble: 1.0 },
     draftLayerB: [createLayerBFilter('peak', 7800, 0, { id: 'b1', gain: -3.5, q: 6.0 })],
-    tunedAtLayerA: { bass: 2.0, tilt: 0.5, vocal: -0.5, air: 1.0 },
+    tunedAtLayerA: { bass: 2.0, vocal: -0.5, treble: 1.0 },
     listeningTrimDb: -10.5,
-    targetId: 'user-provided-bk-5128-jm1-tilt-n1-b105-p2',
+    targetId: 'user-provided-bk-5128-ief-preference-2025',
     targetChecksum: 'a1b2c3d4',
     createdAt: now,
     updatedAt: now,
@@ -93,11 +93,11 @@ function makeSessionRecord(
     rigType: 'BK-5128',
     rawFR: serializeFRCurve(makeFR(0, 'BK-5128')),
     layer0Filters: [],
-    layerA: { bass: 2.5, tilt: 0, vocal: 0, air: 0 },
+    layerA: { bass: 2.5, vocal: 0, treble: 0 },
     layerB: [],
     tunedAtLayerA: null,
     listeningTrimDb: -8.0,
-    targetId: 'user-provided-bk-5128-jm1-tilt-n1-b105-p2',
+    targetId: 'user-provided-bk-5128-ief-preference-2025',
     targetChecksum: 'a1b2c3d4',
     qualityWeight: 1.0,
     blindVerified: true,
@@ -468,10 +468,10 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     expect(await listSessions(undefined, db)).toHaveLength(0);
   });
 
-  it('safely migrates a Dexie v1 database to v2 without losing sessions and backfills peqSnapshot & per-filter tunedAtLayerA', async () => {
-    const dbName = `test-migration-v1-v2-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  it('safely migrates a Dexie v1 database through v2 -> v3 without losing sessions, preserving v1_4slider history and upgrading drafts', async () => {
+    const dbName = `test-migration-v1-v3-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-    // Create a genuine v1 Dexie database with legacy records lacking peqSnapshot and per-filter tunedAtLayerA
+    // Create a genuine v1 Dexie database with legacy 4-slider JM-1 records lacking peqSnapshot and per-filter tunedAtLayerA
     const legacyDb = new Dexie(dbName);
     legacyDb.version(1).stores({
       iems: 'id, rigType, name, updatedAt',
@@ -479,37 +479,68 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
       customTargets: 'id, rigType, importedAt',
       settings: 'key',
     });
-    const legacyIem = makeIemRecord('iem-v1', {
+    const legacyIem = {
+      ...makeIemRecord('iem-v1'),
+      startingMode: 'jm1',
+      draftLayerA: { bass: 1.5, tilt: 0.5, vocal: 0, air: 1.0 },
       tunedAtLayerA: { bass: 1.5, tilt: 0, vocal: 0, air: 0 },
       draftLayerB: [
         { id: 'b-v1', enabled: true, type: 'PK', kind: 'peak', fc: 8000, gain: -3.5, q: 6.0 },
       ],
-    });
-    const legacySess = makeSessionRecord('sess-v1', 'iem-v1', {
+    };
+    const legacySess = {
+      ...makeSessionRecord('sess-v1', 'iem-v1'),
+      startingMode: 'jm1',
       layerA: { bass: 2.0, tilt: 0, vocal: 0, air: 1.0 },
       layerB: [
         { id: 'b-v1', enabled: true, type: 'PK', kind: 'peak', fc: 8000, gain: -3.5, q: 6.0 },
       ],
       tunedAtLayerA: { bass: 2.0, tilt: 0, vocal: 0, air: 1.0 },
-    });
+    };
     await legacyDb.table('iems').put(legacyIem);
     await legacyDb.table('sessions').put(legacySess);
     legacyDb.close();
 
-    // Re-open using BijakLarasDB (v2) to trigger real Dexie v1 -> v2 upgrade
+    // Re-open using BijakLarasDB (v3) to trigger real Dexie v1 -> v2 -> v3 upgrade
     const upgraded = createDatabase(dbName);
     openDbs.push(upgraded);
     await upgraded.open();
 
     const migratedIem = await getIEM('iem-v1', upgraded);
     expect(migratedIem).toBeDefined();
-    expect(migratedIem?.draftLayerB[0]?.tunedAtLayerA).toEqual({ bass: 1.5, tilt: 0, vocal: 0, air: 0 });
+    expect(migratedIem?.startingMode).toBe('ief2025');
+    // Active draft upgraded to clean 3-slider Hibrid C (no NaN)
+    expect(migratedIem?.draftLayerA).toEqual({ bass: 1.5, vocal: 0, treble: 1.0 });
+    expect(migratedIem?.draftLayerB[0]?.tunedAtLayerA).toEqual({
+      bass: 1.5,
+      vocal: 0,
+      treble: 0,
+      schema: 'v1_4slider',
+      legacyTilt: 0,
+      legacyAir: 0,
+    });
 
     const migratedSessions = await listSessions(undefined, upgraded);
     expect(migratedSessions).toHaveLength(1);
     const s = migratedSessions[0]!;
     expect(s.sessionId).toBe('sess-v1');
-    expect(s.layerB[0]?.tunedAtLayerA).toEqual({ bass: 2.0, tilt: 0, vocal: 0, air: 1.0 });
+    expect(s.startingMode).toBe('ief2025');
+    expect(s.layerA).toEqual({
+      bass: 2.0,
+      vocal: 0,
+      treble: 0,
+      schema: 'v1_4slider',
+      legacyTilt: 0,
+      legacyAir: 1.0,
+    });
+    expect(s.layerB[0]?.tunedAtLayerA).toEqual({
+      bass: 2.0,
+      vocal: 0,
+      treble: 0,
+      schema: 'v1_4slider',
+      legacyTilt: 0,
+      legacyAir: 1.0,
+    });
     expect(s.peqSnapshot).toBeDefined();
     expect(s.peqSnapshot?.sampleRate).toBe(48000);
     expect(s.peqSnapshot?.solverVersion).toContain('cd-rbj-v1');
@@ -564,19 +595,17 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     expect(reloadedLegacy?.rawFR.maxMeasuredHz).toBeUndefined();
   });
 
-  it('quantizes IEEE-754 artifacts and -0 on layerA, draftLayerA, and tunedAtLayerA across DB writes and JSON backup', async () => {
+  it('quantizes IEEE-754 artifacts and -0 on layerA, draftLayerA, and tunedAtLayerA across DB writes and JSON backup (plus accepts legacy v1 JSON backups)', async () => {
     const db = openFreshDb('layera-quantize');
     const noisyA = {
       bass: 0.1 + 0.2, // 0.30000000000000004
-      tilt: -0.0000000001, // rounds to -0 -> must become 0
-      vocal: -1.1 - 0.1, // -1.2000000000000002
-      air: 2.3499999999999996, // 2.3
+      vocal: -0.0000000001, // rounds to -0 -> must become 0
+      treble: 2.3499999999999996, // 2.3
     };
     const noisySnap = {
       bass: -0,
-      tilt: 0.6000000000000001,
       vocal: 1.4499999999999997,
-      air: -0.30000000000000004,
+      treble: -0.30000000000000004,
     };
 
     const iem = makeIemRecord('iem-q', {
@@ -608,37 +637,52 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     await addConfirmedSession(session, db);
 
     const savedIem = await getIEM('iem-q', db);
-    expect(savedIem?.draftLayerA).toEqual({ bass: 0.3, tilt: 0, vocal: -1.2, air: 2.3 });
-    expect(Object.is(savedIem?.draftLayerA.tilt, -0)).toBe(false);
-    expect(savedIem?.tunedAtLayerA).toEqual({ bass: 0, tilt: 0.6, vocal: 1.4, air: -0.3 });
+    expect(savedIem?.draftLayerA).toEqual({ bass: 0.3, vocal: 0, treble: 2.3 });
+    expect(Object.is(savedIem?.draftLayerA.vocal, -0)).toBe(false);
+    expect(savedIem?.tunedAtLayerA).toEqual({ bass: 0, vocal: 1.4, treble: -0.3 });
     expect(Object.is(savedIem?.tunedAtLayerA?.bass, -0)).toBe(false);
-    expect(savedIem?.draftLayerB[0]?.tunedAtLayerA).toEqual({ bass: 0, tilt: 0.6, vocal: 1.4, air: -0.3 });
+    expect(savedIem?.draftLayerB[0]?.tunedAtLayerA).toEqual({ bass: 0, vocal: 1.4, treble: -0.3 });
 
     const payload = await exportBackupPayload(db);
     const json = JSON.stringify(payload);
     expect(json).not.toContain('0.30000000000000004');
-    expect(json).not.toContain('-1.2000000000000002');
+    expect(json).not.toContain('-0.30000000000000004');
 
-    // Also verify backup import cleans legacy noisy JSON files
-    const dirtyJson = JSON.stringify({
+    // Also verify backup import cleans noisy JSON AND cleanly imports legacy v1 4-slider + startingMode:'jm1' backups
+    const dirtyLegacyJson = JSON.stringify({
       ...payload,
       data: {
         ...payload.data,
+        iems: [
+          {
+            ...payload.data.iems[0]!,
+            startingMode: 'jm1',
+          },
+        ],
         sessions: [
           {
             ...payload.data.sessions[0]!,
-            layerA: noisyA,
+            startingMode: 'jm1',
+            layerA: { bass: 2.0, tilt: -1.0, vocal: 0.5, air: 1.5 },
             tunedAtLayerA: noisySnap,
           },
         ],
       },
     });
-    const parsed = parseAndValidateBackup(dirtyJson);
+    const parsed = parseAndValidateBackup(dirtyLegacyJson);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    expect(parsed.backup.data.sessions[0]!.layerA).toEqual({ bass: 0.3, tilt: 0, vocal: -1.2, air: 2.3 });
-    expect(Object.is(parsed.backup.data.sessions[0]!.layerA.tilt, -0)).toBe(false);
-    expect(parsed.backup.data.sessions[0]!.tunedAtLayerA).toEqual({ bass: 0, tilt: 0.6, vocal: 1.4, air: -0.3 });
+    expect(parsed.backup.data.iems[0]!.startingMode).toBe('ief2025');
+    expect(parsed.backup.data.sessions[0]!.startingMode).toBe('ief2025');
+    expect(parsed.backup.data.sessions[0]!.layerA).toEqual({
+      bass: 2.0,
+      vocal: 0.5,
+      treble: 0,
+      schema: 'v1_4slider',
+      legacyTilt: -1.0,
+      legacyAir: 1.5,
+    });
+    expect(parsed.backup.data.sessions[0]!.tunedAtLayerA).toEqual({ bass: 0, vocal: 1.4, treble: -0.3 });
   });
 
   it('round-trips quantized tunedBaseDbAtFc in backups and cleanly imports legacy backups lacking tunedBaseDbAtFc', async () => {

@@ -39,8 +39,8 @@ export const DEFAULT_TRACK_PEAK_CEILING_DB = -1.0;
 export const MAX_MUSIC_MAKEUP_NORM_DB = 6.0;
 export const MAX_MUSIC_MAKEUP_RAW_DB = 3.0;
 
-export type AuditionMode = 'raw' | 'jm1Base' | 'tuned';
-export type ActiveBranchKey = 'raw' | 'jm1Base' | 'fullEngine' | 'layerBBypass' | 'preview10Band';
+export type AuditionMode = 'raw' | 'ief2025Base' | 'tuned';
+export type ActiveBranchKey = 'raw' | 'ief2025Base' | 'fullEngine' | 'layerBBypass' | 'preview10Band';
 
 export interface TrackLoudnessOptions {
   minTrimDb?: number;
@@ -357,7 +357,7 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
   };
 
   const rawBranch = makePostPreamp([], new Float64Array(n));
-  const jm1Branch = makePostPreamp(activeLayer0, respLayer0);
+  const ief2025Branch = makePostPreamp(activeLayer0, respLayer0);
   const layerBBypassBranch = makePostPreamp([...activeLayer0, ...activeLayerA], respTonal);
   const fullBranch = makePostPreamp([...activeLayer0, ...activeLayerA, ...activeLayerB], respFull);
   const preview10Branch = makePostPreamp(consolidation.filters, resp10Band);
@@ -367,8 +367,8 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
   // Exclude `preview10Branch` when `preview10Band` is inactive so deferred/cached
   // consolidation never drags down the loudness floor of live branches.
   const floorCandidates = preview10Band
-    ? [rawBranch, jm1Branch, layerBBypassBranch, fullBranch, preview10Branch]
-    : [rawBranch, jm1Branch, layerBBypassBranch, fullBranch];
+    ? [rawBranch, ief2025Branch, layerBBypassBranch, fullBranch, preview10Branch]
+    : [rawBranch, ief2025Branch, layerBBypassBranch, fullBranch];
   const refFloorBranch = floorCandidates.reduce((lowest, cand) =>
     cand.midbandDb < lowest.midbandDb ? cand : lowest,
   );
@@ -387,7 +387,7 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
 
   const branches: Record<ActiveBranchKey, RoutingBranchConfig> = {
     raw: finalize(rawBranch),
-    jm1Base: finalize(jm1Branch),
+    ief2025Base: finalize(ief2025Branch),
     fullEngine: finalize(fullBranch),
     layerBBypass: finalize(layerBBypassBranch),
     preview10Band: finalize(preview10Branch),
@@ -396,8 +396,8 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
   let activeBranch: ActiveBranchKey;
   if (auditionMode === 'raw') {
     activeBranch = 'raw';
-  } else if (auditionMode === 'jm1Base') {
-    activeBranch = 'jm1Base';
+  } else if (auditionMode === 'ief2025Base') {
+    activeBranch = 'ief2025Base';
   } else if (layerBBypassed) {
     activeBranch = 'layerBBypass';
   } else if (preview10Band) {

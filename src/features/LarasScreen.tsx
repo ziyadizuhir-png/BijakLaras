@@ -7,7 +7,7 @@ import { ThumbSlider } from '../components/ThumbSlider.tsx';
 
 export const LOOP_PRESET_ORDER: readonly LoopPreset[] = ['full', 'bass', 'vocal', 'treble'];
 
-export const LAYER_A_SLIDER_ORDER = ['tilt', 'bass', 'vocal', 'air'] as const;
+export const LAYER_A_SLIDER_ORDER = ['bass', 'vocal', 'treble'] as const;
 
 const LOOP_SHIFT_STEP_SEC = 4;
 
@@ -234,7 +234,7 @@ export function LarasScreen() {
         </div>
       </section>
 
-      {/* BOTTOM ~65% ACTIVE THUMB ZONE: 4 FIXED MACRO CONTROLS (Tone -> Bass -> Vocal -> Air) */}
+      {/* BOTTOM ~65% ACTIVE THUMB ZONE: 3 FIXED ORTHOGONAL MACRO CONTROLS (Bass -> Vocal -> Treble) */}
       <section className="flex-1 min-h-0 flex flex-col justify-between pt-3">
         <div className="flex-1 flex flex-col justify-evenly gap-1">
           {LAYER_A_SLIDER_ORDER.map((axis) => (

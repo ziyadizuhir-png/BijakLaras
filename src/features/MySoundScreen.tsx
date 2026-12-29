@@ -5,7 +5,7 @@ import {
   buildMySoundTargetTxt,
   computeEffectiveFR,
   computeMySound,
-  DEFAULT_JM1_MODIFIER,
+  DEFAULT_DF_MODIFIER,
   getTargetReferenceForRig,
   resolveBaseTarget,
 } from '../dsp/index.ts';
@@ -78,7 +78,7 @@ export function MySoundScreen() {
   const mySoundResult = useMemo(() => {
     if (targetRef.isPlaceholder) return null;
     const sr = state.engineStatus.sampleRate;
-    const baseTarget = resolveBaseTarget(targetRef, DEFAULT_JM1_MODIFIER, sr);
+    const baseTarget = resolveBaseTarget(targetRef, DEFAULT_DF_MODIFIER, sr);
     const snapshots = rigSessions.map(toIEMSessionSnapshot);
     return computeMySound(snapshots, selectedRig, baseTarget, sr);
   }, [targetRef, rigSessions, selectedRig, state.engineStatus.sampleRate]);

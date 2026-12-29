@@ -9,7 +9,7 @@ import {
   computeWeightedMedian,
   createLayerBFilter,
   createLogGrid,
-  DEFAULT_JM1_MODIFIER,
+  DEFAULT_DF_MODIFIER,
   DEFAULT_LAYER_A,
   interpolateLogLinear,
 } from '../index.ts';
@@ -26,7 +26,7 @@ function makeBaseTarget(rigType: RigType = 'BK-5128'): FRCurve {
     extrapolatedLow: false,
     extrapolatedHigh: false,
   };
-  return buildBaseTarget(flatDF, DEFAULT_JM1_MODIFIER);
+  return buildBaseTarget(flatDF, DEFAULT_DF_MODIFIER);
 }
 
 function makeSession(params: {
@@ -121,7 +121,7 @@ describe('My Sound aggregation & Confidence Band engine', () => {
       sessionId: 's2',
       rigType: 'IEC-711',
       baseTarget: base711,
-      layerA: { ...DEFAULT_LAYER_A, bass: -4.0, air: 4.0 },
+      layerA: { ...DEFAULT_LAYER_A, bass: -4.0, treble: 4.0 },
       confirmedAt: 200,
     });
 
@@ -140,7 +140,7 @@ describe('My Sound aggregation & Confidence Band engine', () => {
       sessionId: 's1',
       rigType: 'BK-5128',
       baseTarget: base,
-      layerA: { bass: 2.0, tilt: 0.5, vocal: -1.0, air: 1.5 },
+      layerA: { bass: 2.0, vocal: -1.0, treble: 1.5 },
       layerB: [],
       listeningTrimDb: -2.0,
       confirmedAt: 100,
@@ -151,7 +151,7 @@ describe('My Sound aggregation & Confidence Band engine', () => {
       sessionId: 's1',
       rigType: 'BK-5128',
       baseTarget: base,
-      layerA: { bass: 2.0, tilt: 0.5, vocal: -1.0, air: 1.5 },
+      layerA: { bass: 2.0, vocal: -1.0, treble: 1.5 },
       layerB: [
         createLayerBFilter('peak', 7500, 0, { gain: -6.0, q: 6.0 }),
         createLayerBFilter('dip', 9500, 1, { gain: 3.0, q: 3.0 }),
@@ -193,13 +193,13 @@ describe('My Sound aggregation & Confidence Band engine', () => {
 
     // Case 2: N = 3 IEMs with tight agreement in bass (sigma <= 2.0 => high),
     // moderate spread in vocal (2.0 < sigma <= 3.5 => medium),
-    // and large spread in air (sigma > 3.5 => low)
+    // and large spread in treble (sigma > 3.5 => low)
     const s1 = makeSession({
       iemId: 'iem-1',
       sessionId: 's1',
       rigType: 'BK-5128',
       baseTarget: base,
-      layerA: { bass: 3.0, tilt: 0, vocal: 3.5, air: -4.5 },
+      layerA: { bass: 3.0, vocal: 3.5, treble: -5.0 },
       confirmedAt: 1,
     });
     const s2 = makeSession({
@@ -207,7 +207,7 @@ describe('My Sound aggregation & Confidence Band engine', () => {
       sessionId: 's2',
       rigType: 'BK-5128',
       baseTarget: base,
-      layerA: { bass: 3.2, tilt: 0, vocal: -3.5, air: 4.5 },
+      layerA: { bass: 3.2, vocal: -3.5, treble: 5.5 },
       confirmedAt: 2,
     });
     const s3 = makeSession({
@@ -215,14 +215,14 @@ describe('My Sound aggregation & Confidence Band engine', () => {
       sessionId: 's3',
       rigType: 'BK-5128',
       baseTarget: base,
-      layerA: { bass: 2.8, tilt: 0, vocal: 3.5, air: -4.5 },
+      layerA: { bass: 2.8, vocal: 3.5, treble: -5.0 },
       confirmedAt: 3,
     });
 
     const multi = computeMySound([s1, s2, s3], 'BK-5128', base);
     expect(multi.iemCount).toBe(3);
 
-    // Find indices nearest 40 Hz (bass), 1800 Hz (vocal), 15000 Hz (air)
+    // Find indices nearest 40 Hz (bass), 2000 Hz (vocal), 15000 Hz (treble)
     const idxForHz = (hz: number) => {
       let best = 0;
       for (let i = 1; i < multi.freqs.length; i++) {

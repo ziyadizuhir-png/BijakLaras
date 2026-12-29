@@ -16,6 +16,7 @@ import type {
   ConsolidationResult,
   ExportHardwareConstraints,
   FRCurve,
+  LayerAAxis,
   LayerAState,
   LayerBFilter,
   LayerBKind,
@@ -35,8 +36,8 @@ import {
   createDefaultTargetRegistry,
   createLayerBFilter,
   createLogGrid,
+  DEFAULT_DF_MODIFIER,
   DEFAULT_EXPORT_CONSTRAINTS,
-  DEFAULT_JM1_MODIFIER,
   DEFAULT_LAYER_A,
   DEFAULT_MAX_HZ,
   DEFAULT_MIN_HZ,
@@ -132,7 +133,7 @@ export interface ActiveIemState {
    * Strictly excluded from /src/dsp/, Auto-Preamp, My Sound, and PEQ exports.
    */
   listeningTrimDb: number;
-  /** Starting baseline used when fitting Layer 0 ('jm1' or 'mySound'). */
+  /** Starting baseline used when fitting Layer 0 ('ief2025' or 'mySound'). */
   startingMode: StartingBaseMode;
   /** Unique confirmed IEM count in My Sound when startingMode === 'mySound'. */
   startingMySoundCount: number;
@@ -231,9 +232,25 @@ const EMPTY_ACTIVE_IEM: ActiveIemState = {
   notes: '',
   rawFR: null,
   listeningTrimDb: DEFAULT_LISTENING_TRIM_DB,
-  startingMode: 'jm1',
+  startingMode: 'ief2025',
   startingMySoundCount: 0,
 };
+
+function normalizeActiveDraftLayerA(raw: LayerAState): LayerAState {
+  if (raw.schema === 'v1_4slider') {
+    const approxTreble = (raw.legacyTilt ?? 0) + (raw.legacyAir ?? 0) * 0.5;
+    return quantizeLayerA({
+      bass: raw.bass,
+      vocal: raw.vocal,
+      treble: approxTreble,
+    });
+  }
+  return quantizeLayerA({
+    bass: raw.bass,
+    vocal: raw.vocal,
+    treble: raw.treble,
+  });
+}
 
 function buildRegistryFromCustomTargets(records: readonly CustomTargetRecord[]): TargetRegistry {
   let reg = createDefaultTargetRegistry();
@@ -259,7 +276,7 @@ function computeRigMySoundInfo(
   if (targetRef.isPlaceholder) {
     return { result: null, targetRef, checksum: null };
   }
-  const baseTarget = resolveBaseTarget(targetRef, DEFAULT_JM1_MODIFIER, sampleRate);
+  const baseTarget = resolveBaseTarget(targetRef, DEFAULT_DF_MODIFIER, sampleRate);
   const checksum = computeTargetChecksum(targetRef.curve, targetRef.targetKind);
   const rigSessions = sessions
     .filter((s) => s.rigType === rigType)
@@ -288,16 +305,16 @@ function computeLayer0ForFR(
       filters: [],
       targetId: null,
       targetChecksum: null,
-      effectiveStartMode: 'jm1',
+      effectiveStartMode: 'ief2025',
       usedMySoundIemCount: 0,
     };
   }
-  const baseTarget = resolveBaseTarget(targetRef, DEFAULT_JM1_MODIFIER, sampleRate);
+  const baseTarget = resolveBaseTarget(targetRef, DEFAULT_DF_MODIFIER, sampleRate);
   const starting = buildStartingLayer0({
     rawFR,
     baseTarget,
     mySoundResult: options?.mySoundResult ?? null,
-    startingMode: options?.startingMode ?? 'jm1',
+    startingMode: options?.startingMode ?? 'ief2025',
     autoEqOptions: { sampleRate },
   });
   const checksum = computeTargetChecksum(targetRef.curve, targetRef.targetKind);
@@ -411,7 +428,7 @@ type Action =
         startingMySoundCount: number;
       };
     }
-  | { type: 'SET_LAYER_A_FIELD'; key: keyof LayerAState; value: number }
+  | { type: 'SET_LAYER_A_FIELD'; key: LayerAAxis; value: number }
   | { type: 'RESET_LAYER_A' }
   | { type: 'ADD_LAYER_B'; filter: LayerBFilter }
   | {
@@ -506,11 +523,11 @@ function reducer(state: AppState, action: Action): AppState {
           notes: action.record.notes,
           rawFR: action.rawFR,
           listeningTrimDb: trimDb,
-          startingMode: action.record.startingMode ?? 'jm1',
+          startingMode: action.record.startingMode ?? 'ief2025',
           startingMySoundCount: action.record.startingMySoundCount ?? 0,
         },
         layer0Filters: action.layer0Filters,
-        layerA: quantizeLayerA(action.record.draftLayerA),
+        layerA: normalizeActiveDraftLayerA(action.record.draftLayerA),
         layerB: action.record.draftLayerB.map((f) => ({
           ...f,
           ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
@@ -562,7 +579,12 @@ function reducer(state: AppState, action: Action): AppState {
       };
     }
     case 'SET_LAYER_A_FIELD': {
-      const next = quantizeLayerA({ ...state.layerA, [action.key]: action.value });
+      const next = quantizeLayerA({
+        bass: state.layerA.bass,
+        vocal: state.layerA.vocal,
+        treble: state.layerA.treble,
+        [action.key]: action.value,
+      });
       return {
         ...state,
         layerA: next,
@@ -824,7 +846,7 @@ export interface AppStoreContextValue {
   activeTargetChecksum: string | null;
   layer0Filters: PEQFilter[];
   hasRealDfForActiveRig: boolean;
-  isJm1BaseActive: boolean;
+  isBaseTargetActive: boolean;
   hasLayer0Active: boolean;
   layerBStale: boolean;
   consolidationResult: ConsolidationResult;
@@ -841,7 +863,7 @@ export interface AppStoreContextValue {
   deleteSessionRecord: (sessionId: string) => Promise<void>;
   importCustomDFFile: (file: File, rigType: RigType, targetKind?: TargetKind) => Promise<void>;
   removeCustomTarget: (targetId: string, rigType: RigType) => Promise<void>;
-  setLayerAField: (key: keyof LayerAState, value: number) => void;
+  setLayerAField: (key: LayerAAxis, value: number) => void;
   resetLayerA: () => void;
   addLayerBFilter: (
     kind: LayerBKind,
@@ -1023,10 +1045,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           ? null
           : computeTargetChecksum(targetRef.curve, targetRef.targetKind);
 
-        // Reuse saved Layer 0 if target checksum still matches, else refit cleanly
+        // Reuse saved Layer 0 if target checksum still matches, else refit cleanly and persist
         let l0 = selected.layer0Filters;
-        let effectiveStartMode: StartingBaseMode = selected.startingMode ?? 'jm1';
+        let effectiveStartMode: StartingBaseMode = selected.startingMode ?? 'ief2025';
         let usedMySoundCount = selected.startingMySoundCount ?? 0;
+        let hydratedIems = iems;
         if (selected.targetChecksum !== currentChecksum) {
           const rigMySound =
             effectiveStartMode === 'mySound'
@@ -1039,12 +1062,35 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           l0 = fitted.filters;
           effectiveStartMode = fitted.effectiveStartMode;
           usedMySoundCount = fitted.usedMySoundIemCount;
+          hydratedIems = iems.map((item) =>
+            item.id === selected.id
+              ? {
+                  ...item,
+                  layer0Filters: l0,
+                  targetId: fitted.targetId,
+                  targetChecksum: fitted.targetChecksum,
+                  startingMode: fitted.effectiveStartMode,
+                  startingMySoundCount: fitted.usedMySoundIemCount,
+                }
+              : item,
+          );
+          try {
+            await updateIEMDraft(selected.id, {
+              layer0Filters: l0,
+              targetId: fitted.targetId,
+              targetChecksum: fitted.targetChecksum,
+              startingMode: fitted.effectiveStartMode,
+              startingMySoundCount: fitted.usedMySoundIemCount,
+            });
+          } catch {
+            // Non-blocking persistence on bootstrap
+          }
         }
 
         const trimDb = sanitizeListeningTrimDb(selected.listeningTrimDb);
         dispatch({
           type: 'HYDRATE_SUCCESS',
-          iems,
+          iems: hydratedIems,
           sessions,
           customTargets,
           targetRegistry,
@@ -1059,7 +1105,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             startingMySoundCount: usedMySoundCount,
           },
           layer0Filters: l0,
-          layerA: quantizeLayerA(selected.draftLayerA),
+          layerA: normalizeActiveDraftLayerA(selected.draftLayerA),
           layerB: selected.draftLayerB.map((f) => ({
             ...f,
             ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
@@ -1114,7 +1160,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     [activeTargetRef],
   );
   const hasRealDfForActiveRig = !activeTargetRef.isPlaceholder;
-  const isJm1BaseActive = state.activeIem.rawFR !== null && !activeTargetRef.isPlaceholder;
+  const isBaseTargetActive = state.activeIem.rawFR !== null && !activeTargetRef.isPlaceholder;
   const layer0Filters = state.layer0Filters;
   const hasLayer0Active = layer0Filters.length > 0;
 
@@ -1355,7 +1401,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setNewIemWizardPreset(
       preset ?? {
         rigType: state.activeIem.rigType,
-        startingMode: 'jm1',
+        startingMode: 'ief2025',
       },
     );
     dispatch({ type: 'SET_TAB', tab: 'iem' });
@@ -1395,7 +1441,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       let l0 = record.layer0Filters;
       let nextRecord = record;
       if (record.targetChecksum !== currentChecksum) {
-        const startMode = record.startingMode ?? 'jm1';
+        const startMode = record.startingMode ?? 'ief2025';
         const rigMySound =
           startMode === 'mySound'
             ? computeRigMySoundInfo(state.sessions, state.targetRegistry, record.rigType, sr).result
@@ -1454,7 +1500,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const targetRef = getTargetReferenceForRig(state.targetRegistry, input.rigType);
       const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
       const requestedStartMode: StartingBaseMode =
-        input.startingMode ?? existing?.startingMode ?? 'jm1';
+        input.startingMode ?? existing?.startingMode ?? 'ief2025';
       const rigMySound =
         requestedStartMode === 'mySound'
           ? computeRigMySoundInfo(state.sessions, state.targetRegistry, input.rigType, sr).result
@@ -1936,7 +1982,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_TAB', tab });
   }, []);
 
-  const setLayerAField = useCallback((key: keyof LayerAState, value: number) => {
+  const setLayerAField = useCallback((key: LayerAAxis, value: number) => {
     draftDirtyRef.current = true;
     dispatch({ type: 'SET_LAYER_A_FIELD', key, value });
   }, []);
@@ -2225,7 +2271,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       activeTargetChecksum,
       layer0Filters,
       hasRealDfForActiveRig,
-      isJm1BaseActive,
+      isBaseTargetActive,
       hasLayer0Active,
       layerBStale,
       consolidationResult,
@@ -2289,7 +2335,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       activeTargetChecksum,
       layer0Filters,
       hasRealDfForActiveRig,
-      isJm1BaseActive,
+      isBaseTargetActive,
       hasLayer0Active,
       layerBStale,
       consolidationResult,

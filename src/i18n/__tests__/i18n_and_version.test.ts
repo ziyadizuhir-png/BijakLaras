@@ -89,24 +89,22 @@ describe('Bilingual i18n Parity (BM / EN) & Single Source of Truth Version (v1.0
     expect(en.confirmSheet.multiTrackSealTip).toContain('2–3');
   });
 
-  it('aligns Layer A slider visual order (Tone -> Bass -> Vocal -> Air) with Smart Loop pills (Full | Bass | Vocal | Treble)', () => {
-    expect(LAYER_A_SLIDER_ORDER).toEqual(['tilt', 'bass', 'vocal', 'air']);
+  it('aligns Layer A 3-slider visual order (Bass -> Vocal -> Treble) with Smart Loop pills (Full | Bass | Vocal | Treble)', () => {
+    expect(LAYER_A_SLIDER_ORDER).toEqual(['bass', 'vocal', 'treble']);
     expect(LOOP_PRESET_ORDER).toEqual(['full', 'bass', 'vocal', 'treble']);
     expect(LAYER_A_SLIDER_ORDER.map((axis) => ms.laras.sliders[axis].label)).toEqual([
-      'Tona',
       'Bass',
       'Vokal',
-      'Air',
+      'Treble',
     ]);
     expect(LAYER_A_SLIDER_ORDER.map((axis) => en.laras.sliders[axis].label)).toEqual([
-      'Tone',
       'Bass',
       'Vocal',
-      'Air',
+      'Treble',
     ]);
   });
 
-  it('shows post-peak Air hint ONLY when saving an enabled Peak cut with gain <= -4 dB (never for small cuts or dips)', () => {
+  it('shows post-peak Treble hint ONLY when saving an enabled Peak cut with gain <= -4 dB (never for small cuts or dips)', () => {
     expect(shouldShowLargePeakCutAirHint({ kind: 'peak', gain: -4.0, enabled: true })).toBe(true);
     expect(shouldShowLargePeakCutAirHint({ kind: 'peak', gain: -5.5, enabled: true })).toBe(true);
 
@@ -117,10 +115,10 @@ describe('Bilingual i18n Parity (BM / EN) & Single Source of Truth Version (v1.0
     expect(shouldShowLargePeakCutAirHint({ kind: 'dip', gain: 4.0, enabled: true })).toBe(false);
 
     expect(ms.peakDipSheet.largePeakCutAirHint).toBe(
-      'Potongan peak besar disimpan — semak semula slider Air jika mahu rasa lebih terbuka.',
+      'Potongan peak besar disimpan — semak semula slider Treble jika mahu rasa lebih cerah.',
     );
     expect(en.peakDipSheet.largePeakCutAirHint).toBe(
-      "Large peak cut saved — recheck the Air slider if you'd like more openness.",
+      "Large peak cut saved — recheck the Treble slider if you'd like more brightness.",
     );
   });
 });

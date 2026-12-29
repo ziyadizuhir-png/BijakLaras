@@ -12,7 +12,7 @@ export function AppShell({ children }: AppShellProps) {
   const {
     state,
     activeTargetRef,
-    isJm1BaseActive,
+    isBaseTargetActive,
     setActiveTab,
     setActiveSheet,
     clearError,
@@ -22,18 +22,18 @@ export function AppShell({ children }: AppShellProps) {
   const iemTitle = state.activeIem.name.trim() || t.header.selectIem;
   const activeRigLabel = t.rigs[state.activeIem.rigType];
 
-  const isMySoundStart = isJm1BaseActive && state.activeIem.startingMode === 'mySound';
+  const isMySoundStart = isBaseTargetActive && state.activeIem.startingMode === 'mySound';
   const badgeText = isMySoundStart
     ? t.header.badgeMySoundBase
-    : isJm1BaseActive
-      ? t.header.badgeJm1Base
+    : isBaseTargetActive
+      ? t.header.badgeIefBase
       : activeTargetRef.isPlaceholder
         ? t.header.badgeNeedsTarget(activeRigLabel)
         : t.header.badgeDirectEq;
 
   const badgeClass = isMySoundStart
     ? 'text-[var(--color-accent)] bg-[var(--color-accent)]/12 border-[var(--color-accent)]/25'
-    : isJm1BaseActive
+    : isBaseTargetActive
       ? 'text-[var(--color-verified)] bg-[var(--color-verified)]/12 border-[var(--color-verified)]/25'
       : activeTargetRef.isPlaceholder
         ? 'text-[var(--color-caution)] bg-[var(--color-caution)]/12 border-[var(--color-caution)]/25'
