@@ -8,10 +8,10 @@
  *  - treble : HSC, Fc = 4800 Hz, Q = 0.707, range -5.0 to +6.0 dB
  *
  * Backwards Compatibility (`v1_4slider`):
- *  - Historical confirmed sessions saved under the legacy 4-slider JM-1 model
+ *  - Historical confirmed sessions saved under the legacy v1.0.3 4-slider JM-1 model
  *    (`bass 105 Hz`, `tilt 400/2500 Hz`, `vocal 1800 Hz Q 0.9`, `air 10000 Hz`)
- *    preserve `schema: 'v1_4slider'` with `legacyTilt` & `legacyAir` so
- *    `computeEffectiveFR` / `My Sound` never silently distorts historical curves.
+ *    preserve `schema: 'v1_4slider'` with `legacyTilt` & `legacyAir` for v1.0.3 curve
+ *    reconstruction (note: earlier pre-v1.0.3 drafts at 2500/8000 Hz are approximated via v1.0.3 bounds).
  */
 
 import type { LayerAState, PEQFilter } from '../types/index.ts';

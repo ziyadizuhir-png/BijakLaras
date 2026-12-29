@@ -841,3 +841,52 @@ export function getLayerBCountNotice(count: number): LayerBCountNotice {
     message: null,
   };
 }
+
+export const CANCELLATION_DIP_MIN_HZ = 6500;
+export const CANCELLATION_DIP_MAX_HZ = 10500;
+export const CANCELLATION_DIP_MIN_Q = 3.0;
+export const CANCELLATION_DIP_MIN_GAIN_DB = 3.0;
+
+/**
+ * Returns true when a narrow Layer B Dip boost falls inside the classic ear-canal
+ * standing-wave cancellation region (6.5–10.5 kHz, Q >= 3.0, gain >= +3.0 dB),
+ * where aggressive boosting risks distortion or harsh off-axis spikes.
+ */
+export function isCancellationDipZone(fcHz: number, q: number, gainDb: number): boolean {
+  if (!Number.isFinite(fcHz) || !Number.isFinite(q) || !Number.isFinite(gainDb)) {
+    return false;
+  }
+  return (
+    fcHz >= CANCELLATION_DIP_MIN_HZ &&
+    fcHz <= CANCELLATION_DIP_MAX_HZ &&
+    q >= CANCELLATION_DIP_MIN_Q &&
+    gainDb >= CANCELLATION_DIP_MIN_GAIN_DB
+  );
+}
+
+/**
+ * Scales the gain of every Layer B filter proportionally by `strengthPct` (`0..100%`)
+ * without adding extra PEQ bands or mutating the original filter array.
+ *  - `100%`: returns exact original filter gains.
+ *  - `0%`: neutralizes Layer B gains (`gain = 0`, `enabled = false`).
+ *  - `1..99%`: scales `gain` linearly and quantizes cleanly to 0.1 dB.
+ */
+export function scaleLayerBFilters(
+  filters: readonly LayerBFilter[],
+  strengthPct: number,
+): LayerBFilter[] {
+  const clamped = Number.isFinite(strengthPct) ? clamp(strengthPct, 0, 100) : 100;
+  if (clamped >= 99.95) {
+    return filters.map((f) => ({ ...f }));
+  }
+  const factor = clamped / 100;
+  return filters.map((f) => {
+    const scaledRaw = Math.round(f.gain * factor * 10) / 10;
+    const scaledGain = Object.is(scaledRaw, -0) ? 0 : scaledRaw;
+    return {
+      ...f,
+      gain: scaledGain,
+      enabled: f.enabled && Math.abs(scaledGain) > 1e-9,
+    };
+  });
+}

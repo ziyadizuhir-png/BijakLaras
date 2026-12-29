@@ -134,10 +134,11 @@ describe('Randomized 5-Trial Blind A/B Verification Gate (Unanimous 5/5 Guard)',
       tieCount: 0,
       completedTrials: 5,
       totalTrials: 5,
+      pValue: 0.03125,
     });
   });
 
-  it('marks 4/5 split (0 ties) and fewer-than-5 unanimous runs as inconclusive (unverified)', () => {
+  it('marks 4/5 split (0 ties) and fewer-than-5 unanimous runs as inconclusive (unverified, zero My Sound penalty)', () => {
     const initial = createBlindABSession(true, () => 0.2);
     let fourOfFive = initial;
     for (let i = 0; i < BLIND_AB_TRIAL_COUNT; i++) {
@@ -157,9 +158,10 @@ describe('Randomized 5-Trial Blind A/B Verification Gate (Unanimous 5/5 Guard)',
       tieCount: 0,
       completedTrials: 5,
       totalTrials: 5,
+      pValue: 0.1875,
     });
 
-    // 3/3 unanimous is still < BLIND_AB_TRIAL_COUNT -> inconclusive
+    // 3/3 unanimous is still < BLIND_AB_TRIAL_COUNT -> inconclusive (no weight penalty)
     const shortSession = createBlindABSession(true, () => 0.2, 3);
     let threeOfThree = shortSession;
     for (let i = 0; i < 3; i++) {
@@ -169,10 +171,10 @@ describe('Randomized 5-Trial Blind A/B Verification Gate (Unanimous 5/5 Guard)',
     const shortEval = evaluateBlindAB(threeOfThree, false);
     expect(shortEval.outcome).toBe('inconclusive');
     expect(shortEval.blindVerified).toBe(false);
-    expect(shortEval.qualityWeight).toBeLessThanOrEqual(0.4);
+    expect(shortEval.qualityWeight).toBe(1.0);
   });
 
-  it('never marks a losing Tuned profile as blindVerified when Baseline wins 5/5', () => {
+  it('never marks a losing Tuned profile as blindVerified when Baseline wins 5/5 (without penalizing My Sound weight)', () => {
     const initial = createBlindABSession(true, () => 0.9);
     let done = initial;
     for (let i = 0; i < BLIND_AB_TRIAL_COUNT; i++) {
@@ -188,11 +190,11 @@ describe('Randomized 5-Trial Blind A/B Verification Gate (Unanimous 5/5 Guard)',
     const acceptedBaseline = resolveBlindABSaveMetadata(evalRes, true);
     expect(acceptedBaseline).toEqual({ blindVerified: true, qualityWeight: 1.0 });
 
-    // Overriding to save losing Tuned (saveAsNeutral = false) MUST be unverified with low weight
+    // Overriding to save losing Tuned (saveAsNeutral = false) stays unverified, with zero My Sound weight penalty
     const forcedTuned = resolveBlindABSaveMetadata(evalRes, false);
     expect(forcedTuned.blindVerified).toBe(false);
     expect(forcedTuned.qualityWeight).toBe(LOSING_TUNED_SAVE_WEIGHT);
-    expect(forcedTuned.qualityWeight).toBeLessThan(0.5);
+    expect(forcedTuned.qualityWeight).toBe(1.0);
   });
 
   it('inserts an identical-EQ catch trial and blocks verification if listener fails catch trial', () => {
@@ -247,13 +249,13 @@ describe('Randomized 5-Trial Blind A/B Verification Gate (Unanimous 5/5 Guard)',
     expect(result.completedTrials).toBe(5);
   });
 
-  it('scores skipped sessions as skipped with qualityWeight = 0.5 and blindVerified = false', () => {
+  it('scores skipped sessions as skipped with qualityWeight = 1.0 (zero My Sound penalty) and blindVerified = false', () => {
     const initial = createBlindABSession(false, () => 0.2);
     const partial = recordBlindABChoice(initial, 0, 'A');
 
     const result = evaluateBlindAB(partial, true);
     expect(result.outcome).toBe('skipped');
-    expect(result.qualityWeight).toBe(0.5);
+    expect(result.qualityWeight).toBe(1.0);
     expect(result.blindVerified).toBe(false);
     expect(result.completedTrials).toBe(1);
   });

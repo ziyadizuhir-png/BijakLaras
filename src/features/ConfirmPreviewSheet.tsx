@@ -3,9 +3,13 @@ import { DEFAULT_LAYER_A } from '../dsp/index.ts';
 import {
   BLIND_AB_TRIAL_COUNT,
   evaluateBlindAB,
+  MANUAL_MATCH_MAX_DB,
+  MANUAL_MATCH_MIN_DB,
   resolveBlindABSaveMetadata,
   type AuditionMode,
   type BlindABEvaluation,
+  type BlindABXEvaluation,
+  type LoudnessMatchMode,
 } from '../audio/index.ts';
 import { useAppStore } from '../store/appStore.tsx';
 import { useI18n } from '../i18n/index.tsx';
@@ -14,21 +18,22 @@ import { BlindABGate } from '../components/BlindABGate.tsx';
 import { PersonalPEQCard } from '../components/PersonalPEQCard.tsx';
 
 /**
- * Sahkan Bunyi flow (Blind A/B is OPTIONAL):
- *   - Opens directly to Result, Save Session, Asal / Asas IEF 2025 (or Asas My Sound) / Talaan compare switcher,
- *     and full Hardware-Aware PersonalPEQCard (Salin / AutoEq .txt / Wavelet .txt).
- *   - Users may optionally run the Randomized 5-trial (+1 catch trial) Blind A/B Verification Test
- *     for full My Sound Verified weight (1.0), or save/export immediately without it (weight 0.5, unverified).
+ * Sahkan Bunyi flow (Blind Pick / ABX is OPTIONAL with zero My Sound penalty):
+ *   - Opens directly to Result, Save Session, Asal / Asas IEF 2025 / Talaan compare switcher,
+ *     A/B Loudness Match selector (Auto / Off / Manual), and Hardware-Aware PersonalPEQCard.
  */
 export function ConfirmPreviewSheet() {
   const {
     state,
     dspFreqs,
     layer0Filters,
+    effectiveLayerB,
     hasLayer0Active,
     setActiveSheet,
     setPreview10Band,
     setAuditionMode,
+    setLoudnessMatchMode,
+    setManualMatchDb,
     setConsolidationMode,
     setExportConstraints,
     saveConfirmedSession,
@@ -39,14 +44,16 @@ export function ConfirmPreviewSheet() {
   const open = state.activeSheet === 'confirm';
   const [showBlindTest, setShowBlindTest] = useState<boolean>(false);
   const [evaluation, setEvaluation] = useState<BlindABEvaluation | null>(null);
+  const [abxEvaluation, setAbxEvaluation] = useState<BlindABXEvaluation | null>(null);
   const [saveAsNeutralChoice, setSaveAsNeutralChoice] = useState<boolean>(false);
   const [sessionSaved, setSessionSaved] = useState<boolean>(false);
 
-  // Open directly to Result & PEQ Preview each time the sheet opens (Blind A/B is optional)
+  // Open directly to Result & PEQ Preview each time the sheet opens (Blind Test is optional)
   useEffect(() => {
     if (open) {
       setShowBlindTest(false);
       setEvaluation(null);
+      setAbxEvaluation(null);
       setSaveAsNeutralChoice(false);
       setSessionSaved(false);
     }
@@ -64,6 +71,11 @@ export function ConfirmPreviewSheet() {
       disabled: !hasLayer0Active,
     },
     { id: 'tuned', label: t.confirmSheet.modeTuned },
+  ];
+  const loudnessOptions: Array<{ id: LoudnessMatchMode; label: string }> = [
+    { id: 'auto', label: t.confirmSheet.loudnessAuto },
+    { id: 'off', label: t.confirmSheet.loudnessOff },
+    { id: 'manual', label: t.confirmSheet.loudnessManual },
   ];
 
   const handleSave = async (asNeutral: boolean) => {
@@ -99,11 +111,15 @@ export function ConfirmPreviewSheet() {
             setEvaluation(evalResult);
             setSaveAsNeutralChoice(evalResult.outcome === 'baseline_preferred');
           }}
+          onCompleteAbx={(abxResult) => {
+            setShowBlindTest(false);
+            setAbxEvaluation(abxResult);
+          }}
         />
       ) : (
         <div className="space-y-4">
-          {/* Optional Blind A/B Card (shown when user hasn't run Blind A/B yet) */}
-          {!evaluation && (
+          {/* Optional Blind Pick / ABX Card */}
+          {!evaluation && !abxEvaluation && (
             <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -129,7 +145,25 @@ export function ConfirmPreviewSheet() {
             </div>
           )}
 
-          {/* Blind A/B Outcome Banner (only shown if user opted to run Blind A/B) */}
+          {/* Optional ABX Result Banner */}
+          {abxEvaluation && (
+            <div
+              className={`rounded-xl border px-3.5 py-2.5 text-[12px] font-medium ${
+                abxEvaluation.statisticallyAudible
+                  ? 'bg-[var(--color-verified)]/12 border-[var(--color-verified)]/30 text-[var(--color-verified)]'
+                  : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
+              }`}
+            >
+              {t.blindAB.abxOutcome(
+                abxEvaluation.correctCount,
+                abxEvaluation.totalTrials,
+                abxEvaluation.pValue,
+                abxEvaluation.statisticallyAudible,
+              )}
+            </div>
+          )}
+
+          {/* Blind Pick Outcome Banners */}
           {evaluation?.outcome === 'tuned_preferred' && (
             <div className="rounded-xl bg-[var(--color-verified)]/12 border border-[var(--color-verified)]/30 px-3.5 py-2.5 flex items-center gap-2.5 text-[12px] font-medium text-[var(--color-verified)]">
               <span className="h-2 w-2 rounded-full bg-[var(--color-verified)] shrink-0" />
@@ -137,6 +171,7 @@ export function ConfirmPreviewSheet() {
                 {t.blindAB.outcomeTuned(
                   evaluation.tunedWins,
                   evaluation.totalTrials || BLIND_AB_TRIAL_COUNT,
+                  evaluation.pValue,
                 )}
               </span>
             </div>
@@ -148,6 +183,7 @@ export function ConfirmPreviewSheet() {
                 {t.blindAB.outcomeBaseline(
                   evaluation.baselineWins,
                   evaluation.totalTrials || BLIND_AB_TRIAL_COUNT,
+                  evaluation.pValue,
                 )}
               </p>
               <div className="grid grid-cols-2 gap-1.5">
@@ -169,7 +205,7 @@ export function ConfirmPreviewSheet() {
                   onClick={() => setSaveAsNeutralChoice(false)}
                   className={`py-2 px-2 rounded-lg text-[11px] font-semibold border transition ${
                     !saveAsNeutralChoice
-                      ? 'bg-[var(--color-caution)]/15 border-[var(--color-caution)] text-[var(--color-caution)]'
+                      ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-accent)]'
                       : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
                   }`}
                 >
@@ -177,7 +213,7 @@ export function ConfirmPreviewSheet() {
                 </button>
               </div>
               {!saveAsNeutralChoice && (
-                <p className="text-[11px] leading-snug text-[var(--color-caution)]">
+                <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
                   {t.blindAB.losingTunedWarning}
                 </p>
               )}
@@ -189,11 +225,12 @@ export function ConfirmPreviewSheet() {
               {t.blindAB.outcomeInconclusive(
                 Math.max(evaluation.tunedWins, evaluation.baselineWins),
                 evaluation.totalTrials || BLIND_AB_TRIAL_COUNT,
+                evaluation.pValue,
               )}
             </div>
           )}
 
-          {/* Save Session Action (blocked cleanly if no FR curve loaded to protect My Sound integrity) */}
+          {/* Save Session Action */}
           {hasLoadedFR ? (
             <div className="space-y-2">
               <button
@@ -229,7 +266,7 @@ export function ConfirmPreviewSheet() {
             </div>
           )}
 
-          {/* Live Audition Mode Switcher: Asal | Asas IEF 2025 (or Asas My Sound) | Talaan */}
+          {/* Live Audition Mode Switcher: Asal | Asas IEF 2025 | Talaan */}
           <div className="space-y-2">
             <span className="block text-xs font-medium text-[var(--color-text-muted)]">
               {t.confirmSheet.auditionLabel}
@@ -259,6 +296,61 @@ export function ConfirmPreviewSheet() {
             </div>
           </div>
 
+          {/* Context-Aware A/B Loudness Match Mode (Auto / Off / Manual) */}
+          <div className="space-y-2">
+            <span className="block text-xs font-medium text-[var(--color-text-muted)]">
+              {t.confirmSheet.loudnessMatchLabel}
+            </span>
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
+              {loudnessOptions.map((opt) => {
+                const active = state.loudnessMatchMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setLoudnessMatchMode(opt.id)}
+                    className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
+                      active
+                        ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
+                        : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            {state.loudnessMatchMode === 'manual' && (
+              <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3 py-2 space-y-1">
+                <div className="flex items-center justify-between text-[11px] tabular-nums">
+                  <span className="text-[var(--color-text-muted)]">
+                    {t.confirmSheet.loudnessManualTrim(state.manualMatchDb)}
+                  </span>
+                  {state.manualMatchDb !== 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setManualMatchDb(0)}
+                      className="text-[11px] font-medium text-[var(--color-accent)]"
+                    >
+                      0.0 dB
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="range"
+                  aria-label={t.confirmSheet.loudnessMatchLabel}
+                  min={MANUAL_MATCH_MIN_DB}
+                  max={MANUAL_MATCH_MAX_DB}
+                  step={0.5}
+                  value={state.manualMatchDb}
+                  onChange={(e) => setManualMatchDb(Number(e.target.value))}
+                  className="w-full accent-[var(--color-accent)]"
+                />
+              </div>
+            )}
+          </div>
+
           {/* Full Hardware-Aware Personal PEQ Card */}
           <PersonalPEQCard
             headingLevel={2}
@@ -267,7 +359,7 @@ export function ConfirmPreviewSheet() {
             isActiveIem={true}
             layer0Filters={layer0Filters}
             layerA={previewLayerA}
-            layerBFilters={state.layerB}
+            layerBFilters={effectiveLayerB}
             freqs={dspFreqs}
             sampleRate={state.engineStatus.sampleRate}
             mode={state.consolidationMode}

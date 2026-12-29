@@ -1,31 +1,33 @@
 @import "tailwindcss";
 
 @theme {
-  --color-canvas: #000000;
-  --color-surface-1: #121316;
-  --color-surface-2: #1C1E22;
-  --color-border-hairline: rgba(255, 255, 255, 0.08);
-  --color-text-primary: #F5F5F7;
-  --color-text-muted: #8E929B;
-  --color-accent: #0A84FF;
-  --color-accent-solid: #0066CC;
-  --color-caution: #FF9F0A;
-  --color-verified: #30D158;
+  --color-canvas: #1D1F24;
+  --color-surface-1: #262930;
+  --color-surface-2: #30343D;
+  --color-track: #3B404C;
+  --color-border-hairline: rgba(255, 255, 255, 0.09);
+  --color-text-primary: #F2F3F5;
+  --color-text-muted: #A1A7B3;
+  --color-accent: #52A8FF;
+  --color-accent-solid: #186FD4;
+  --color-caution: #F5A53D;
+  --color-verified: #47D67C;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif;
 }
 
 :root {
   color-scheme: dark;
-  --color-canvas: #000000;
-  --color-surface-1: #121316;
-  --color-surface-2: #1C1E22;
-  --color-border-hairline: rgba(255, 255, 255, 0.08);
-  --color-text-primary: #F5F5F7;
-  --color-text-muted: #8E929B;
-  --color-accent: #0A84FF;
-  --color-accent-solid: #0066CC;
-  --color-caution: #FF9F0A;
-  --color-verified: #30D158;
+  --color-canvas: #1D1F24;
+  --color-surface-1: #262930;
+  --color-surface-2: #30343D;
+  --color-track: #3B404C;
+  --color-border-hairline: rgba(255, 255, 255, 0.09);
+  --color-text-primary: #F2F3F5;
+  --color-text-muted: #A1A7B3;
+  --color-accent: #52A8FF;
+  --color-accent-solid: #186FD4;
+  --color-caution: #F5A53D;
+  --color-verified: #47D67C;
 }
 
 html,
@@ -53,9 +55,9 @@ dialog.bl-sheet:modal {
 }
 
 dialog.bl-sheet::backdrop {
-  background-color: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background-color: rgba(15, 17, 22, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   overflow: hidden;
   overscroll-behavior: contain;
 }

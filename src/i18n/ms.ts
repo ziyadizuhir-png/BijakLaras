@@ -87,22 +87,33 @@ export const ms = {
     startMusicButton: 'Mainkan Lagu Untuk Banding',
     skipButton: 'Kembali tanpa ujian buta',
     optionalBadge: 'Pilihan',
-    optionalCardTitle: 'Ujian Buta A vs B',
+    optionalCardTitle: 'Semakan Telinga Buta (Pilihan)',
     optionalCardDesc:
-      'Tidak wajib — anda boleh terus simpan atau eksport PEQ, atau jalankan ujian buta untuk status Disahkan (pemberat penuh My Sound).',
-    startOptionalButton: 'Jalankan Ujian Buta',
-    outcomeTuned: (wins: number, total: number) =>
-      `Talaan anda dipilih ${wins}/${total} kali — disahkan ujian buta.`,
-    outcomeBaseline: (wins: number, total: number) =>
-      `Rujukan asal dipilih ${wins}/${total} kali — asas IEF 2025 mungkin lebih selesa.`,
-    outcomeInconclusive: (bestWins: number, total: number) =>
-      `Keputusan belum konsisten (${bestWins}/${total}, perlu ${total}/${total} untuk disahkan) — disimpan tanpa status disahkan.`,
-    outcomeSkipped: 'Tanpa ujian buta · pemberat 0.5',
+      'Tidak wajib dan tiada penalti pada My Sound. Gunakan Blind Pick atau ABX bila mahu uji kepekaan pendengaran anda sendiri.',
+    startOptionalButton: 'Buka Ujian Buta',
+    modePick: 'Blind Pick (A vs B)',
+    modeAbx: 'ABX (Dengar Beza)',
+    abxSubtitle:
+      'Dengar rujukan A (Talaan), B (Asas), dan X (tersembunyi), kemudian teka sama ada X ialah A atau B.',
+    abxOptionX: 'X (Tersembunyi)',
+    abxGuessLabel: 'X sama dengan:',
+    abxListenAllHint: 'Dengar A, B, dan X sekurang-kurangnya sekali semasa muzik dimainkan sebelum teka.',
+    abxOutcome: (correct: number, total: number, pVal: number, audible: boolean) =>
+      audible
+        ? `ABX: ${correct}/${total} tepat (p = ${pVal.toFixed(3)}) — perbezaan jelas kedengaran.`
+        : `ABX: ${correct}/${total} tepat (p = ${pVal.toFixed(3)}) — perbezaan amat halus atau sukar dibezakan.`,
+    outcomeTuned: (wins: number, total: number, pVal?: number) =>
+      `Talaan anda dipilih ${wins}/${total} kali${pVal !== undefined ? ` (p = ${pVal.toFixed(3)})` : ''} — konsisten dalam ujian buta.`,
+    outcomeBaseline: (wins: number, total: number, pVal?: number) =>
+      `Rujukan asal dipilih ${wins}/${total} kali${pVal !== undefined ? ` (p = ${pVal.toFixed(3)})` : ''} — asas IEF 2025 mungkin lebih selesa.`,
+    outcomeInconclusive: (bestWins: number, total: number, pVal?: number) =>
+      `Keputusan telinga bercampur (${bestWins}/${total}${pVal !== undefined ? `, p = ${pVal.toFixed(3)}` : ''}) — tiada penalti, anda bebas simpan talaan pilihan anda.`,
+    outcomeSkipped: 'Disimpan terus tanpa ujian buta',
     losingTunedWarning:
-      'Jika anda tetap simpan Talaan walaupun rujukan asal menang, sesi ini akan ditanda Tidak Disahkan (pemberat rendah).',
+      'Nota: Rujukan asal menang dalam ujian buta tadi, tetapi anda tetap bebas menyimpan Talaan jika itu yang paling selesa.',
     saveNeutralButton: 'Simpan Sebagai Asas IEF 2025 (Layer A = 0)',
     keepMySoundBaseButton: 'Kekalkan Asas My Sound',
-    keepTunedButton: 'Simpan Talaan (Tidak Disahkan)',
+    keepTunedButton: 'Simpan Talaan Ini',
   },
 
   confirmSheet: {
@@ -117,6 +128,12 @@ export const ms = {
     modeIef2025: 'Asas IEF 2025',
     modeMySoundBase: 'Asas My Sound',
     modeTuned: 'Talaan',
+    loudnessMatchLabel: 'Padanan Kelantangan A/B',
+    loudnessAuto: 'Auto (K-Weight)',
+    loudnessOff: 'Mati',
+    loudnessManual: 'Manual',
+    loudnessManualTrim: (db: number) =>
+      `Imbangan Manual: ${db > 0 ? `+${db.toFixed(1)}` : db.toFixed(1)} dB`,
     consolidationModeLabel: 'Mod Personal PEQ',
     modeFull: 'Penuh',
     modeTasteOnly: 'Laras Sahaja',
@@ -168,6 +185,8 @@ export const ms = {
     },
     playTone: 'Main Nada',
     stopTone: 'Henti Nada',
+    autoSweepStart: 'Auto-Sweep',
+    autoSweepStop: 'Henti Auto',
     steGuidance:
       'Tandakan mula dan akhir bahagian yang terasa tajam/menonjol ketara.',
     steStartButton: 'Tanda Mula',
@@ -186,6 +205,8 @@ export const ms = {
     peakFirstHint: 'Utamakan potong peak dahulu; isi dip hanya jika jelas membantu pada muzik.',
     dipCaution:
       'Elakkan isi null akustik sempit — simpan hanya jika jelas membantu pada muzik.',
+    cancellationDipNotice:
+      'Amaran zon pembatalan salur telinga (6.5–10.5 kHz): boost sempit ≥ +3 dB di kawasan ini kerap berbunyi kasar atau tidak sekata pada muzik sebenar.',
     overlapTitle: 'Pertindihan Penapis Dikesan',
     overlapMessage: (existingFcHz: number, responseDb: number) =>
       `Penapis sedia ada pada ${Math.round(existingFcHz).toLocaleString('en-US')} Hz masih memberi kesan ${responseDb > 0 ? `+${responseDb.toFixed(1)}` : responseDb.toFixed(1)} dB di kawasan ini.`,
@@ -198,7 +219,7 @@ export const ms = {
     overlapCancel: 'Batal',
     refineHeading: 'Laras Halus Penapis',
     refineLockNote:
-      'Headroom dikunci sementara supaya perbandingan telinga kekal jujur. Penapis didengar secara langsung.',
+      'Headroom dikunci sementara (−4 dB ruang Isi Dip) supaya perbandingan telinga kekal jujur dan bebas clipping.',
     localSweepButton: 'Uji Local Sweep',
     localSweepActiveHint: 'Seret pelaras antara tanda Mula & Tamat sambil tukar Filter ON/OFF.',
     filterOnButton: 'Filter ON',
@@ -219,6 +240,7 @@ export const ms = {
     fcLabel: 'Fc',
     deleteFilterAria: 'Padam penapis',
     musicCheckHeading: 'Semak Muzik (Layer B Sahaja)',
+    strengthLabel: 'Kekuatan Pembetulan Peak & Dip',
     beforeAfterBefore: 'Sebelum (Tanpa Peak/Dip)',
     beforeAfterAfter: 'Selepas (Peak/Dip Aktif)',
     musicCheckNoTrack: 'Muat naik lagu di tab Laras untuk semakan muzik Sebelum vs Selepas.',
@@ -365,9 +387,11 @@ export const ms = {
         ? `${uniqueIems} IEM sah · ${totalSessions} sesi direkod`
         : `${uniqueIems} IEM sah`,
     statusProvisional: 'Sementara',
-    statusVerified: 'Disahkan',
+    statusVerified: 'Mantap',
     statusHighConfidence: 'Keyakinan Tinggi',
     nEffBadge: (nEff: number) => `N_eff ${nEff.toFixed(1)}`,
+    legacyExcludedBanner: (count: number) =>
+      `${count} sesi legasi JM-1 diasingkan daripada purata IEF 2025 supaya profil My Sound kekal tepat.`,
     mismatchBanner: (mismatch: number, total: number) =>
       `${mismatch} daripada ${total} sesi menggunakan versi target yang berbeza daripada target aktif semasa.`,
     viewDelta: 'Delta vs IEF 2025',

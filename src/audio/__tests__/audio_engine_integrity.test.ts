@@ -152,12 +152,14 @@ describe('Phase 1 Audio Engine Integrity: Decode Cancellation, Atomic Routing & 
     const computesBeforeLock = engine.getConsolidationComputeCount();
     expect(engine.getStatus().activeBranch).toBe('preview10Band');
 
-    // Lock headroom for live Peak/Dip refinement
+    // Lock headroom for live Peak/Dip refinement (reserves -4.0 dB for live +4 dB Isi Dip safety)
     engine.setRefinementHeadroomLock(true);
+    const lockedPreamp = initialPreamp - 4.0;
     expect(engine.isRefinementHeadroomLocked()).toBe(true);
     expect(engine.getStatus().refinementHeadroomLocked).toBe(true);
     expect(engine.getStatus().activeBranch).toBe('fullEngine'); // Forced direct Branch A
     expect(engine.getStatus().preview10Band).toBe(false);
+    expect(engine.getStatus().preampFullDb).toBe(lockedPreamp);
 
     // Drag Layer B Dip boost up to +4.0 dB while locked
     const boostedEq = {
@@ -166,8 +168,8 @@ describe('Phase 1 Audio Engine Integrity: Decode Cancellation, Atomic Routing & 
     };
     engine.setEqState(boostedEq);
 
-    // Preamp & A/B match stay strictly frozen and consolidation is deferred while locked
-    expect(engine.getStatus().preampFullDb).toBe(initialPreamp);
+    // Preamp & A/B match stay strictly frozen at reserved headroom and consolidation is deferred while locked
+    expect(engine.getStatus().preampFullDb).toBe(lockedPreamp);
     expect(engine.getStatus().abMatchDb).toBe(initialMatch);
     expect(engine.getConsolidationComputeCount()).toBe(computesBeforeLock);
 

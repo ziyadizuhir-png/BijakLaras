@@ -214,7 +214,9 @@ export class MediaSessionBridge {
         ? Math.ceil(timeline.duration + TIMELINE_SLACK_SECONDS)
         : DEFAULT_ANCHOR_LOOP_SEC;
       this.setAnchorLength(targetLen);
-      anchor.loop = !timeline;
+      // Bijak Laras loops music continuously in Web Audio; keep the silent anchor
+      // looping forever so reaching track duration never triggers a spurious pause.
+      anchor.loop = true;
       if (timeline && Math.abs(anchor.currentTime - timeline.position) > DRIFT_TOLERANCE_SECONDS) {
         try {
           anchor.currentTime = timeline.position;
@@ -327,7 +329,7 @@ export class MediaSessionBridge {
 
   private readonly handleAnchorPause = (): void => {
     if (this.suppressAnchorPause) return;
-    if (this.anchor && this.anchor.paused) {
+    if (this.anchor && this.anchor.paused && !this.anchor.ended) {
       this.handlers.pause();
     }
   };

@@ -42,17 +42,22 @@ import {
   sanitizeExportConstraints,
 } from '../dsp/index.ts';
 import {
+  alignPlaybackStart,
   analyzeTrackLoudness,
   buildRoutingSnapshot,
   computeAudioSpectrumWeights,
   computeMusicMakeupDb,
   dbToLinear,
   DEFAULT_TRACK_TARGET_RMS_DB,
+  MANUAL_MATCH_MAX_DB,
+  MANUAL_MATCH_MIN_DB,
   masterDbToLinear,
   sliderToMasterDb,
   type ActiveBranchKey,
   type AuditionMode,
+  type LoudnessMatchMode,
   type RoutingSnapshot,
+  type TuningAudioContext,
 } from './math.ts';
 import { MediaSessionBridge } from './mediaSession.ts';
 import { clampSweepOffsetDb } from './sweepMath.ts';
@@ -86,6 +91,9 @@ export interface RoutingUpdateInput {
   preview10Band?: boolean;
   consolidationMode?: ConsolidationMode;
   exportConstraints?: ExportHardwareConstraints;
+  tuningContext?: TuningAudioContext;
+  loudnessMatchMode?: LoudnessMatchMode;
+  manualMatchDb?: number;
 }
 
 export interface AudioEngineStatus {
@@ -96,6 +104,9 @@ export interface AudioEngineStatus {
   auditionMode: AuditionMode;
   layerBBypassed: boolean;
   preview10Band: boolean;
+  tuningContext: TuningAudioContext;
+  loudnessMatchMode: LoudnessMatchMode;
+  manualMatchDb: number;
   refinementHeadroomLocked: boolean;
   preampFullDb: number;
   preamp10BandDb: number;
@@ -113,6 +124,9 @@ interface FilterRackHandle {
   setFilters: (filters: readonly PEQFilter[], sampleRate: number) => void;
   dispose: () => void;
 }
+
+/** Extra headroom (dB) reserved while Peak & Dip headroom lock is active so +4 dB Isi Dip never clips. */
+export const REFINEMENT_DIP_HEADROOM_RESERVE_DB = 4.0;
 
 const PARAM_TAU_SEC = 0.02;
 const CROSSFADE_SEC = 0.022;
@@ -247,6 +261,8 @@ export class BijakLarasAudioEngine {
   private loopStartSec = 0;
   private loopEndSec: number | null = null;
   private trackTrimDb = 0;
+  private trackPeakDb = 0;
+  private hasTrackPeak = false;
   private trackNormalizeEnabled = true;
   /** Monotonic cancellation token preventing late-resolving decodeAudioData from overwriting newer tracks. */
   private loadSessionId = 0;
@@ -267,6 +283,9 @@ export class BijakLarasAudioEngine {
   private preview10Band = false;
   private consolidationMode: ConsolidationMode = 'full';
   private exportConstraints: ExportHardwareConstraints = DEFAULT_EXPORT_CONSTRAINTS;
+  private tuningContext: TuningAudioContext = 'compareAB';
+  private loudnessMatchMode: LoudnessMatchMode = 'auto';
+  private manualMatchDb = 0;
   private refinementHeadroomLocked = false;
   private tunedSweepLockSnapshot: { preview10Band: boolean; layerBBypassed: boolean } | null = null;
   private lockedBranchAPreampDb: number | null = null;
@@ -572,6 +591,8 @@ export class BijakLarasAudioEngine {
     }
     const analysis = analyzeTrackLoudness(channels, DEFAULT_TRACK_TARGET_RMS_DB);
     this.trackTrimDb = analysis.trimDb;
+    this.trackPeakDb = analysis.peakDb;
+    this.hasTrackPeak = true;
     this.trackTitle = file.name;
     this.updateTrackTrimNode();
 
@@ -675,14 +696,15 @@ export class BijakLarasAudioEngine {
       }
     }
 
-    // Short ~18ms fade-in prevents clicks when jumping into a Smart Loop window or seeking
+    // Align start time to an integer audio sample frame to avoid fractional-sample resampling
+    // attenuation at high frequencies on 44.1 kHz / 48 kHz tracks.
+    const startAtCtx = alignPlaybackStart(ctx.currentTime, ctx.sampleRate, 0.004);
     const env = ctx.createGain();
-    const now = ctx.currentTime;
     if (fadeInSec > 0) {
-      env.gain.setValueAtTime(0, now);
-      env.gain.linearRampToValueAtTime(1, now + fadeInSec);
+      env.gain.setValueAtTime(0, startAtCtx);
+      env.gain.linearRampToValueAtTime(1, startAtCtx + fadeInSec);
     } else {
-      env.gain.setValueAtTime(1, now);
+      env.gain.setValueAtTime(1, startAtCtx);
     }
 
     source.connect(env);
@@ -694,11 +716,11 @@ export class BijakLarasAudioEngine {
         // Ignore already disconnected node
       }
     };
-    source.start(now, bufferStartOffset);
+    source.start(startAtCtx, bufferStartOffset);
 
     this.sourceNode = source;
     this.playOffsetSec = startAt;
-    this.playStartedAtCtxTime = now;
+    this.playStartedAtCtxTime = startAtCtx;
     this.isPlaying = true;
     this.mediaSession.playing();
     this.mediaSession.setPosition({ duration, position: startAt });
@@ -782,15 +804,26 @@ export class BijakLarasAudioEngine {
     this.trackTrimGain.gain.setTargetAtTime(target, this.ctx.currentTime, PARAM_TAU_SEC);
   }
 
+  private computePeakSafeMakeupDb(): number {
+    const refFloor = this.lastSnapshot?.refFloorMidbandDb ?? 0;
+    if (!this.hasTrackPeak) {
+      return computeMusicMakeupDb(refFloor, this.trackNormalizeEnabled);
+    }
+    const effectiveTrimDb = this.trackNormalizeEnabled ? this.trackTrimDb : 0;
+    const maxPostPreampPeakDb = this.lastSnapshot?.maxCandidatePeakDb ?? 0;
+    return computeMusicMakeupDb(refFloor, this.trackNormalizeEnabled, {
+      trackPeakDb: this.trackPeakDb,
+      effectiveTrimDb,
+      maxPostPreampPeakDb,
+    });
+  }
+
   private updateMusicMakeupNode(): void {
     if (!this.ctx || !this.musicMakeupGain) return;
     const makeupDb =
       this.refinementHeadroomLocked && this.lockedMusicMakeupDb !== null
         ? this.lockedMusicMakeupDb
-        : computeMusicMakeupDb(
-            this.lastSnapshot?.refFloorMidbandDb ?? 0,
-            this.trackNormalizeEnabled,
-          );
+        : this.computePeakSafeMakeupDb();
     this.musicMakeupGain.gain.setTargetAtTime(
       dbToLinear(makeupDb),
       this.ctx.currentTime,
@@ -800,7 +833,7 @@ export class BijakLarasAudioEngine {
 
   /**
    * Atomically updates EQ filters, audition mode, Layer B bypass, 10-band preview,
-   * and consolidation mode in a single graph pass (calls `applyRoutingToGraph()` once).
+   * loudness matching options, and consolidation mode in a single graph pass.
    */
   public updateRouting(input: RoutingUpdateInput): void {
     if (input.eqState !== undefined) {
@@ -821,7 +854,46 @@ export class BijakLarasAudioEngine {
     if (input.exportConstraints !== undefined) {
       this.exportConstraints = sanitizeExportConstraints(input.exportConstraints);
     }
+    if (input.tuningContext !== undefined) {
+      this.tuningContext = input.tuningContext;
+    }
+    if (input.loudnessMatchMode !== undefined) {
+      this.loudnessMatchMode = input.loudnessMatchMode;
+    }
+    if (input.manualMatchDb !== undefined && Number.isFinite(input.manualMatchDb)) {
+      this.manualMatchDb = Math.min(
+        Math.max(input.manualMatchDb, MANUAL_MATCH_MIN_DB),
+        MANUAL_MATCH_MAX_DB,
+      );
+    }
     this.applyRoutingToGraph();
+  }
+
+  /**
+   * Updates context-aware loudness matching options (`liveLaras` vs `compareAB`, `auto`/`off`/`manual`).
+   */
+  public setLoudnessMatchOptions(options: {
+    tuningContext?: TuningAudioContext;
+    loudnessMatchMode?: LoudnessMatchMode;
+    manualMatchDb?: number;
+  }): void {
+    this.updateRouting(options);
+  }
+
+  /**
+   * Schedules a brief, symmetrical 36 ms midpoint fade (`1.0 -> 0.5 -> 1.0`) on `postEqSum`
+   * during Blind Pick / ABX slot switches so identical slots (catch trials / X===A) sound
+   * acoustically indistinguishable in switching behavior from different slots.
+   */
+  public pulseBlindSwitchTransition(): void {
+    if (!this.ctx || !this.postEqSum) return;
+    const now = this.ctx.currentTime;
+    const halfSec = 0.018;
+    const g = this.postEqSum.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(0.5, now + halfSec);
+    g.linearRampToValueAtTime(1.0, now + halfSec * 2);
   }
 
   /**
@@ -922,6 +994,8 @@ export class BijakLarasAudioEngine {
 
   /**
    * Locks a static temporary headroom/preamp & A/B match reference during Peak/Dip refinement:
+   *  - Reserves an extra `-4.0 dB` (`REFINEMENT_DIP_HEADROOM_RESERVE_DB`) so live +4 dB Isi Dip
+   *    auditions never clip or trigger the safety limiter even near maximum volume.
    *  - Prevents Layer B gain edits from shifting auto-preamp or A/B loudness match mid-audition.
    *  - Forces direct live Branch A audition (bypassing 10-band consolidated preview).
    *  - Defers auto-preamp & 10-band consolidation recalculation until unlocked (`locked = false`).
@@ -933,12 +1007,10 @@ export class BijakLarasAudioEngine {
       if (!this.lastSnapshot) {
         this.applyRoutingToGraph();
       }
-      this.lockedBranchAPreampDb = this.lastSnapshot?.branches.fullEngine.preampDb ?? 0;
+      const basePreampDb = this.lastSnapshot?.branches.fullEngine.preampDb ?? 0;
+      this.lockedBranchAPreampDb = basePreampDb - REFINEMENT_DIP_HEADROOM_RESERVE_DB;
       this.lockedAbMatchDb = this.lastSnapshot?.active.abMatchDb ?? 0;
-      this.lockedMusicMakeupDb = computeMusicMakeupDb(
-        this.lastSnapshot?.refFloorMidbandDb ?? 0,
-        this.trackNormalizeEnabled,
-      );
+      this.lockedMusicMakeupDb = this.computePeakSafeMakeupDb();
       this.refinementHeadroomLocked = true;
       this.applyRoutingToGraph();
     } else {
@@ -1106,6 +1178,9 @@ export class BijakLarasAudioEngine {
       sampleRate,
       precomputedConsolidation: cachedConsolidation ?? undefined,
       spectrumWeights: this.activeSpectrumWeights,
+      tuningContext: this.tuningContext,
+      loudnessMatchMode: this.loudnessMatchMode,
+      manualMatchDb: this.manualMatchDb,
     });
     this.lastSnapshot = snapshot;
 
@@ -1223,6 +1298,9 @@ export class BijakLarasAudioEngine {
       auditionMode: this.auditionMode,
       layerBBypassed: this.layerBBypassed,
       preview10Band: this.refinementHeadroomLocked ? false : this.preview10Band,
+      tuningContext: this.tuningContext,
+      loudnessMatchMode: this.loudnessMatchMode,
+      manualMatchDb: this.manualMatchDb,
       refinementHeadroomLocked: this.refinementHeadroomLocked,
       preampFullDb:
         this.refinementHeadroomLocked && this.lockedBranchAPreampDb !== null

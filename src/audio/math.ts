@@ -39,9 +39,13 @@ export const DEFAULT_TRACK_PEAK_CEILING_DB = -1.0;
 /** Max safe engine-only makeup gain on music bus to recover EQ preamp/floor attenuation. */
 export const MAX_MUSIC_MAKEUP_NORM_DB = 6.0;
 export const MAX_MUSIC_MAKEUP_RAW_DB = 3.0;
+export const MANUAL_MATCH_MIN_DB = -6.0;
+export const MANUAL_MATCH_MAX_DB = 6.0;
 
 export type AuditionMode = 'raw' | 'ief2025Base' | 'tuned';
 export type ActiveBranchKey = 'raw' | 'ief2025Base' | 'fullEngine' | 'layerBBypass' | 'preview10Band';
+export type LoudnessMatchMode = 'auto' | 'off' | 'manual';
+export type TuningAudioContext = 'liveLaras' | 'compareAB';
 
 export interface TrackLoudnessOptions {
   minTrimDb?: number;
@@ -57,11 +61,24 @@ export interface TrackLoudnessAnalysis {
   peakDb: number;
 }
 
+export interface MusicMakeupPeakSafety {
+  /** Measured peak level of the decoded track in dBFS (e.g. -0.2 dBFS). */
+  trackPeakDb: number;
+  /** Effective track trim applied upstream (0 dB when normalization is off). */
+  effectiveTrimDb: number;
+  /** Worst-case EQ + preamp + A/B match peak gain across active branches (dB, typically <= 0). */
+  maxPostPreampPeakDb?: number;
+  /** Hard pre-master peak ceiling in dBFS (defaults to -1.0 dBFS so safetyLimiter at -0.5 dBFS stays idle). */
+  ceilingDb?: number;
+}
+
 export interface RoutingBranchConfig {
   filters: PEQFilter[];
   preampDb: number;
   abMatchDb: number;
   midbandLoudnessDb: number;
+  /** Maximum magnitude (dB) of this branch after Auto-Preamp and A/B match gain across `freqs`. */
+  maxPostPreampPeakDb: number;
 }
 
 export interface RoutingSnapshotInput {
@@ -80,6 +97,16 @@ export interface RoutingSnapshotInput {
   precomputedConsolidation?: ConsolidationResult;
   /** Optional K-weighted power spectrum of the active music segment aligned to `freqs`. */
   spectrumWeights?: Float64Array | null;
+  /**
+   * Audio workflow context:
+   *  - `'liveLaras'`: dragging sliders on Laras tab (keeps vocals rock-steady, no cross-branch K-weight drop).
+   *  - `'compareAB'` (default): comparing A vs B in Confirm/Blind sheets (applies `loudnessMatchMode`).
+   */
+  tuningContext?: TuningAudioContext;
+  /** Loudness matching mode used when `tuningContext === 'compareAB'`. Defaults to `'auto'`. */
+  loudnessMatchMode?: LoudnessMatchMode;
+  /** Relative tuned-vs-reference trim (dB, [-6, +6]) used when `loudnessMatchMode === 'manual'`. */
+  manualMatchDb?: number;
 }
 
 export interface RoutingSnapshot {
@@ -90,8 +117,12 @@ export interface RoutingSnapshot {
   consolidationMode: ConsolidationMode;
   consolidation: ConsolidationResult;
   activeBranch: ActiveBranchKey;
+  tuningContext: TuningAudioContext;
+  loudnessMatchMode: LoudnessMatchMode;
   /** Lowest K-weighted post-preamp loudness (dB) among active A/B comparison branches. */
   refFloorMidbandDb: number;
+  /** Worst-case post-preamp + abMatch peak across active candidate branches (dB, <= 0). */
+  maxCandidatePeakDb: number;
   branches: Record<ActiveBranchKey, RoutingBranchConfig>;
   active: RoutingBranchConfig;
 }
@@ -437,21 +468,61 @@ export function computeABMatchGainDb(
 }
 
 /**
+ * Aligns an AudioBufferSourceNode start timestamp to an exact integer audio sample frame
+ * (`targetFrame / sampleRate`) to avoid Chromium/WebAudio fractional-sample resampling
+ * attenuation at high frequencies (especially on 44.1 kHz music).
+ */
+export function alignPlaybackStart(
+  currentTimeSec: number,
+  sampleRate: number,
+  minDelaySec: number = 0.004,
+): number {
+  const safeNow = Math.max(0, Number.isFinite(currentTimeSec) ? currentTimeSec : 0);
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
+    return safeNow;
+  }
+  const delayFrames = Math.max(0, Math.ceil(Math.max(0, minDelaySec) * sampleRate));
+  const targetFrame = Math.round(safeNow * sampleRate) + delayFrames;
+  return targetFrame / sampleRate;
+}
+
+/**
  * Computes safe engine-only makeup gain (dB) on the music input bus to recover midband
  * loudness lost to Auto-Preamp + A/B loudness-floor attenuation.
  *
  * Strictly music-only (never applied to sweep tones, never alters A vs B relative loudness,
- * and never enters DSP / Auto-Preamp / PEQ exports). Downstream safetyLimiter (-0.5 dBFS)
- * and clipGuard (-0.5 dBFS) protect against rare single-band peaks.
+ * and never enters DSP / Auto-Preamp / PEQ exports).
+ *
+ * When `peakSafety` is provided (always in the live audio engine once a track is decoded),
+ * makeup gain is additionally capped so `trackPeakDb + effectiveTrimDb + makeupDb + maxPostPreampPeakDb`
+ * NEVER exceeds `ceilingDb` (default `-1.0 dBFS`), guaranteeing bit-transparent playback
+ * below the downstream `-0.5 dBFS` safety limiter.
  */
 export function computeMusicMakeupDb(
   refFloorMidbandDb: number,
   trackNormalizeEnabled: boolean,
+  peakSafety?: MusicMakeupPeakSafety,
 ): number {
   if (!Number.isFinite(refFloorMidbandDb) || refFloorMidbandDb >= 0) {
     return 0;
   }
-  const maxMakeup = trackNormalizeEnabled ? MAX_MUSIC_MAKEUP_NORM_DB : MAX_MUSIC_MAKEUP_RAW_DB;
+  let maxMakeup = trackNormalizeEnabled ? MAX_MUSIC_MAKEUP_NORM_DB : MAX_MUSIC_MAKEUP_RAW_DB;
+  if (
+    peakSafety &&
+    Number.isFinite(peakSafety.trackPeakDb) &&
+    Number.isFinite(peakSafety.effectiveTrimDb)
+  ) {
+    const ceilingDb = peakSafety.ceilingDb ?? DEFAULT_TRACK_PEAK_CEILING_DB;
+    const branchPeakDb =
+      peakSafety.maxPostPreampPeakDb !== undefined && Number.isFinite(peakSafety.maxPostPreampPeakDb)
+        ? peakSafety.maxPostPreampPeakDb
+        : 0;
+    const availableHeadroomDb = Math.max(
+      0,
+      ceilingDb - (peakSafety.trackPeakDb + peakSafety.effectiveTrimDb + branchPeakDb),
+    );
+    maxMakeup = Math.min(maxMakeup, availableHeadroomDb);
+  }
   const makeup = clamp(-refFloorMidbandDb, 0, maxMakeup);
   return Object.is(makeup, -0) ? 0 : makeup;
 }
@@ -478,9 +549,17 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
     sampleRate = DEFAULT_SAMPLE_RATE,
     precomputedConsolidation,
     spectrumWeights = null,
+    tuningContext = 'compareAB',
+    loudnessMatchMode = 'auto',
+    manualMatchDb = 0,
   } = input;
 
   const n = freqs.length;
+  const clampedManualDb = clamp(
+    Number.isFinite(manualMatchDb) ? manualMatchDb : 0,
+    MANUAL_MATCH_MIN_DB,
+    MANUAL_MATCH_MAX_DB,
+  );
 
   const activeLayer0 = layer0Filters.filter((f) => f.enabled && Math.abs(f.gain) > 1e-9);
   const activeLayerA = layerAToFilters(layerA).filter((f) => f.enabled && Math.abs(f.gain) > 1e-9);
@@ -514,7 +593,13 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
   const makePostPreamp = (
     filters: PEQFilter[],
     resp: Float64Array,
-  ): { filters: PEQFilter[]; preampDb: number; postPreampResp: Float64Array; midbandDb: number } => {
+  ): {
+    filters: PEQFilter[];
+    preampDb: number;
+    postPreampResp: Float64Array;
+    midbandDb: number;
+    maxPostPreampPeakDb: number;
+  } => {
     const preampDb = computeFilterChainAutoPreamp(
       filters,
       freqs,
@@ -524,11 +609,15 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
       resp,
     );
     const postPreampResp = new Float64Array(n);
+    let maxPeak = -Infinity;
     for (let i = 0; i < n; i++) {
-      postPreampResp[i] = (resp[i] ?? 0) + preampDb;
+      const val = (resp[i] ?? 0) + preampDb;
+      postPreampResp[i] = val;
+      if (val > maxPeak) maxPeak = val;
     }
+    const maxPostPreampPeakDb = Number.isFinite(maxPeak) ? maxPeak : preampDb;
     const midbandDb = computeKWeightedLoudnessDb(freqs, postPreampResp, spectrumWeights);
-    return { filters, preampDb, postPreampResp, midbandDb };
+    return { filters, preampDb, postPreampResp, midbandDb, maxPostPreampPeakDb };
   };
 
   const rawBranch = makePostPreamp([], new Float64Array(n));
@@ -548,29 +637,51 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
     cand.midbandDb < lowest.midbandDb ? cand : lowest,
   );
 
-  const finalize = (b: ReturnType<typeof makePostPreamp>): RoutingBranchConfig => {
-    const rawMatch = computeABMatchGainDb(
-      freqs,
-      refFloorBranch.postPreampResp,
-      b.postPreampResp,
-      spectrumWeights,
-    );
-    // Clamp to [-18, 0] to preserve headroom safety while matching within +-0.5 dB
-    const abMatchDb = clamp(rawMatch, -18, 0);
+  const finalize = (
+    key: ActiveBranchKey,
+    b: ReturnType<typeof makePostPreamp>,
+  ): RoutingBranchConfig => {
+    let abMatchDb = 0;
+    if (tuningContext === 'compareAB') {
+      if (loudnessMatchMode === 'auto') {
+        const rawMatch = computeABMatchGainDb(
+          freqs,
+          refFloorBranch.postPreampResp,
+          b.postPreampResp,
+          spectrumWeights,
+        );
+        // Clamp to [-18, 0] to preserve headroom safety while matching within +-0.5 dB
+        abMatchDb = clamp(rawMatch, -18, 0);
+      } else if (loudnessMatchMode === 'manual') {
+        const isReference = key === 'raw' || key === 'ief2025Base';
+        // Positive manualMatchDb makes tuned relatively louder by trimming reference down;
+        // negative manualMatchDb trims tuned down — BOTH branches stay <= 0 dB (zero clipping).
+        if (clampedManualDb > 0 && isReference) {
+          abMatchDb = -clampedManualDb;
+        } else if (clampedManualDb < 0 && !isReference) {
+          abMatchDb = clampedManualDb;
+        }
+      }
+      // loudnessMatchMode === 'off' leaves abMatchDb = 0
+    }
+    // tuningContext === 'liveLaras' intentionally leaves abMatchDb = 0 so moving Bass/Treble
+    // sliders never shifts vocal loudness unexpectedly.
+    const cleanMatch = Object.is(abMatchDb, -0) ? 0 : abMatchDb;
     return {
       filters: b.filters,
       preampDb: b.preampDb,
-      abMatchDb: Object.is(abMatchDb, -0) ? 0 : abMatchDb,
-      midbandLoudnessDb: b.midbandDb + abMatchDb,
+      abMatchDb: cleanMatch,
+      midbandLoudnessDb: b.midbandDb + cleanMatch,
+      maxPostPreampPeakDb: b.maxPostPreampPeakDb + cleanMatch,
     };
   };
 
   const branches: Record<ActiveBranchKey, RoutingBranchConfig> = {
-    raw: finalize(rawBranch),
-    ief2025Base: finalize(ief2025Branch),
-    fullEngine: finalize(fullBranch),
-    layerBBypass: finalize(layerBBypassBranch),
-    preview10Band: finalize(preview10Branch),
+    raw: finalize('raw', rawBranch),
+    ief2025Base: finalize('ief2025Base', ief2025Branch),
+    fullEngine: finalize('fullEngine', fullBranch),
+    layerBBypass: finalize('layerBBypass', layerBBypassBranch),
+    preview10Band: finalize('preview10Band', preview10Branch),
   };
 
   let activeBranch: ActiveBranchKey;
@@ -586,6 +697,14 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
     activeBranch = 'fullEngine';
   }
 
+  const candidateKeys: ActiveBranchKey[] = preview10Band
+    ? ['raw', 'ief2025Base', 'layerBBypass', 'fullEngine', 'preview10Band']
+    : ['raw', 'ief2025Base', 'layerBBypass', 'fullEngine'];
+  const maxCandidatePeakDb = candidateKeys.reduce(
+    (maxVal, key) => Math.max(maxVal, branches[key].maxPostPreampPeakDb),
+    -Infinity,
+  );
+
   return {
     sampleRate,
     auditionMode,
@@ -594,7 +713,10 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
     consolidationMode,
     consolidation,
     activeBranch,
+    tuningContext,
+    loudnessMatchMode,
     refFloorMidbandDb: refFloorBranch.midbandDb,
+    maxCandidatePeakDb: Number.isFinite(maxCandidatePeakDb) ? maxCandidatePeakDb : 0,
     branches,
     active: branches[activeBranch],
   };

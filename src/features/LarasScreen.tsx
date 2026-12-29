@@ -126,7 +126,7 @@ export function LarasScreen() {
   }));
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col px-5 pb-3">
+    <div className="flex-1 min-h-0 flex flex-col px-4 pb-3 gap-3">
       <h1 className="sr-only">
         {t.appName} — {t.tabs.laras}
       </h1>
@@ -141,20 +141,20 @@ export function LarasScreen() {
         className="hidden"
       />
 
-      {/* TOP ~35% PASSIVE MONITORING ZONE */}
-      <section className="shrink-0 flex flex-col justify-center gap-2.5 py-2 border-b border-[var(--color-border-hairline)]">
+      {/* TOP PLAYER CAPSULE CARD */}
+      <section className="shrink-0 rounded-[20px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-3.5 shadow-[0_6px_22px_rgba(0,0,0,0.22)] flex flex-col gap-2">
         {/* Compact Track Info + Play/Pause */}
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="min-w-0 flex-1 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 text-left active:scale-[0.99] transition"
+            className="min-w-0 flex-1 rounded-xl bg-[var(--color-surface-2)]/75 border border-[var(--color-border-hairline)] px-3 py-2 text-left active:scale-[0.99] transition hover:bg-[var(--color-surface-2)]"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13px] font-medium text-[var(--color-text-primary)] truncate">
                 {state.track ? state.track.name : t.laras.noTrackTitle}
               </span>
-              <span className="shrink-0 text-[11px] font-medium text-[var(--color-accent)]">
+              <span className="shrink-0 text-[11px] font-semibold text-[var(--color-accent)]">
                 {state.track ? t.laras.changeTrack : t.laras.loadTrack}
               </span>
             </div>
@@ -175,7 +175,7 @@ export function LarasScreen() {
               void togglePlayPause();
             }}
             aria-label={state.isPlaying ? t.laras.pauseAria : t.laras.playAria}
-            className={`h-11 w-11 shrink-0 rounded-full flex items-center justify-center transition active:scale-95 ${
+            className={`h-11 w-11 shrink-0 rounded-full flex items-center justify-center transition active:scale-95 shadow-sm ${
               state.track
                 ? 'bg-[var(--color-text-primary)] text-[var(--color-canvas)]'
                 : 'bg-[var(--color-surface-2)] text-[var(--color-text-muted)]'
@@ -194,7 +194,7 @@ export function LarasScreen() {
           </button>
         </div>
 
-        {/* Ultra-slim Track Seek Bar (2.5px) with Subtle Smart Loop Highlight */}
+        {/* Ultra-slim Track Seek Bar (3px) with Subtle Smart Loop Highlight */}
         <div
           ref={seekRailRef}
           role="slider"
@@ -214,13 +214,13 @@ export function LarasScreen() {
           onPointerCancel={handleSeekPointerUp}
           onKeyDown={handleSeekKeyDown}
           style={{ touchAction: 'none' }}
-          className={`h-7 flex items-center outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-md ${state.track ? 'cursor-pointer' : 'opacity-40'}`}
+          className={`h-6 flex items-center outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-md ${state.track ? 'cursor-pointer' : 'opacity-40'}`}
         >
-          <div className="relative w-full h-[2.5px] rounded-full bg-white/[0.12] overflow-hidden">
+          <div className="relative w-full h-[3px] rounded-full bg-[var(--color-track)] overflow-hidden">
             {activeWin && loopWidthPct > 0 && (
               <div
                 aria-hidden="true"
-                className="absolute top-0 bottom-0 rounded-full bg-[var(--color-accent)]/55"
+                className="absolute top-0 bottom-0 rounded-full bg-[var(--color-accent)]/60"
                 style={{ left: `${loopLeftPct}%`, width: `${loopWidthPct}%` }}
               />
             )}
@@ -235,44 +235,46 @@ export function LarasScreen() {
         <SlimVolumeBar value={state.masterVolumeNorm} onChange={setMasterVolumeNorm} />
 
         {/* Live Local FFT Smart Loop Pill Row + Subtle Manual Shift Controls when sub-window active */}
-        <div className="flex items-center gap-1.5 pt-0.5">
+        <div className="flex items-center gap-1 pt-0.5">
           {activeWin && (
             <button
               type="button"
               onClick={() => shiftActiveLoopWindow(-LOOP_SHIFT_STEP_SEC)}
               aria-label={t.laras.smartLoopShiftBackAria}
-              className="h-8 w-8 shrink-0 rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
+              className="h-8 w-8 shrink-0 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
             >
               ‹
             </button>
           )}
-          {loopPills.map((pill) => {
-            const isActive = state.activeLoopPreset === pill.id;
-            const ready = state.track !== null && (!state.loopAnalyzing || pill.id === 'full');
-            return (
-              <button
-                key={pill.id}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => selectLoopPreset(pill.id)}
-                className={`flex-1 rounded-full py-1.5 text-[11px] font-medium transition ${
-                  isActive
-                    ? 'bg-[var(--color-accent)]/15 text-[var(--color-accent)] border border-[var(--color-accent)]/35'
-                    : ready
-                      ? 'bg-[var(--color-surface-1)] text-[var(--color-text-muted)] border border-transparent hover:text-[var(--color-text-primary)]'
-                      : 'text-[var(--color-text-muted)] border border-transparent'
-                }`}
-              >
-                {pill.label}
-              </button>
-            );
-          })}
+          <div className="flex-1 grid grid-cols-4 gap-1 p-1 rounded-xl bg-[var(--color-canvas)]/55 border border-[var(--color-border-hairline)]">
+            {loopPills.map((pill) => {
+              const isActive = state.activeLoopPreset === pill.id;
+              const ready = state.track !== null && (!state.loopAnalyzing || pill.id === 'full');
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => selectLoopPreset(pill.id)}
+                  className={`rounded-lg py-1.5 text-[11px] font-medium transition ${
+                    isActive
+                      ? 'bg-[var(--color-surface-2)] text-[var(--color-accent)] border border-[var(--color-accent)]/35 shadow-sm'
+                      : ready
+                        ? 'text-[var(--color-text-muted)] border border-transparent hover:text-[var(--color-text-primary)]'
+                        : 'text-[var(--color-text-muted)] border border-transparent'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+          </div>
           {activeWin && (
             <button
               type="button"
               onClick={() => shiftActiveLoopWindow(LOOP_SHIFT_STEP_SEC)}
               aria-label={t.laras.smartLoopShiftForwardAria}
-              className="h-8 w-8 shrink-0 rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
+              className="h-8 w-8 shrink-0 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
             >
               ›
             </button>
@@ -280,31 +282,32 @@ export function LarasScreen() {
         </div>
       </section>
 
-      {/* BOTTOM ~65% ACTIVE THUMB ZONE: 3 FIXED ORTHOGONAL MACRO CONTROLS (Bass -> Vocal -> Treble) */}
-      <section className="flex-1 min-h-0 flex flex-col justify-between pt-3">
-        <div className="flex-1 flex flex-col justify-evenly gap-1">
+      {/* TACTILE 3-SLIDER STUDIO CARD (Bass · Vocal · Treble) */}
+      <section className="flex-1 min-h-0 flex flex-col justify-between gap-2.5">
+        <div className="flex-1 rounded-[20px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-4 py-1.5 shadow-[0_6px_22px_rgba(0,0,0,0.22)] flex flex-col justify-evenly divide-y divide-[var(--color-border-hairline)]">
           {LAYER_A_SLIDER_ORDER.map((axis) => (
-            <ThumbSlider
-              key={axis}
-              label={t.laras.sliders[axis].label}
-              lowLabel={t.laras.sliders[axis].low}
-              highLabel={t.laras.sliders[axis].high}
-              neutralLabel={t.laras.sliderNeutral}
-              value={state.layerA[axis]}
-              min={LAYER_A_BOUNDS[axis].min}
-              max={LAYER_A_BOUNDS[axis].max}
-              onChange={(v) => setLayerAField(axis, v)}
-            />
+            <div key={axis} className="py-1.5 first:pt-1 last:pb-1">
+              <ThumbSlider
+                label={t.laras.sliders[axis].label}
+                lowLabel={t.laras.sliders[axis].low}
+                highLabel={t.laras.sliders[axis].high}
+                neutralLabel={t.laras.sliderNeutral}
+                value={state.layerA[axis]}
+                min={LAYER_A_BOUNDS[axis].min}
+                max={LAYER_A_BOUNDS[axis].max}
+                onChange={(v) => setLayerAField(axis, v)}
+              />
+            </div>
           ))}
         </div>
 
         {/* Thumb-Zone Bottom Actions */}
-        <div className="shrink-0 pt-2 space-y-2.5">
+        <div className="shrink-0 space-y-2">
           <div className="flex justify-center">
             <button
               type="button"
               onClick={() => setActiveSheet('peakDip')}
-              className="inline-flex items-center gap-1.5 py-1.5 px-3 text-[13px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition"
+              className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-full text-[13px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-1)] transition"
             >
               <span>{t.laras.checkPeakDip}</span>
               {layerBStale && (
@@ -322,7 +325,7 @@ export function LarasScreen() {
           <button
             type="button"
             onClick={() => setActiveSheet('confirm')}
-            className="w-full h-12 rounded-2xl bg-[var(--color-accent-solid)] text-white text-[15px] font-semibold tracking-[-0.01em] active:scale-[0.99] transition shadow-[0_4px_20px_rgba(10,132,255,0.28)]"
+            className="w-full h-12 rounded-2xl bg-[var(--color-accent-solid)] text-white text-[15px] font-semibold tracking-[-0.01em] active:scale-[0.99] transition shadow-[0_6px_20px_rgba(24,111,212,0.32)]"
           >
             {t.laras.confirmSound}
           </button>

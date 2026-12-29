@@ -268,8 +268,23 @@ export function deduplicateSessionsByIEM(
 }
 
 /**
+ * Returns true if a historical session was tuned against the deprecated JM-1 / v1 4-slider base.
+ * Excluding these by default from IEF 2025 My Sound prevents flat JM-1 sessions from skewing
+ * IEF 2025 averages (-2.9 dB @ 30 Hz, +1.7 dB @ 200 Hz, -3.4 dB @ 8 kHz).
+ */
+export function isLegacyJm1Session(session: IEMSessionSnapshot): boolean {
+  return session.startingMode === 'jm1' || session.layerA.schema === 'v1_4slider';
+}
+
+export interface ComputeMySoundOptions {
+  /** Include legacy JM-1 / v1_4slider sessions when explicitly requested (default: false). */
+  includeLegacyJm1?: boolean;
+}
+
+/**
  * Evaluates a single session's effective contribution weight and whether it counts as
- * an independently blind-verified IEM (guarding against circular `mySound` self-confirmation).
+ * an independent confirmed IEM (decoupled from Blind A/B — guarding only against
+ * circular verbatim `mySound` self-confirmation).
  */
 export function computeEffectiveSessionContribution(session: IEMSessionSnapshot): {
   effectiveWeight: number;
@@ -295,24 +310,15 @@ export function computeEffectiveSessionContribution(session: IEMSessionSnapshot)
   if (!isMySoundSeeded) {
     return {
       effectiveWeight: baseWeight,
-      countsAsIndependentVerified: session.blindVerified && baseWeight >= 0.9,
+      countsAsIndependentVerified: baseWeight >= 0.9,
       dampenedForCircularity: false,
     };
   }
 
   const maxAbsLayerA = getMaxAbsLayerADelta(session.layerA);
 
-  // If started from My Sound without independent blind verification, heavily dampen contribution
-  if (!session.blindVerified) {
-    return {
-      effectiveWeight: baseWeight * CIRCULAR_UNVERIFIED_WEIGHT_FACTOR,
-      countsAsIndependentVerified: false,
-      dampenedForCircularity: true,
-    };
-  }
-
-  // Even if blind-verified, accepting the My Sound starting curve verbatim (< 0.5 dB change)
-  // does not provide independent variance evidence — dampen to prevent circular amplification.
+  // Accepting the My Sound starting curve verbatim (< 0.5 dB change) does not provide
+  // independent variance evidence — dampen to prevent circular self-confirmation.
   if (maxAbsLayerA < CIRCULAR_MIN_LAYER_A_DELTA_DB) {
     return {
       effectiveWeight: baseWeight * CIRCULAR_VERBATIM_WEIGHT_FACTOR,
@@ -331,9 +337,10 @@ export function computeEffectiveSessionContribution(session: IEMSessionSnapshot)
 /**
  * Aggregates personal sound preference ("My Sound" v2) across unique IEMs within a single `rigType`.
  *  - Never mixes rigs, never uses Layer B, and never reads `listeningTrimDb`.
+ *  - Excludes legacy JM-1 / v1_4slider sessions by default so IEF 2025 profiles stay pure.
+ *  - Decoupled from Blind A/B verification: every independently confirmed session contributes fairly.
  *  - Uses robust Huber IRLS averaging (seeded from weighted median) to resist single-IEM outliers.
  *  - Computes Effective Sample Size N_eff = (sum(w_i))^2 / sum(w_i^2) strictly over sessions with w_i > 0.
- *  - Sessions with w_i <= 0 never increment `iemCount` or boost confidence.
  *  - Assigns honest overall `profileStatus`: `'provisional'` | `'verified'` | `'high_confidence'`.
  */
 export function computeMySound(
@@ -341,10 +348,12 @@ export function computeMySound(
   rigType: RigType,
   baseTarget: FRCurve,
   sampleRate: number = DEFAULT_SAMPLE_RATE,
+  options: ComputeMySoundOptions = {},
 ): MySoundResult {
   const freqs = new Float64Array(baseTarget.freqs);
   const baseSpl = new Float64Array(baseTarget.spl);
   const n = freqs.length;
+  const includeLegacyJm1 = options.includeLegacyJm1 ?? false;
 
   const deduped = deduplicateSessionsByIEM(sessions, rigType);
   const totalDeduplicatedCount = deduped.length;
@@ -358,9 +367,15 @@ export function computeMySound(
   let weightSum = 0;
   let weightSqSum = 0;
   let verifiedIemCount = 0;
+  let excludedLegacyCount = 0;
 
   for (let sIdx = 0; sIdx < deduped.length; sIdx++) {
     const session = deduped[sIdx]!;
+    if (!includeLegacyJm1 && isLegacyJm1Session(session)) {
+      excludedLegacyCount++;
+      continue;
+    }
+
     const contrib = computeEffectiveSessionContribution(session);
     if (contrib.effectiveWeight <= 0) {
       continue;
@@ -399,6 +414,7 @@ export function computeMySound(
       rigType,
       iemCount: 0,
       totalDeduplicatedCount,
+      excludedLegacyCount,
       effectiveSampleSize: 0,
       totalWeight: 0,
       verifiedIemCount: 0,
@@ -491,6 +507,7 @@ export function computeMySound(
     rigType,
     iemCount: validIemCount,
     totalDeduplicatedCount,
+    excludedLegacyCount,
     effectiveSampleSize,
     totalWeight: weightSum,
     verifiedIemCount,

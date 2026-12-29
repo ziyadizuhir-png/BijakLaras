@@ -196,6 +196,11 @@ export function MySoundScreen() {
             <p className="text-[13px] leading-relaxed text-[var(--color-text-muted)]">
               {t.mySoundScreen.emptyBody(t.rigs[selectedRig])}
             </p>
+            {(mySoundResult?.excludedLegacyCount ?? 0) > 0 && (
+              <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3 py-2 text-[11px] leading-snug text-[var(--color-caution)] text-left">
+                {t.mySoundScreen.legacyExcludedBanner(mySoundResult!.excludedLegacyCount!)}
+              </div>
+            )}
             <button
               type="button"
               onClick={() => setActiveTab('laras')}
@@ -237,6 +242,12 @@ export function MySoundScreen() {
                 <p className="text-[11px] leading-relaxed text-[var(--color-text-muted)]">
                   {summary.caveat}
                 </p>
+              )}
+
+              {(mySoundResult.excludedLegacyCount ?? 0) > 0 && (
+                <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3 py-2 text-[11px] leading-snug text-[var(--color-text-muted)]">
+                  {t.mySoundScreen.legacyExcludedBanner(mySoundResult.excludedLegacyCount!)}
+                </div>
               )}
 
               {mismatch.mismatchCount > 0 && (

@@ -203,13 +203,15 @@ export interface MySoundResult {
   iemCount: number;
   /** Total deduplicated sessions in this rig (including zero-weight sessions). */
   totalDeduplicatedCount?: number;
+  /** Number of legacy JM-1 / v1_4slider sessions excluded from IEF 2025 aggregation. */
+  excludedLegacyCount?: number;
   /** Effective sample size N_eff = (sum(w_i))^2 / sum(w_i^2) over sessions with w_i > 0. */
   effectiveSampleSize: number;
   /** Sum of effective weights across valid sessions (w_i > 0). */
   totalWeight: number;
-  /** Number of independently blind-verified unique IEMs contributing to this profile. */
+  /** Number of independently confirmed unique IEMs contributing to this profile. */
   verifiedIemCount: number;
-  /** Honest overall profile status based on N_eff, verified count, and controlled variance. */
+  /** Honest overall profile status based on N_eff, independent IEM count, and controlled variance. */
   profileStatus: MySoundProfileStatus;
   freqs: Float64Array;
   baseTarget: Float64Array;

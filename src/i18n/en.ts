@@ -89,22 +89,33 @@ export const en: AppDictionary = {
     startMusicButton: 'Play Track to Compare',
     skipButton: 'Back without blind test',
     optionalBadge: 'Optional',
-    optionalCardTitle: 'Blind A vs B Test',
+    optionalCardTitle: 'Blind Ear-Check (Optional)',
     optionalCardDesc:
-      'Optional — you can save or export PEQ right away, or run a blind test for Verified status (full My Sound weight).',
-    startOptionalButton: 'Run Blind Test',
-    outcomeTuned: (wins: number, total: number) =>
-      `Your tuning was chosen ${wins}/${total} times — blind verified.`,
-    outcomeBaseline: (wins: number, total: number) =>
-      `Baseline reference was chosen ${wins}/${total} times — the IEF 2025 base may sound more natural.`,
-    outcomeInconclusive: (bestWins: number, total: number) =>
-      `Result not yet consistent (${bestWins}/${total}, requires ${total}/${total} to verify) — saved as unverified.`,
-    outcomeSkipped: 'Without blind test · weight 0.5',
+      'Completely optional with zero My Sound penalty. Use Blind Pick or ABX whenever you want to verify your own perception.',
+    startOptionalButton: 'Open Blind Test',
+    modePick: 'Blind Pick (A vs B)',
+    modeAbx: 'ABX (Audibility)',
+    abxSubtitle:
+      'Listen to reference A (Tuned), B (Base), and hidden X, then guess whether X matches A or B.',
+    abxOptionX: 'X (Hidden)',
+    abxGuessLabel: 'X matches:',
+    abxListenAllHint: 'Listen to A, B, and X at least once while music plays before guessing.',
+    abxOutcome: (correct: number, total: number, pVal: number, audible: boolean) =>
+      audible
+        ? `ABX: ${correct}/${total} correct (p = ${pVal.toFixed(3)}) — audible difference confirmed.`
+        : `ABX: ${correct}/${total} correct (p = ${pVal.toFixed(3)}) — difference is subtle or below threshold.`,
+    outcomeTuned: (wins: number, total: number, pVal?: number) =>
+      `Your tuning was chosen ${wins}/${total} times${pVal !== undefined ? ` (p = ${pVal.toFixed(3)})` : ''} — consistent in blind listening.`,
+    outcomeBaseline: (wins: number, total: number, pVal?: number) =>
+      `Baseline reference was chosen ${wins}/${total} times${pVal !== undefined ? ` (p = ${pVal.toFixed(3)})` : ''} — the IEF 2025 base may sound more natural.`,
+    outcomeInconclusive: (bestWins: number, total: number, pVal?: number) =>
+      `Mixed ear-check (${bestWins}/${total}${pVal !== undefined ? `, p = ${pVal.toFixed(3)}` : ''}) — zero penalty; save whichever curve you prefer.`,
+    outcomeSkipped: 'Saved directly without blind test',
     losingTunedWarning:
-      'If you still save your Tuned curve after Baseline won, this session will be marked Unverified (low weight).',
+      'Note: Baseline won that blind check, though you are still free to save your Tuned curve with full My Sound weight.',
     saveNeutralButton: 'Save as IEF 2025 Base (Layer A = 0)',
     keepMySoundBaseButton: 'Keep My Sound Base',
-    keepTunedButton: 'Save Tuned (Unverified)',
+    keepTunedButton: 'Save This Tuning',
   },
 
   confirmSheet: {
@@ -119,6 +130,12 @@ export const en: AppDictionary = {
     modeIef2025: 'IEF 2025 Base',
     modeMySoundBase: 'My Sound Base',
     modeTuned: 'Tuned',
+    loudnessMatchLabel: 'A/B Loudness Match',
+    loudnessAuto: 'Auto (K-Weight)',
+    loudnessOff: 'Off',
+    loudnessManual: 'Manual',
+    loudnessManualTrim: (db: number) =>
+      `Manual Trim: ${db > 0 ? `+${db.toFixed(1)}` : db.toFixed(1)} dB`,
     consolidationModeLabel: 'Personal PEQ Mode',
     modeFull: 'Full',
     modeTasteOnly: 'Tune Only',
@@ -170,6 +187,8 @@ export const en: AppDictionary = {
     },
     playTone: 'Play Tone',
     stopTone: 'Stop Tone',
+    autoSweepStart: 'Auto-Sweep',
+    autoSweepStop: 'Stop Auto',
     steGuidance:
       'Mark the start and end of the region that sounds noticeably sharp or prominent.',
     steStartButton: 'Mark Start',
@@ -188,6 +207,8 @@ export const en: AppDictionary = {
     peakFirstHint: 'Prioritize cutting peaks first; fill dips only if it clearly helps on music.',
     dipCaution:
       'Avoid filling narrow acoustic nulls — keep only if it clearly helps on music.',
+    cancellationDipNotice:
+      'Ear-canal cancellation zone (6.5–10.5 kHz): narrow boosts ≥ +3 dB here often sound harsh or inconsistent on real music.',
     overlapTitle: 'Filter Overlap Detected',
     overlapMessage: (existingFcHz: number, responseDb: number) =>
       `Existing filter at ${Math.round(existingFcHz).toLocaleString('en-US')} Hz still contributes ${responseDb > 0 ? `+${responseDb.toFixed(1)}` : responseDb.toFixed(1)} dB here.`,
@@ -200,7 +221,7 @@ export const en: AppDictionary = {
     overlapCancel: 'Cancel',
     refineHeading: 'Refine Filter',
     refineLockNote:
-      'Headroom is temporarily locked so ear comparisons stay honest. Filter is heard directly.',
+      'Headroom is temporarily locked (−4 dB Fill Dip reserve) so ear comparisons stay honest and clip-free.',
     localSweepButton: 'Test Local Sweep',
     localSweepActiveHint: 'Scrub between Start & End markers while toggling Filter ON/OFF.',
     filterOnButton: 'Filter ON',
@@ -221,6 +242,7 @@ export const en: AppDictionary = {
     fcLabel: 'Fc',
     deleteFilterAria: 'Delete filter',
     musicCheckHeading: 'Music Check (Layer B Only)',
+    strengthLabel: 'Peak & Dip Correction Strength',
     beforeAfterBefore: 'Before (No Peak/Dip)',
     beforeAfterAfter: 'After (Peak/Dip Active)',
     musicCheckNoTrack: 'Load a track on the Tune tab for Before vs After music checks.',
@@ -367,9 +389,11 @@ export const en: AppDictionary = {
         ? `${uniqueIems} valid IEMs · ${totalSessions} sessions`
         : `${uniqueIems} valid IEMs`,
     statusProvisional: 'Provisional',
-    statusVerified: 'Verified',
+    statusVerified: 'Established',
     statusHighConfidence: 'High Confidence',
     nEffBadge: (nEff: number) => `N_eff ${nEff.toFixed(1)}`,
+    legacyExcludedBanner: (count: number) =>
+      `${count} legacy JM-1 session${count > 1 ? 's were' : ' was'} excluded from the IEF 2025 average to keep your My Sound curve accurate.`,
     mismatchBanner: (mismatch: number, total: number) =>
       `${mismatch} of ${total} sessions used a different target version than the currently active target.`,
     viewDelta: 'Delta vs IEF 2025',

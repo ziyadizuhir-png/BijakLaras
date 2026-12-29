@@ -62,10 +62,10 @@ export function BottomNav({ activeTab, onSelect }: BottomNavProps) {
   return (
     <nav
       aria-label="Navigasi utama"
-      className="shrink-0 backdrop-blur-xl bg-[#0B0C0F]/80 border-t border-[var(--color-border-hairline)]"
+      className="shrink-0 backdrop-blur-xl bg-[#21242B]/92 border-t border-[var(--color-border-hairline)]"
       style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
     >
-      <div className="grid grid-cols-3 pt-1.5">
+      <div className="grid grid-cols-3 pt-1.5 px-2">
         {items.map((item) => {
           const active = activeTab === item.id;
           return (
@@ -74,7 +74,7 @@ export function BottomNav({ activeTab, onSelect }: BottomNavProps) {
               type="button"
               onClick={() => onSelect(item.id)}
               aria-current={active ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 transition-colors ${
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl transition-colors ${
                 active
                   ? 'text-[var(--color-accent)]'
                   : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'

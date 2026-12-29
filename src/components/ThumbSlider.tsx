@@ -189,12 +189,12 @@ export function ThumbSlider({
         style={{ touchAction: 'none' }}
         className="relative h-10 flex items-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-xl"
       >
-        {/* 6px thick track */}
-        <div className="relative w-full h-[6px] rounded-full bg-[var(--color-surface-2)] overflow-visible">
+        {/* 6px recessed tactile fader groove */}
+        <div className="relative w-full h-[6px] rounded-full bg-[var(--color-track)] shadow-[inset_0_1px_2px_rgba(0,0,0,0.4)] overflow-visible">
           {/* Center neutral detent tick */}
           <span
             aria-hidden="true"
-            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-3.5 w-[1.5px] rounded-full bg-white/25"
+            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-3.5 w-[1.5px] rounded-full bg-white/30"
           />
 
           {/* Center-outward active fill */}
@@ -210,19 +210,25 @@ export function ThumbSlider({
           )}
         </div>
 
-        {/* 48x48px touch hit envelope around 28px visual OLED knob */}
+        {/* 48x48px touch hit envelope around 28px machined precision studio knob */}
         <span
           aria-hidden="true"
           className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-12 w-12 flex items-center justify-center pointer-events-none"
           style={{ left: `${pct}%` }}
         >
           <span
-            className={`h-7 w-7 rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.65)] transition-transform duration-75 ${
+            className={`h-7 w-7 rounded-full flex items-center justify-center shadow-[0_3px_10px_rgba(0,0,0,0.45)] transition-transform duration-75 ${
               isNeutral
-                ? 'bg-[#D8DADF] ring-1 ring-white/20'
-                : 'bg-[#F5F5F7] ring-2 ring-[var(--color-accent)]/60'
+                ? 'bg-gradient-to-b from-[#ECEEF2] to-[#CFD4DE] ring-1 ring-white/25'
+                : 'bg-gradient-to-b from-[#FFFFFF] to-[#E1E5EE] ring-2 ring-[var(--color-accent)]/70'
             }`}
-          />
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                isNeutral ? 'bg-[#8F96A3]/55' : 'bg-[var(--color-accent)]'
+              }`}
+            />
+          </span>
         </span>
       </div>
 
@@ -237,7 +243,7 @@ export function ThumbSlider({
         </span>
         <span
           className={`text-center transition-colors ${
-            isNeutral ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)]/55'
+            isNeutral ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)]/70'
           }`}
         >
           {neutralLabel}

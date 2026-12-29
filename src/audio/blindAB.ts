@@ -1,23 +1,26 @@
 /**
- * Randomized 5-Trial Unanimous Blind A/B Verification Gate logic (pure TypeScript).
+ * Optional Blind Pick & ABX Ear-Check Logic (pure TypeScript).
  *
- * Scientific honesty guarantees:
- *  1. Music MUST be loaded and both Slot A & Slot B MUST be auditioned before confirming a trial.
- *  2. Empty / 0-completed-trial evaluation returns `blindVerified: false` and `qualityWeight: 0`.
+ * Design principles (P1 — Decoupled from My Sound):
+ *  1. Blind Pick & ABX are voluntary personal ear-verification tools — they NEVER penalize
+ *     `My Sound` quality weights or gate session saving (`resolveBlindABSaveMetadata` always
+ *     assigns `qualityWeight: 1.0` for confirmed sessions).
+ *  2. Music MUST be loaded and slots auditioned for `minAuditionMs` before confirming a trial.
  *  3. Taste comparison strictly isolates Layer B (`layerBBypassed: true`), comparing
  *     `Layer 0` (or `raw`) against `Layer 0 + Layer A` ONLY.
- *  4. Verification requires unanimous 5/5 agreement (`BLIND_AB_TRIAL_COUNT = 5`, p = 1/32 ≈ 3.1%).
- *     If Baseline wins and the user still insists on saving Tuned, `resolveBlindABSaveMetadata`
- *     forces `blindVerified: false` with low `qualityWeight` (0.25) — never transferring verified status.
- *  5. Supports an explicit `"Tiada Beza" / "No Difference"` (`'tie'`) option so users never guess randomly.
+ *  4. Reports honest trial counts + exact 1-sided binomial p-value (`p = Σ C(n,i) 0.5^n`)
+ *     for both Blind Pick (preference) and ABX (audibility).
+ *  5. Supports an explicit `"Tiada Beza" / "No Difference"` (`'tie'`) option in Blind Pick.
  */
 
 import type { LayerAState } from '../types/index.ts';
 import type { AuditionMode } from './math.ts';
 
+export type BlindTestMode = 'pick' | 'abx';
 export type BlindABExcerptPreset = 'full' | 'bass' | 'vocal' | 'treble';
 export type BlindABRole = 'tuned' | 'baseline';
 export type BlindABSlot = 'A' | 'B';
+export type ABXSlot = 'A' | 'B' | 'X';
 export type BlindABChoice = BlindABSlot | 'tie';
 export type BlindABChosenRole = BlindABRole | 'tie';
 export type BlindABOutcome =
@@ -46,15 +49,38 @@ export interface BlindABEvaluation {
   tieCount: number;
   completedTrials: number;
   totalTrials: number;
+  /** Exact 1-sided binomial p-value for the leading non-tie preference (1.0 when inconclusive/no picks). */
+  pValue?: number;
   /** Number of catch trials included in this session (0 if none). */
   catchTrialCount?: number;
   /** True if all completed catch trials were honestly marked 'tie', false if failed, null if none. */
   catchTrialPassed?: boolean | null;
 }
 
+export interface BlindABXTrial {
+  index: number;
+  baselineMode: 'ief2025Base' | 'raw';
+  /** Fixed open references for the trial: A is always one role, B is the opposite role. */
+  slotA: BlindABRole;
+  slotB: BlindABRole;
+  /** Hidden ground truth: which reference ('A' or 'B') X actually plays. */
+  xMatches: 'A' | 'B';
+  chosenMatch: 'A' | 'B' | null;
+}
+
+export interface BlindABXEvaluation {
+  correctCount: number;
+  completedTrials: number;
+  totalTrials: number;
+  /** Exact 1-sided binomial probability of >= correctCount hits by pure chance (p = 0.5). */
+  pValue: number;
+  /** True when completedTrials >= 5 and pValue <= 0.05 (e.g. 5/5 -> p = 0.031). */
+  statisticallyAudible: boolean;
+}
+
 export interface BlindABSlotRouting {
   auditionMode: AuditionMode;
-  /** Strictly true during Blind A/B taste gate so Layer B Peak & Dip never skews tonal preference. */
+  /** Strictly true during Blind A/B & ABX taste tests so Layer B never skews tonal preference. */
   layerBBypassed: true;
   preview10Band: false;
 }
@@ -77,11 +103,40 @@ export interface CreateBlindABSessionOptions {
 }
 
 export const BLIND_AB_TRIAL_COUNT = 5;
+export const BLIND_ABX_TRIAL_COUNT = 5;
 export const BLIND_AB_MIN_AUDITION_MS = 3000;
-export const LOSING_TUNED_SAVE_WEIGHT = 0.25;
-export const INCONCLUSIVE_SAVE_WEIGHT = 0.35;
-export const CATCH_FAIL_SAVE_WEIGHT = 0.25;
-export const SKIPPED_SAVE_WEIGHT = 0.5;
+/** All confirmed sessions contribute equally to My Sound — Blind Test never penalizes My Sound. */
+export const CONFIRMED_SESSION_WEIGHT = 1.0;
+export const LOSING_TUNED_SAVE_WEIGHT = CONFIRMED_SESSION_WEIGHT;
+export const INCONCLUSIVE_SAVE_WEIGHT = CONFIRMED_SESSION_WEIGHT;
+export const CATCH_FAIL_SAVE_WEIGHT = CONFIRMED_SESSION_WEIGHT;
+export const SKIPPED_SAVE_WEIGHT = CONFIRMED_SESSION_WEIGHT;
+
+function binomialCoeff(n: number, k: number): number {
+  if (k < 0 || k > n) return 0;
+  if (k === 0 || k === n) return 1;
+  const r = Math.min(k, n - k);
+  let num = 1;
+  for (let i = 1; i <= r; i++) {
+    num = (num * (n - r + i)) / i;
+  }
+  return num;
+}
+
+/**
+ * Exact 1-sided binomial p-value P(X >= k) for X ~ Binomial(n, 0.5).
+ */
+export function computeBinomialOneSidedPValue(successes: number, trials: number): number {
+  const n = Math.max(0, Math.floor(trials));
+  const k = Math.max(0, Math.floor(successes));
+  if (n === 0 || k <= 0) return 1;
+  if (k > n) return 0;
+  let sum = 0;
+  for (let i = k; i <= n; i++) {
+    sum += binomialCoeff(n, i);
+  }
+  return Math.min(1, sum * Math.pow(0.5, n));
+}
 
 /**
  * Returns true once active (unpaused, unmuted) listening duration meets the minimum audition threshold.
@@ -279,13 +334,14 @@ export function evaluateBlindAB(
   if (skipped) {
     return {
       outcome: 'skipped',
-      qualityWeight: SKIPPED_SAVE_WEIGHT,
+      qualityWeight: CONFIRMED_SESSION_WEIGHT,
       blindVerified: false,
       tunedWins,
       baselineWins,
       tieCount,
       completedTrials,
       totalTrials: realTotalTrials,
+      pValue: 1,
       ...(catchTrialCount > 0 ? { catchTrialCount, catchTrialPassed } : {}),
     };
   }
@@ -301,23 +357,29 @@ export function evaluateBlindAB(
       tieCount,
       completedTrials: 0,
       totalTrials: realTotalTrials,
+      pValue: 1,
       ...(catchTrialCount > 0 ? { catchTrialCount, catchTrialPassed } : {}),
     };
   }
 
   const enoughTrials = realTotalTrials >= BLIND_AB_TRIAL_COUNT;
   const catchFailed = catchTrialPassed === false;
+  const nonTieTrials = tunedWins + baselineWins;
+  const dominantWins = Math.max(tunedWins, baselineWins);
+  const pValue =
+    nonTieTrials > 0 ? computeBinomialOneSidedPValue(dominantWins, nonTieTrials) : 1;
 
   if (enoughTrials && tunedWins === realTotalTrials && !catchFailed) {
     return {
       outcome: 'tuned_preferred',
-      qualityWeight: 1.0,
+      qualityWeight: CONFIRMED_SESSION_WEIGHT,
       blindVerified: true,
       tunedWins,
       baselineWins,
       tieCount,
       completedTrials,
       totalTrials: realTotalTrials,
+      pValue,
       ...(catchTrialCount > 0 ? { catchTrialCount, catchTrialPassed } : {}),
     };
   }
@@ -325,49 +387,40 @@ export function evaluateBlindAB(
   if (enoughTrials && baselineWins === realTotalTrials && !catchFailed) {
     return {
       outcome: 'baseline_preferred',
-      qualityWeight: 1.0,
+      qualityWeight: CONFIRMED_SESSION_WEIGHT,
       blindVerified: true,
       tunedWins,
       baselineWins,
       tieCount,
       completedTrials,
       totalTrials: realTotalTrials,
+      pValue,
       ...(catchTrialCount > 0 ? { catchTrialCount, catchTrialPassed } : {}),
     };
   }
 
-  // Consistency-reflective inconclusive weight:
-  // If catch trial failed -> cap strictly at CATCH_FAIL_SAVE_WEIGHT (0.25).
-  // Otherwise scale smoothly around INCONCLUSIVE_SAVE_WEIGHT (0.35) by consistency.
-  const dominantWins = Math.max(tunedWins, baselineWins);
-  const consistency = completedTrials > 0 ? dominantWins / completedTrials : 0;
-  const consistencyWeight = catchFailed
-    ? CATCH_FAIL_SAVE_WEIGHT
-    : Math.round((0.2 + consistency * 0.2) * 100) / 100;
-
+  // Decoupled from My Sound (P1): Blind Pick reports an honest informational result
+  // without penalizing My Sound weights (`CONFIRMED_SESSION_WEIGHT = 1.0`).
   return {
     outcome: 'inconclusive',
-    qualityWeight:
-      !catchFailed && consistency === 0.8 && realTotalTrials === BLIND_AB_TRIAL_COUNT
-        ? INCONCLUSIVE_SAVE_WEIGHT
-        : consistencyWeight,
+    qualityWeight: CONFIRMED_SESSION_WEIGHT,
     blindVerified: false,
     tunedWins,
     baselineWins,
     tieCount,
     completedTrials,
     totalTrials: realTotalTrials,
+    pValue,
     ...(catchTrialCount > 0 ? { catchTrialCount, catchTrialPassed } : {}),
   };
 }
 
 /**
- * Resolves the final persisted `blindVerified` and `qualityWeight` based on whether the user
- * actually saved the winning curve or overrode a losing Blind A/B result.
+ * Resolves the final persisted `blindVerified` and `qualityWeight` when saving a session.
  *
- * Bug fix #4: If Baseline won (`baseline_preferred`) but the user still chooses to save
- * their Tuned curve (`saveAsNeutral === false`), we allow saving but strictly mark
- * `blindVerified: false` with low `qualityWeight` (0.25) so a losing curve is NEVER verified.
+ * P1 Policy: Blind Pick / ABX is strictly an optional personal ear-check and NEVER penalizes
+ * My Sound (`qualityWeight` is always `CONFIRMED_SESSION_WEIGHT = 1.0` for confirmed saves).
+ * `blindVerified` stays honest: true only when the user actually saved the unanimous winner.
  */
 export function resolveBlindABSaveMetadata(
   evaluation: BlindABEvaluation,
@@ -376,20 +429,113 @@ export function resolveBlindABSaveMetadata(
   if (evaluation.outcome === 'baseline_preferred' && !saveAsNeutral) {
     return {
       blindVerified: false,
-      qualityWeight: LOSING_TUNED_SAVE_WEIGHT,
+      qualityWeight: CONFIRMED_SESSION_WEIGHT,
     };
   }
 
   if (evaluation.outcome === 'tuned_preferred' && saveAsNeutral) {
     return {
       blindVerified: false,
-      qualityWeight: LOSING_TUNED_SAVE_WEIGHT,
+      qualityWeight: CONFIRMED_SESSION_WEIGHT,
     };
   }
 
   return {
     blindVerified: evaluation.blindVerified,
-    qualityWeight: evaluation.qualityWeight,
+    qualityWeight: CONFIRMED_SESSION_WEIGHT,
+  };
+}
+
+/**
+ * Creates a balanced, randomized ABX audibility session (`BLIND_ABX_TRIAL_COUNT = 5` by default).
+ *  - Reference `A` = Tuned (`Layer 0 + Layer A`), Reference `B` = Baseline (`Layer 0` or `raw`).
+ *  - `X` is hidden and matches `A` or `B` with balanced 50/50 randomization.
+ */
+export function createBlindABXSession(
+  hasLayer0: boolean,
+  rng: () => number = Math.random,
+  trialCount: number = BLIND_ABX_TRIAL_COUNT,
+): BlindABXTrial[] {
+  const safeCount = Math.max(1, Math.min(10, Math.round(trialCount)));
+  const baselineMode: 'ief2025Base' | 'raw' = hasLayer0 ? 'ief2025Base' : 'raw';
+
+  const xIsACount =
+    safeCount % 2 === 0
+      ? safeCount / 2
+      : rng() < 0.5
+        ? Math.ceil(safeCount / 2)
+        : Math.floor(safeCount / 2);
+
+  const flags: Array<'A' | 'B'> = [];
+  for (let i = 0; i < safeCount; i++) {
+    flags.push(i < xIsACount ? 'A' : 'B');
+  }
+  for (let i = flags.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.max(0, Math.min(0.9999999, rng())) * (i + 1));
+    const tmp = flags[i]!;
+    flags[i] = flags[j]!;
+    flags[j] = tmp;
+  }
+
+  return flags.map((xMatches, index) => ({
+    index,
+    baselineMode,
+    slotA: 'tuned',
+    slotB: 'baseline',
+    xMatches,
+    chosenMatch: null,
+  }));
+}
+
+/**
+ * Maps an ABX slot (`'A'`, `'B'`, or hidden `'X'`) to engine routing (strictly bypassing Layer B).
+ */
+export function getABXSlotRouting(trial: BlindABXTrial, slot: ABXSlot): BlindABSlotRouting {
+  const resolvedSlot: 'A' | 'B' = slot === 'X' ? trial.xMatches : slot;
+  const role = resolvedSlot === 'A' ? trial.slotA : trial.slotB;
+  return {
+    auditionMode: role === 'tuned' ? 'tuned' : trial.baselineMode,
+    layerBBypassed: true,
+    preview10Band: false,
+  };
+}
+
+/**
+ * Immutably records the listener's guess for whether hidden `X` matches `A` or `B`.
+ */
+export function recordBlindABXChoice(
+  trials: readonly BlindABXTrial[],
+  trialIndex: number,
+  guess: 'A' | 'B',
+): BlindABXTrial[] {
+  return trials.map((trial, idx) =>
+    idx === trialIndex ? { ...trial, chosenMatch: guess } : trial,
+  );
+}
+
+/**
+ * Evaluates completed ABX trials with exact 1-sided binomial p-value.
+ */
+export function evaluateBlindABX(trials: readonly BlindABXTrial[]): BlindABXEvaluation {
+  let correctCount = 0;
+  let completedTrials = 0;
+  for (let i = 0; i < trials.length; i++) {
+    const t = trials[i]!;
+    if (t.chosenMatch !== null) {
+      completedTrials++;
+      if (t.chosenMatch === t.xMatches) {
+        correctCount++;
+      }
+    }
+  }
+  const pValue =
+    completedTrials > 0 ? computeBinomialOneSidedPValue(correctCount, completedTrials) : 1;
+  return {
+    correctCount,
+    completedTrials,
+    totalTrials: trials.length,
+    pValue,
+    statisticallyAudible: completedTrials >= 5 && pValue <= 0.05,
   };
 }
 

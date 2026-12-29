@@ -40,9 +40,9 @@ function formatDb(v: number): string {
 }
 
 function confidenceColor(level: ConfidenceLevel): string {
-  if (level === 'high') return '#30D158';
-  if (level === 'medium') return '#0A84FF';
-  return 'rgba(255, 159, 10, 0.55)';
+  if (level === 'high') return '#47D67C';
+  if (level === 'medium') return '#52A8FF';
+  return 'rgba(245, 165, 61, 0.6)';
 }
 
 /**
@@ -150,7 +150,7 @@ export function LogFRCanvas({
       ctx.lineTo(PAD_LEFT + plotW, y);
       ctx.stroke();
 
-      ctx.fillStyle = '#8E929B';
+      ctx.fillStyle = '#A1A7B3';
       ctx.fillText(db > 0 ? `+${db}` : `${db}`, PAD_LEFT - 6, y);
     }
 
@@ -168,7 +168,7 @@ export function LogFRCanvas({
 
       // Skip overcrowded 50 label on ultra-narrow screens
       if (width < 320 && tick === 50) continue;
-      ctx.fillStyle = '#8E929B';
+      ctx.fillStyle = '#A1A7B3';
       ctx.fillText(formatTickHz(tick), x, PAD_TOP + plotH + CONF_STRIP_HEIGHT + 5);
     }
 

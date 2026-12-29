@@ -50,6 +50,7 @@ import {
   quantizeLayerA,
   resolveBaseTarget,
   sanitizeExportConstraints,
+  scaleLayerBFilters,
   withTargetReference,
   type CreateLayerBOverrides,
   type StartingBaseMode,
@@ -62,16 +63,20 @@ import {
   clampSweepOffsetDb,
   clearSmartLoopCache,
   computeAbcNeighborFreqs,
+  MANUAL_MATCH_MAX_DB,
+  MANUAL_MATCH_MIN_DB,
   masterDbToSlider,
   shiftLoopWindow,
   sliderToMasterDb,
   type AudioEngineStatus,
   type AuditionMode,
   type LoadedTrackMeta,
+  type LoudnessMatchMode,
   type SmartLoopWindows,
   type SweepChannelMode,
   type SweepGeneratorState,
   type SweepToneMode,
+  type TuningAudioContext,
 } from '../audio/index.ts';
 import {
   computeTargetChecksum,
@@ -168,10 +173,16 @@ export interface AppState {
   layer0Filters: PEQFilter[];
   layerA: LayerAState;
   layerB: LayerBFilter[];
+  /** Global linear scaling percentage (0..100%) applied cleanly across active Layer B filters. */
+  layerBStrengthPct: number;
   tunedAtLayerA: LayerAState | null;
   auditionMode: AuditionMode;
   layerBBypassed: boolean;
   preview10Band: boolean;
+  /** Loudness matching mode during A/B comparisons ('auto' | 'off' | 'manual'). */
+  loudnessMatchMode: LoudnessMatchMode;
+  /** Relative tuned-vs-baseline trim (-6..+6 dB) when loudnessMatchMode === 'manual'. */
+  manualMatchDb: number;
   /** Saved routing flags prior to engaging Tuned Sweep Lock; restored on exiting Peak & Dip. */
   sweepLockRestore: { preview10Band: boolean; layerBBypassed: boolean } | null;
   consolidationMode: ConsolidationMode;
@@ -203,6 +214,9 @@ const INITIAL_ENGINE_STATUS: AudioEngineStatus = {
   auditionMode: 'tuned',
   layerBBypassed: false,
   preview10Band: false,
+  tuningContext: 'liveLaras',
+  loudnessMatchMode: 'auto',
+  manualMatchDb: 0,
   refinementHeadroomLocked: false,
   preampFullDb: 0,
   preamp10BandDb: 0,
@@ -366,10 +380,13 @@ const initialState: AppState = {
   layer0Filters: [],
   layerA: DEFAULT_LAYER_A,
   layerB: [],
+  layerBStrengthPct: 100,
   tunedAtLayerA: null,
   auditionMode: 'tuned',
   layerBBypassed: false,
   preview10Band: false,
+  loudnessMatchMode: 'auto',
+  manualMatchDb: 0,
   sweepLockRestore: null,
   consolidationMode: 'full',
   exportConstraints: loadSavedExportConstraints(),
@@ -438,10 +455,13 @@ type Action =
     }
   | { type: 'TOGGLE_LAYER_B'; id: string }
   | { type: 'DELETE_LAYER_B'; id: string }
+  | { type: 'SET_LAYER_B_STRENGTH'; pct: number }
   | { type: 'MARK_LAYER_B_REVIEWED'; id?: string }
   | { type: 'SET_AUDITION_MODE'; mode: AuditionMode }
   | { type: 'SET_LAYER_B_BYPASSED'; bypassed: boolean }
   | { type: 'SET_PREVIEW_10_BAND'; enabled: boolean }
+  | { type: 'SET_LOUDNESS_MATCH_MODE'; mode: LoudnessMatchMode }
+  | { type: 'SET_MANUAL_MATCH_DB'; db: number }
   | { type: 'ENGAGE_SWEEP_LOCK' }
   | { type: 'RELEASE_SWEEP_LOCK' }
   | { type: 'SET_CONSOLIDATION_MODE'; mode: ConsolidationMode }
@@ -532,6 +552,7 @@ function reducer(state: AppState, action: Action): AppState {
           ...f,
           ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
         })),
+        layerBStrengthPct: 100,
         tunedAtLayerA: action.record.tunedAtLayerA ? quantizeLayerA(action.record.tunedAtLayerA) : null,
         masterVolumeNorm: masterDbToSlider(trimDb),
         auditionMode: 'tuned',
@@ -547,6 +568,7 @@ function reducer(state: AppState, action: Action): AppState {
         layer0Filters: [],
         layerA: DEFAULT_LAYER_A,
         layerB: [],
+        layerBStrengthPct: 100,
         tunedAtLayerA: null,
         masterVolumeNorm: DEFAULT_MASTER_VOLUME_NORM,
         auditionMode: 'tuned',
@@ -741,6 +763,20 @@ function reducer(state: AppState, action: Action): AppState {
         preview10Band: action.enabled,
         ...(state.activeSheet !== 'peakDip' ? { sweepLockRestore: null } : {}),
       };
+    case 'SET_LAYER_B_STRENGTH': {
+      const clamped = Number.isFinite(action.pct)
+        ? Math.min(100, Math.max(0, Math.round(action.pct)))
+        : 100;
+      return { ...state, layerBStrengthPct: clamped };
+    }
+    case 'SET_LOUDNESS_MATCH_MODE':
+      return { ...state, loudnessMatchMode: action.mode };
+    case 'SET_MANUAL_MATCH_DB': {
+      const clamped = Number.isFinite(action.db)
+        ? Math.round(Math.min(MANUAL_MATCH_MAX_DB, Math.max(MANUAL_MATCH_MIN_DB, action.db)) * 10) / 10
+        : 0;
+      return { ...state, manualMatchDb: Object.is(clamped, -0) ? 0 : clamped };
+    }
     case 'ENGAGE_SWEEP_LOCK':
       return {
         ...state,
@@ -845,6 +881,8 @@ export interface AppStoreContextValue {
   activeTargetRef: TargetReference;
   activeTargetChecksum: string | null;
   layer0Filters: PEQFilter[];
+  /** Layer B filters scaled by `state.layerBStrengthPct` (0..100%), used 1:1 by audio, graph, and PEQ export. */
+  effectiveLayerB: LayerBFilter[];
   hasRealDfForActiveRig: boolean;
   isBaseTargetActive: boolean;
   hasLayer0Active: boolean;
@@ -876,11 +914,15 @@ export interface AppStoreContextValue {
   ) => void;
   toggleLayerBFilter: (id: string) => void;
   deleteLayerBFilter: (id: string) => void;
+  setLayerBStrengthPct: (pct: number) => void;
   markLayerBReviewed: () => void;
   markLayerBFilterReviewed: (id: string) => void;
   setAuditionMode: (mode: AuditionMode) => void;
   setLayerBBypassed: (bypassed: boolean) => void;
   setPreview10Band: (enabled: boolean) => void;
+  setLoudnessMatchMode: (mode: LoudnessMatchMode) => void;
+  setManualMatchDb: (db: number) => void;
+  pulseBlindSwitchTransition: () => void;
   applyAuditionRouting: (routing: {
     auditionMode: AuditionMode;
     layerBBypassed: boolean;
@@ -1179,9 +1221,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     [state.layerB, state.tunedAtLayerA, state.layerA, layer0Filters, state.engineStatus.sampleRate],
   );
 
+  const effectiveLayerB = useMemo(
+    () => scaleLayerBFilters(state.layerB, state.layerBStrengthPct),
+    [state.layerB, state.layerBStrengthPct],
+  );
+
+  // Context-aware loudness matching:
+  //  - 'compareAB' when Confirm/Blind sheet is open (engages Auto/Off/Manual A/B matching)
+  //  - 'liveLaras' on Laras/Peak&Dip (keeps vocals rock-steady while dragging sliders)
+  const tuningContext: TuningAudioContext =
+    state.activeSheet === 'confirm' ? 'compareAB' : 'liveLaras';
+
   // Deferred EQ inputs for reactive PEQ consolidation so slider drags stay smooth
   const deferredLayerA = useDeferredValue(state.layerA);
-  const deferredLayerB = useDeferredValue(state.layerB);
+  const deferredLayerB = useDeferredValue(effectiveLayerB);
 
   // Reactive hardware-aware Personal PEQ consolidation (NEVER depends on masterVolumeNorm or listeningTrimDb!)
   const consolidationResult = useMemo<ConsolidationResult>(() => {
@@ -1212,7 +1265,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       eqState: {
         layer0Filters,
         layerA: state.layerA,
-        layerBFilters: state.layerB,
+        layerBFilters: effectiveLayerB,
         freqs: DSP_FREQS,
       },
       auditionMode: state.auditionMode,
@@ -1220,17 +1273,23 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       preview10Band: state.preview10Band,
       consolidationMode: state.consolidationMode,
       exportConstraints: state.exportConstraints,
+      tuningContext,
+      loudnessMatchMode: state.loudnessMatchMode,
+      manualMatchDb: state.manualMatchDb,
     });
     dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
   }, [
     layer0Filters,
     state.layerA,
-    state.layerB,
+    effectiveLayerB,
     state.auditionMode,
     state.layerBBypassed,
     state.preview10Band,
     state.consolidationMode,
     state.exportConstraints,
+    tuningContext,
+    state.loudnessMatchMode,
+    state.manualMatchDb,
   ]);
 
   // Debounced persistence of active IEM draft (Layer 0 / A / B / tunedAtLayerA)
@@ -2031,6 +2090,18 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_PREVIEW_10_BAND', enabled });
   }, []);
 
+  const setLoudnessMatchMode = useCallback((mode: LoudnessMatchMode) => {
+    dispatch({ type: 'SET_LOUDNESS_MATCH_MODE', mode });
+  }, []);
+
+  const setManualMatchDb = useCallback((db: number) => {
+    dispatch({ type: 'SET_MANUAL_MATCH_DB', db });
+  }, []);
+
+  const pulseBlindSwitchTransition = useCallback(() => {
+    engineRef.current?.pulseBlindSwitchTransition();
+  }, []);
+
   const applyAuditionRouting = useCallback(
     (routing: { auditionMode: AuditionMode; layerBBypassed: boolean; preview10Band: boolean }) => {
       engineRef.current?.updateRouting(routing);
@@ -2110,6 +2181,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'DELETE_LAYER_B', id });
   }, []);
 
+  const setLayerBStrengthPct = useCallback((pct: number) => {
+    dispatch({ type: 'SET_LAYER_B_STRENGTH', pct });
+  }, []);
+
   const markLayerBReviewed = useCallback(() => {
     draftDirtyRef.current = true;
     dispatch({ type: 'MARK_LAYER_B_REVIEWED' });
@@ -2145,7 +2220,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
       const rawFR = state.activeIem.rawFR;
       const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
-      const effectiveMode: ConsolidationMode = state.layerB.some(
+      const effectiveMode: ConsolidationMode = effectiveLayerB.some(
         (f) => f.enabled && Math.abs(f.gain) > 1e-9,
       )
         ? state.consolidationMode
@@ -2153,9 +2228,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const consolidated = consolidatePEQ({
         layer0Filters,
         layerA: savedLayerA,
-        layerBFilters: state.layerB,
+        layerBFilters: effectiveLayerB,
         freqs: DSP_FREQS,
         mode: effectiveMode,
+        constraints: state.exportConstraints,
         sampleRate: sr,
       });
 
@@ -2185,7 +2261,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         rawFR: serializeFRCurve(rawFR),
         layer0Filters: layer0Filters.map((f) => ({ ...f })),
         layerA: savedLayerA,
-        layerB: state.layerB.map((f) => ({
+        layerB: effectiveLayerB.map((f) => ({
           ...f,
           ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
         })),
@@ -2225,9 +2301,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       flushPendingWrites,
       state.activeIem,
       state.layerA,
-      state.layerB,
+      effectiveLayerB,
       state.tunedAtLayerA,
       state.consolidationMode,
+      state.exportConstraints,
       state.sessions.length,
       layer0Filters,
       activeTargetRef,
@@ -2297,6 +2374,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       activeTargetRef,
       activeTargetChecksum,
       layer0Filters,
+      effectiveLayerB,
       hasRealDfForActiveRig,
       isBaseTargetActive,
       hasLayer0Active,
@@ -2321,11 +2399,15 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       updateLayerBFilter,
       toggleLayerBFilter,
       deleteLayerBFilter,
+      setLayerBStrengthPct,
       markLayerBReviewed,
       markLayerBFilterReviewed,
       setAuditionMode,
       setLayerBBypassed,
       setPreview10Band,
+      setLoudnessMatchMode,
+      setManualMatchDb,
+      pulseBlindSwitchTransition,
       applyAuditionRouting,
       setConsolidationMode,
       setExportConstraints,
@@ -2361,6 +2443,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       activeTargetRef,
       activeTargetChecksum,
       layer0Filters,
+      effectiveLayerB,
       hasRealDfForActiveRig,
       isBaseTargetActive,
       hasLayer0Active,
@@ -2385,11 +2468,15 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       updateLayerBFilter,
       toggleLayerBFilter,
       deleteLayerBFilter,
+      setLayerBStrengthPct,
       markLayerBReviewed,
       markLayerBFilterReviewed,
       setAuditionMode,
       setLayerBBypassed,
       setPreview10Band,
+      setLoudnessMatchMode,
+      setManualMatchDb,
+      pulseBlindSwitchTransition,
       applyAuditionRouting,
       setConsolidationMode,
       setExportConstraints,

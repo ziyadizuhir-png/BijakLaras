@@ -13,6 +13,7 @@ import {
   evaluateStartTopEndMarkers,
   getDoubleBoostHint,
   getLayerBCountNotice,
+  isCancellationDipZone,
   isLayerBFilterStale,
   LAYER_B_BOUNDS,
   MAX_LAYER_B_FILTERS,
@@ -68,6 +69,7 @@ function formatHz(hz: number): string {
 }
 
 const NUDGE_RATIO = Math.pow(2, 1 / 24); // ~1/24 octave fine nudge
+const AUTO_SWEEP_OCTAVES_PER_SEC = 0.1; // Gentle ~10 seconds per octave log sweep
 
 /**
  * Guided Post-EQ Peak & Dip Sheet (Fasa 2):
@@ -83,6 +85,7 @@ export function PeakDipSheet() {
     sweepState,
     dspFreqs,
     layer0Filters,
+    effectiveLayerB,
     layerBStale,
     setActiveSheet,
     setMasterVolumeNorm,
@@ -99,6 +102,7 @@ export function PeakDipSheet() {
     updateLayerBFilter,
     toggleLayerBFilter,
     deleteLayerBFilter,
+    setLayerBStrengthPct,
     markLayerBReviewed,
     markLayerBFilterReviewed,
     setLayerBBypassed,
@@ -113,6 +117,7 @@ export function PeakDipSheet() {
 
   const [fullRange, setFullRange] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
+  const [autoSweeping, setAutoSweeping] = useState(false);
   const [workspaceMode, setWorkspaceMode] = useState<'scan' | 'refine'>('scan');
   const [expandedFilterId, setExpandedFilterId] = useState<string | null>(null);
   const [showDipCaution, setShowDipCaution] = useState(false);
@@ -143,6 +148,7 @@ export function PeakDipSheet() {
   // Keep refinement headroom lock synchronized with whether a filter is actively being refined
   useEffect(() => {
     if (!open) {
+      setAutoSweeping(false);
       setWorkspaceMode('scan');
       setExpandedFilterId(null);
       setLocalSweepBounds(null);
@@ -170,6 +176,35 @@ export function PeakDipSheet() {
   const maxHz = localSweepBounds ? localSweepBounds.maxHz : baseMaxHz;
   const clampedFc = Math.max(minHz, Math.min(maxHz, sweepState.fcHz));
 
+  const autoSweepFreqRef = useRef<number>(clampedFc);
+  autoSweepFreqRef.current = clampedFc;
+
+  // Gentle log-rate Auto-Sweep loop (~10 s/octave); stops cleanly on pause, range end, or touch
+  useEffect(() => {
+    if (!autoSweeping || !open || !sweepState.isPlaying || sweepState.neighborActive) {
+      return;
+    }
+    let rafId = 0;
+    let lastTs = performance.now();
+    let currentHz = autoSweepFreqRef.current;
+
+    const tick = (now: number) => {
+      const dtSec = Math.max(0, Math.min(0.1, (now - lastTs) / 1000));
+      lastTs = now;
+      currentHz = currentHz * Math.pow(2, dtSec * AUTO_SWEEP_OCTAVES_PER_SEC);
+      if (currentHz >= maxHz) {
+        setSweepFrequency(Math.round(maxHz));
+        setAutoSweeping(false);
+        return;
+      }
+      setSweepFrequency(Math.round(currentHz));
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [autoSweeping, open, sweepState.isPlaying, sweepState.neighborActive, maxHz, setSweepFrequency]);
+
   // Evaluate Start -> Top -> End markers for both Peak and Dip bounds
   const stePeakEval = useMemo(() => {
     if (markerStartHz === null || markerTopHz === null || markerEndHz === null) return null;
@@ -194,6 +229,7 @@ export function PeakDipSheet() {
   }, [markerStartHz, markerTopHz, markerEndHz, activeSampleRate]);
 
   const handleToggleFullRange = () => {
+    setAutoSweeping(false);
     setLocalSweepBounds(null);
     const next = !fullRange;
     setFullRange(next);
@@ -222,6 +258,7 @@ export function PeakDipSheet() {
   );
 
   const handleScrubPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    setAutoSweeping(false);
     e.currentTarget.setPointerCapture(e.pointerId);
     updateFreqFromClientX(e.clientX);
   };
@@ -238,6 +275,7 @@ export function PeakDipSheet() {
   };
 
   const nudgeFreq = (dir: -1 | 1) => {
+    setAutoSweeping(false);
     const factor = dir === 1 ? NUDGE_RATIO : 1 / NUDGE_RATIO;
     const nextHz = Math.round(Math.max(minHz, Math.min(maxHz, clampedFc * factor)));
     setSweepFrequency(nextHz);
@@ -252,30 +290,55 @@ export function PeakDipSheet() {
       nudgeFreq(-1);
     } else if (e.key === 'PageUp') {
       e.preventDefault();
+      setAutoSweeping(false);
       const nextHz = Math.round(Math.min(maxHz, clampedFc * Math.pow(NUDGE_RATIO, 5)));
       setSweepFrequency(nextHz);
     } else if (e.key === 'PageDown') {
       e.preventDefault();
+      setAutoSweeping(false);
       const nextHz = Math.round(Math.max(minHz, clampedFc / Math.pow(NUDGE_RATIO, 5)));
       setSweepFrequency(nextHz);
     } else if (e.key === 'Home') {
       e.preventDefault();
+      setAutoSweeping(false);
       setSweepFrequency(minHz);
     } else if (e.key === 'End') {
       e.preventDefault();
+      setAutoSweeping(false);
       setSweepFrequency(maxHz);
     }
   };
 
   const handleTogglePlayTone = () => {
     if (sweepState.isPlaying) {
+      setAutoSweeping(false);
       stopSweep();
     } else {
       void startSweep(clampedFc, sweepState.toneMode);
     }
   };
 
+  const handleToggleAutoSweep = () => {
+    if (autoSweeping) {
+      setAutoSweeping(false);
+      return;
+    }
+    if (sweepState.neighborActive) {
+      setSweepNeighborActive(false);
+    }
+    const startHz = clampedFc >= maxHz - 50 ? minHz : clampedFc;
+    setSweepFrequency(Math.round(startHz));
+    if (!sweepState.isPlaying) {
+      void startSweep(Math.round(startHz), sweepState.toneMode).then(() => {
+        setAutoSweeping(true);
+      });
+    } else {
+      setAutoSweeping(true);
+    }
+  };
+
   const handleToggleNeighbor = () => {
+    setAutoSweeping(false);
     const next = !sweepState.neighborActive;
     setLocalSweepBounds(null);
     if (next && markerTopHz !== null) {
@@ -607,7 +670,7 @@ export function PeakDipSheet() {
               type="button"
               aria-pressed={sweepState.isPlaying}
               onClick={handleTogglePlayTone}
-              className={`h-8 px-3 rounded-xl text-[12px] font-semibold transition active:scale-[0.97] ${
+              className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold transition active:scale-[0.97] ${
                 sweepState.isPlaying
                   ? 'bg-[var(--color-caution)] text-black'
                   : 'bg-[var(--color-accent-solid)] text-white'
@@ -618,9 +681,22 @@ export function PeakDipSheet() {
 
             <button
               type="button"
+              aria-pressed={autoSweeping}
+              onClick={handleToggleAutoSweep}
+              className={`h-8 px-2 rounded-xl text-[11px] font-semibold border transition active:scale-[0.97] ${
+                autoSweeping
+                  ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-accent)]'
+                  : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)]'
+              }`}
+            >
+              {autoSweeping ? ms.peakDipSheet.autoSweepStop : ms.peakDipSheet.autoSweepStart}
+            </button>
+
+            <button
+              type="button"
               aria-pressed={sweepState.neighborActive}
               onClick={handleToggleNeighbor}
-              className={`h-8 px-2.5 rounded-xl text-[12px] font-semibold border transition active:scale-[0.97] ${
+              className={`h-8 px-2 rounded-xl text-[11px] font-semibold border transition active:scale-[0.97] ${
                 sweepState.neighborActive
                   ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-accent)]'
                   : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)]'
@@ -1227,6 +1303,13 @@ export function PeakDipSheet() {
                       </div>
                     </div>
 
+                    {activeFilter.kind === 'dip' &&
+                      isCancellationDipZone(activeFilter.fc, activeFilter.q, activeFilter.gain) && (
+                        <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3 py-2 text-[11px] leading-snug text-[var(--color-caution)]">
+                          {ms.peakDipSheet.cancellationDipNotice}
+                        </div>
+                      )}
+
                     <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
                       {ms.peakDipSheet.refineLockNote}
                     </p>
@@ -1260,11 +1343,33 @@ export function PeakDipSheet() {
           </div>
         )}
 
-      {/* Layer B-Only Music Verification (Sebelum vs Selepas) */}
-      <section className="space-y-2 pt-1">
+      {/* Layer B-Only Music Verification (Sebelum vs Selepas + 0–100% Strength) */}
+      <section className="space-y-2.5 pt-1">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
           {ms.peakDipSheet.musicCheckHeading}
         </h2>
+        {state.layerB.length > 0 && (
+          <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] tabular-nums">
+              <span className="text-[var(--color-text-muted)]">
+                {ms.peakDipSheet.strengthLabel}
+              </span>
+              <span className="font-semibold text-[var(--color-text-primary)]">
+                {state.layerBStrengthPct}%
+              </span>
+            </div>
+            <input
+              type="range"
+              aria-label={ms.peakDipSheet.strengthLabel}
+              min={0}
+              max={100}
+              step={5}
+              value={state.layerBStrengthPct}
+              onChange={(e) => setLayerBStrengthPct(Number(e.target.value))}
+              className="w-full accent-[var(--color-accent)]"
+            />
+          </div>
+        )}
         {state.track ? (
           <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
             <button
@@ -1304,7 +1409,7 @@ export function PeakDipSheet() {
         isActiveIem={true}
         layer0Filters={layer0Filters}
         layerA={state.layerA}
-        layerBFilters={state.layerB}
+        layerBFilters={effectiveLayerB}
         freqs={dspFreqs}
         sampleRate={state.engineStatus.sampleRate}
         mode={state.consolidationMode}
