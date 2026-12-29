@@ -3,7 +3,7 @@
  *
  * Signal Topology (Single Shared Chain for Music AND Post-EQ Sweep/Peak-Dip):
  *   Input Bus:
- *     - Music Player (AudioBufferSourceNode) -> trackTrimGain (-19 dBFS RMS norm)
+ *     - Music Player (AudioBufferSourceNode) -> trackTrimGain (-14 dBFS RMS norm) -> musicMakeupGain (recovers EQ preamp/floor loss, music-only)
  *     - Sweep/Peak-Dip Input Bus (hook for Phase 3) -> sweepTrimGain (-28 dBFS + bounded offset)
  *     -> preEqSum
  *     -> Dual Parallel EQ Branches (smooth ~22ms crossfade):
@@ -14,7 +14,7 @@
  *            branchBPreamp -> preview10BandRack (<=10-band consolidated PEQ)
  *            -> branchBCrossfade
  *     -> postEqSum
- *     -> abLoudnessMatchGain (200 Hz–4 kHz midband RMS match)
+ *     -> abLoudnessMatchGain (ITU-R BS.1770-4 K-weighted A/B loudness match)
  *     -> masterVolumeGain (log -40 dB..0 dB, mute at left — ENGINE ONLY)
  *     -> safetyLimiter (DynamicsCompressorNode ~ -0.5 dBFS)
  *     -> clipGuard (WaveShaperNode ceiling at -0.5 dBFS)
@@ -44,6 +44,7 @@ import {
 import {
   analyzeTrackLoudness,
   buildRoutingSnapshot,
+  computeMusicMakeupDb,
   dbToLinear,
   DEFAULT_TRACK_TARGET_RMS_DB,
   masterDbToLinear,
@@ -210,6 +211,7 @@ export class BijakLarasAudioEngine {
 
   // Shared bus nodes
   private trackTrimGain: GainNode | null = null;
+  private musicMakeupGain: GainNode | null = null;
   private sweepInputGain: GainNode | null = null;
   private sweepTrimGain: GainNode | null = null;
   private sweepGateGain: GainNode | null = null;
@@ -248,7 +250,7 @@ export class BijakLarasAudioEngine {
   private loadSessionId = 0;
 
   // Engine monitoring controls (never in DSP math)
-  private masterVolumeDb = sliderToMasterDb(0.8);
+  private masterVolumeDb = sliderToMasterDb(0.9);
   private sweepOffsetDb = 0;
 
   // Active EQ state
@@ -267,6 +269,7 @@ export class BijakLarasAudioEngine {
   private tunedSweepLockSnapshot: { preview10Band: boolean; layerBBypassed: boolean } | null = null;
   private lockedBranchAPreampDb: number | null = null;
   private lockedAbMatchDb: number | null = null;
+  private lockedMusicMakeupDb: number | null = null;
   private lastSnapshot: RoutingSnapshot | null = null;
   private lastConsolidationSig: string | null = null;
   private lastConsolidationResult: ConsolidationResult | null = null;
@@ -346,6 +349,9 @@ export class BijakLarasAudioEngine {
     this.trackTrimGain = ctx.createGain();
     this.trackTrimGain.gain.value = this.trackNormalizeEnabled ? dbToLinear(this.trackTrimDb) : 1;
 
+    this.musicMakeupGain = ctx.createGain();
+    this.musicMakeupGain.gain.value = 1;
+
     this.sweepInputGain = ctx.createGain();
     this.sweepInputGain.gain.value = 1;
 
@@ -366,7 +372,9 @@ export class BijakLarasAudioEngine {
     this.preEqSum.gain.value = 1;
 
     // Wire both music & sweep inputs into the single shared pre-EQ sum node
-    this.trackTrimGain.connect(this.preEqSum);
+    // (musicMakeupGain sits ONLY on the music bus so sweep calibration stays untouched)
+    this.trackTrimGain.connect(this.musicMakeupGain);
+    this.musicMakeupGain.connect(this.preEqSum);
     this.sweepInputGain.connect(this.sweepTrimGain);
     this.sweepTrimGain.connect(this.sweepGateGain);
     this.sweepGateGain.connect(this.sweepSafetyCeiling);
@@ -375,8 +383,8 @@ export class BijakLarasAudioEngine {
     // Branch A: Enjin Penuh (Layer 0 + Layer A -> Layer B)
     this.branchAPreamp = ctx.createGain();
     this.branchATonalRack = workletReady
-      ? createWorkletRack(ctx, 14)
-      : createFallbackBiquadRack(ctx, 14);
+      ? createWorkletRack(ctx, 16)
+      : createFallbackBiquadRack(ctx, 16);
     this.branchALayerBRack = workletReady
       ? createWorkletRack(ctx, 10)
       : createFallbackBiquadRack(ctx, 10);
@@ -630,8 +638,14 @@ export class BijakLarasAudioEngine {
   /**
    * Configures a seamless stereo-crossfaded loop window (Smart Loop; null = full track loop).
    * Always rebuilds the crossfaded loop slice cleanly with a short 18 ms fade-in while playing.
+   * When `restartFromWindowStart` is true, jumps to `loopStartSec` even if current playback
+   * position already falls within the window.
    */
-  public setLoopWindow(startSec: number, endSec: number | null): void {
+  public setLoopWindow(
+    startSec: number,
+    endSec: number | null,
+    restartFromWindowStart: boolean = false,
+  ): void {
     const duration = this.audioBuffer?.duration ?? 0;
     this.loopStartSec = Math.max(0, startSec);
     this.loopEndSec =
@@ -643,7 +657,8 @@ export class BijakLarasAudioEngine {
 
     const currentPos = this.getCurrentTimeSec();
     const effectiveEnd = this.loopEndSec ?? duration;
-    const insideWindow = currentPos >= this.loopStartSec && currentPos < effectiveEnd;
+    const insideWindow =
+      !restartFromWindowStart && currentPos >= this.loopStartSec && currentPos < effectiveEnd;
 
     if (this.isPlaying) {
       this.playOffsetSec = insideWindow ? currentPos : this.loopStartSec;
@@ -656,12 +671,29 @@ export class BijakLarasAudioEngine {
   public setTrackNormalizeEnabled(enabled: boolean): void {
     this.trackNormalizeEnabled = enabled;
     this.updateTrackTrimNode();
+    this.updateMusicMakeupNode();
   }
 
   private updateTrackTrimNode(): void {
     if (!this.ctx || !this.trackTrimGain) return;
     const target = this.trackNormalizeEnabled ? dbToLinear(this.trackTrimDb) : 1;
     this.trackTrimGain.gain.setTargetAtTime(target, this.ctx.currentTime, PARAM_TAU_SEC);
+  }
+
+  private updateMusicMakeupNode(): void {
+    if (!this.ctx || !this.musicMakeupGain) return;
+    const makeupDb =
+      this.refinementHeadroomLocked && this.lockedMusicMakeupDb !== null
+        ? this.lockedMusicMakeupDb
+        : computeMusicMakeupDb(
+            this.lastSnapshot?.refFloorMidbandDb ?? 0,
+            this.trackNormalizeEnabled,
+          );
+    this.musicMakeupGain.gain.setTargetAtTime(
+      dbToLinear(makeupDb),
+      this.ctx.currentTime,
+      PARAM_TAU_SEC,
+    );
   }
 
   /**
@@ -801,12 +833,17 @@ export class BijakLarasAudioEngine {
       }
       this.lockedBranchAPreampDb = this.lastSnapshot?.branches.fullEngine.preampDb ?? 0;
       this.lockedAbMatchDb = this.lastSnapshot?.active.abMatchDb ?? 0;
+      this.lockedMusicMakeupDb = computeMusicMakeupDb(
+        this.lastSnapshot?.refFloorMidbandDb ?? 0,
+        this.trackNormalizeEnabled,
+      );
       this.refinementHeadroomLocked = true;
       this.applyRoutingToGraph();
     } else {
       this.refinementHeadroomLocked = false;
       this.lockedBranchAPreampDb = null;
       this.lockedAbMatchDb = null;
+      this.lockedMusicMakeupDb = null;
       this.applyRoutingToGraph();
     }
   }
@@ -930,6 +967,7 @@ export class BijakLarasAudioEngine {
       this.branchBCrossfade.gain.linearRampToValueAtTime(0, now + CROSSFADE_SEC);
 
       this.abLoudnessMatchGain.gain.setTargetAtTime(dbToLinear(lockedMatchDb), now, PARAM_TAU_SEC);
+      this.updateMusicMakeupNode();
       return;
     }
 
@@ -1036,12 +1074,13 @@ export class BijakLarasAudioEngine {
     this.branchBCrossfade.gain.setValueAtTime(this.branchBCrossfade.gain.value, now);
     this.branchBCrossfade.gain.linearRampToValueAtTime(useBranchB ? 1 : 0, now + CROSSFADE_SEC);
 
-    // Apply A/B Loudness Match gain
+    // Apply A/B Loudness Match gain and music-only EQ floor makeup gain
     this.abLoudnessMatchGain.gain.setTargetAtTime(
       dbToLinear(snapshot.active.abMatchDb),
       now,
       PARAM_TAU_SEC,
     );
+    this.updateMusicMakeupNode();
   }
 
   public getCurrentTimeSec(): number {

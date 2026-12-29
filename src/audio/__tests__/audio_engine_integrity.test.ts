@@ -5,8 +5,10 @@ import {
   createLogGrid,
   DEFAULT_LAYER_A,
   getConsolidationCacheStats,
+  layerAToFilters,
 } from '../../dsp/index.ts';
 import { BijakLarasAudioEngine } from '../audioEngine.ts';
+import { buildWorkletSlotCoeffs } from '../rbjEqWorklet.ts';
 
 function createMockAudioBuffer(labelValue: number, durationSec: number): AudioBuffer {
   const samples = new Float32Array(2048).fill(labelValue);
@@ -227,5 +229,47 @@ describe('Phase 1 Audio Engine Integrity: Decode Cancellation, Atomic Routing & 
       preview10Band: true,
       layerBBypassed: true,
     });
+  });
+
+  it('restarts playback offset at loopStartSec when setLoopWindow is called with restartFromWindowStart = true', async () => {
+    const engine = new BijakLarasAudioEngine();
+    const buf = createMockAudioBuffer(0.2, 120);
+    const mockCtx = {
+      sampleRate: 48000,
+      currentTime: 0,
+      state: 'running',
+      resume: vi.fn(async () => {}),
+      decodeAudioData: vi.fn(async () => buf),
+      close: vi.fn(async () => {}),
+    } as unknown as AudioContext;
+    vi.spyOn(engine, 'ensureContext').mockResolvedValue(mockCtx);
+
+    await engine.loadAudioFile(createFakeFile('excerpt-test.flac'));
+    engine.seek(35);
+    expect(engine.getCurrentTimeSec()).toBe(35);
+
+    // Without restartFromWindowStart, staying inside [30, 42] keeps offset at 35
+    engine.setLoopWindow(30, 42, false);
+    expect(engine.getCurrentTimeSec()).toBe(35);
+
+    // With restartFromWindowStart = true (used by Blind A/B auto-excerpt), jumps cleanly to 30
+    engine.setLoopWindow(30, 42, true);
+    expect(engine.getCurrentTimeSec()).toBe(30);
+  });
+
+  it('preserves all 15 tonal filters (10-band Layer 0 + 5 Layer A biquads including Air) in 16-slot tonal rack', () => {
+    const layer0 = Array.from({ length: 10 }, (_, idx) => ({
+      id: `l0-${idx}`,
+      enabled: true,
+      type: 'PK' as const,
+      fc: 60 * Math.pow(1.5, idx),
+      gain: idx % 2 === 0 ? 1.5 : -1.5,
+      q: 1.4,
+    }));
+    const layerAFilters = layerAToFilters({ bass: 2.0, tilt: 1.0, vocal: 1.0, air: 2.0 });
+    expect(layerAFilters).toHaveLength(5);
+
+    const slots = buildWorkletSlotCoeffs([...layer0, ...layerAFilters], 48000, 16);
+    expect(slots).toHaveLength(15);
   });
 });

@@ -189,7 +189,7 @@ export interface AppState {
   toastMessage: string | null;
 }
 
-const DEFAULT_MASTER_VOLUME_NORM = 0.8; // ~ -8 dB safe startup level
+const DEFAULT_MASTER_VOLUME_NORM = 0.9; // ~ -4 dB comfortable startup level with +4 dB upward room
 const DEFAULT_LISTENING_TRIM_DB = sanitizeListeningTrimDb(sliderToMasterDb(DEFAULT_MASTER_VOLUME_NORM));
 const DSP_FREQS = createLogGrid(DEFAULT_MIN_HZ, DEFAULT_MAX_HZ, DEFAULT_PPO);
 const DRAFT_DEBOUNCE_MS = 350;
@@ -859,12 +859,17 @@ export interface AppStoreContextValue {
   setAuditionMode: (mode: AuditionMode) => void;
   setLayerBBypassed: (bypassed: boolean) => void;
   setPreview10Band: (enabled: boolean) => void;
+  applyAuditionRouting: (routing: {
+    auditionMode: AuditionMode;
+    layerBBypassed: boolean;
+    preview10Band: boolean;
+  }) => void;
   setConsolidationMode: (mode: ConsolidationMode) => void;
   setExportConstraints: (constraints: ExportHardwareConstraints) => void;
   setMasterVolumeNorm: (norm01: number) => void;
   setSweepOffsetDb: (offsetDb: number) => void;
   setTrackNormalizeEnabled: (enabled: boolean) => void;
-  selectLoopPreset: (preset: LoopPreset) => void;
+  selectLoopPreset: (preset: LoopPreset, options?: { restartFromWindowStart?: boolean }) => void;
   shiftActiveLoopWindow: (deltaSec: number) => void;
   flushPendingWrites: () => Promise<void>;
   loadAudioFile: (file: File) => Promise<void>;
@@ -1764,12 +1769,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const engine = engineRef.current;
     if (!engine || !state.track) return;
     sweepGenRef.current?.stop();
-    if (!state.isPlaying) {
+    if (!engine.getStatus().isPlaying) {
       await engine.play();
       dispatch({ type: 'SET_PLAYING', isPlaying: true });
       dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
     }
-  }, [state.isPlaying, state.track]);
+  }, [state.track]);
 
   const togglePlayPause = useCallback(async () => {
     const engine = engineRef.current;
@@ -1799,7 +1804,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const selectLoopPreset = useCallback(
-    (preset: LoopPreset) => {
+    (preset: LoopPreset, options?: { restartFromWindowStart?: boolean }) => {
       const engine = engineRef.current;
       if (!state.track || !engine) {
         showToast('Muat naik lagu lokal dahulu untuk gunakan Smart Loop.');
@@ -1809,14 +1814,15 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         showToast('Menganalisis segmen Smart Loop FFT...');
         return;
       }
+      const restart = options?.restartFromWindowStart === true;
       dispatch({ type: 'SET_LOOP_PRESET', preset });
       if (preset === 'full') {
-        engine.setLoopWindow(0, null);
+        engine.setLoopWindow(0, null, restart);
         return;
       }
       const win = state.loopWindows?.[preset];
       if (win) {
-        engine.setLoopWindow(win.startSec, win.endSec);
+        engine.setLoopWindow(win.startSec, win.endSec, restart);
         dispatch({ type: 'SET_CURRENT_TIME', sec: engine.getCurrentTimeSec() });
       }
     },
@@ -1930,6 +1936,16 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const setPreview10Band = useCallback((enabled: boolean) => {
     dispatch({ type: 'SET_PREVIEW_10_BAND', enabled });
   }, []);
+
+  const applyAuditionRouting = useCallback(
+    (routing: { auditionMode: AuditionMode; layerBBypassed: boolean; preview10Band: boolean }) => {
+      engineRef.current?.updateRouting(routing);
+      dispatch({ type: 'SET_PREVIEW_10_BAND', enabled: routing.preview10Band });
+      dispatch({ type: 'SET_LAYER_B_BYPASSED', bypassed: routing.layerBBypassed });
+      dispatch({ type: 'SET_AUDITION_MODE', mode: routing.auditionMode });
+    },
+    [],
+  );
 
   const setConsolidationMode = useCallback((mode: ConsolidationMode) => {
     dispatch({ type: 'SET_CONSOLIDATION_MODE', mode });
@@ -2211,6 +2227,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setAuditionMode,
       setLayerBBypassed,
       setPreview10Band,
+      applyAuditionRouting,
       setConsolidationMode,
       setExportConstraints,
       setMasterVolumeNorm,
@@ -2274,6 +2291,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setAuditionMode,
       setLayerBBypassed,
       setPreview10Band,
+      applyAuditionRouting,
       setConsolidationMode,
       setExportConstraints,
       setMasterVolumeNorm,

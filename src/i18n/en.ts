@@ -66,7 +66,13 @@ export const en: AppDictionary = {
   blindAB: {
     title: 'Blind A vs B Test',
     subtitle: 'Listen and pick whichever sounds more natural without seeing the labels.',
+    catchTrialHint:
+      'One control trial may intentionally match — choose No Difference if both sound identical.',
+    flatLayerANotice:
+      'All 4 tuning sliders are still at Neutral (0 dB), so Option A and B will sound identical. You can skip the blind test.',
     excerptLabel: 'Test Excerpt',
+    autoExcerptBadge: (presetLabel: string) => `Auto Excerpt · ${presetLabel}`,
+    autoExcerptAnalyzing: 'Auto Excerpt · Analyzing…',
     tasteIsolationNote:
       'This taste check compares Base vs Layer A only (Peak & Dip is temporarily bypassed).',
     trialProgress: (current: number, total: number) => `Trial ${current}/${total}`,
@@ -233,7 +239,7 @@ export const en: AppDictionary = {
     dspModeFallbackNote:
       'AudioWorklet is unavailable in this browser — shelf slopes fall back to native BiquadFilterNode.',
     trackNormLabel: 'Track Loudness Trim',
-    trackNormDesc: 'Normalize track digital loudness (~ -19 dBFS RMS) with a -1.0 dBFS peak ceiling.',
+    trackNormDesc: 'Normalize track digital loudness (~ -14 dBFS RMS) with a -1.0 dBFS peak ceiling.',
     osDspReminder: 'Tip: Turn off Dolby Atmos, DTS, or phone system EQ before tuning.',
     targetHeading: 'JM-1 Base Target & DF Reference',
     targetDesc:

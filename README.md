@@ -34,7 +34,7 @@ Mainkan fail muzik lokal (FLAC, WAV, MP3) terus dalam aplikasi bersama **Smart L
 
 **Kawalan Volume Konsisten (Enjin Sahaja):**
 - Satu **Master Volume Slider** nipis berstruktur logaritma (`-40 dB` hingga `0 dB`, *mute* di hujung kiri) diletakkan di zon pasif atas dan juga dalam helaian **Peak & Dip**.
-- Menyokong **Track Loudness Trim** (`-19 dBFS RMS`) serta menyimpan `listeningTrimDb` mengikut IEM. Muzik dijeda secara automatik apabila bertukar IEM untuk mengelakkan lonjakan kelantangan mengejut.
+- Menyokong **Track Loudness Trim** (`-14 dBFS RMS`) serta menyimpan `listeningTrimDb` mengikut IEM. Muzik dijeda secara automatik apabila bertukar IEM untuk mengelakkan lonjakan kelantangan mengejut.
 - Nilai volume ini **tidak pernah dimasukkan** ke dalam matematik DSP, `Auto-Preamp`, `My Sound`, atau fail `.txt` eksport.
 
 ### 3. Semak Peak & Dip (Post-EQ — Smartphone-First)

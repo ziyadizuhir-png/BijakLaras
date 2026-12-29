@@ -14,7 +14,9 @@ import {
   buildRoutingSnapshot,
   buildWorkletSlotCoeffs,
   computeABMatchGainDb,
+  computeMusicMakeupDb,
   computeTrackLoudnessTrimDb,
+  DEFAULT_TRACK_TARGET_RMS_DB,
   masterDbToLinear,
   masterDbToSlider,
   sliderToMasterDb,
@@ -253,5 +255,45 @@ describe('A/B midband loudness matching & buildRoutingSnapshot', () => {
       expect(slots[i]!.a1).toBe(exact.a1);
       expect(slots[i]!.a2).toBe(exact.a2);
     }
+  });
+
+  it('targets -14 dBFS RMS by default and computes bounded music-only EQ makeup gain without biasing A/B', () => {
+    expect(DEFAULT_TRACK_TARGET_RMS_DB).toBe(-14);
+
+    // Bounded makeup gain: recovers negative refFloorMidbandDb up to +6 dB (normalized) or +3 dB (unnormalized)
+    expect(computeMusicMakeupDb(0, true)).toBe(0);
+    expect(computeMusicMakeupDb(2.5, true)).toBe(0);
+    expect(computeMusicMakeupDb(-4.2, true)).toBeCloseTo(4.2, 6);
+    expect(computeMusicMakeupDb(-11.0, true)).toBe(6.0);
+    expect(computeMusicMakeupDb(-11.0, false)).toBe(3.0);
+
+    // Blind A/B invariance: refFloorMidbandDb is identical between jm1Base and tuned (layerBBypass)
+    const snapA = buildRoutingSnapshot({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      auditionMode: 'jm1Base',
+      layerBBypassed: true,
+      preview10Band: false,
+      sampleRate: 48000,
+    });
+    const snapB = buildRoutingSnapshot({
+      layer0Filters: layer0,
+      layerA,
+      layerBFilters: layerB,
+      freqs,
+      auditionMode: 'tuned',
+      layerBBypassed: true,
+      preview10Band: false,
+      sampleRate: 48000,
+    });
+
+    expect(snapA.refFloorMidbandDb).toBe(snapB.refFloorMidbandDb);
+    expect(snapA.refFloorMidbandDb).toBeLessThan(0);
+    expect(computeMusicMakeupDb(snapA.refFloorMidbandDb, true)).toBe(
+      computeMusicMakeupDb(snapB.refFloorMidbandDb, true),
+    );
+    expect(computeMusicMakeupDb(snapA.refFloorMidbandDb, true)).toBeGreaterThan(0);
   });
 });

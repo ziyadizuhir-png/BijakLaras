@@ -30,10 +30,14 @@ import {
 export const MASTER_MIN_DB = -40;
 export const MASTER_MAX_DB = 0;
 
-export const DEFAULT_TRACK_TARGET_RMS_DB = -19;
+export const DEFAULT_TRACK_TARGET_RMS_DB = -14;
 export const DEFAULT_TRACK_MIN_TRIM_DB = -12;
-export const DEFAULT_TRACK_MAX_TRIM_DB = 6;
+export const DEFAULT_TRACK_MAX_TRIM_DB = 9;
 export const DEFAULT_TRACK_PEAK_CEILING_DB = -1.0;
+
+/** Max safe engine-only makeup gain on music bus to recover EQ preamp/floor attenuation. */
+export const MAX_MUSIC_MAKEUP_NORM_DB = 6.0;
+export const MAX_MUSIC_MAKEUP_RAW_DB = 3.0;
 
 export type AuditionMode = 'raw' | 'jm1Base' | 'tuned';
 export type ActiveBranchKey = 'raw' | 'jm1Base' | 'fullEngine' | 'layerBBypass' | 'preview10Band';
@@ -83,6 +87,8 @@ export interface RoutingSnapshot {
   consolidationMode: ConsolidationMode;
   consolidation: ConsolidationResult;
   activeBranch: ActiveBranchKey;
+  /** Lowest K-weighted post-preamp loudness (dB) among active A/B comparison branches. */
+  refFloorMidbandDb: number;
   branches: Record<ActiveBranchKey, RoutingBranchConfig>;
   active: RoutingBranchConfig;
 }
@@ -261,6 +267,26 @@ export function computeABMatchGainDb(
 }
 
 /**
+ * Computes safe engine-only makeup gain (dB) on the music input bus to recover midband
+ * loudness lost to Auto-Preamp + A/B loudness-floor attenuation.
+ *
+ * Strictly music-only (never applied to sweep tones, never alters A vs B relative loudness,
+ * and never enters DSP / Auto-Preamp / PEQ exports). Downstream safetyLimiter (-0.5 dBFS)
+ * and clipGuard (-0.5 dBFS) protect against rare single-band peaks.
+ */
+export function computeMusicMakeupDb(
+  refFloorMidbandDb: number,
+  trackNormalizeEnabled: boolean,
+): number {
+  if (!Number.isFinite(refFloorMidbandDb) || refFloorMidbandDb >= 0) {
+    return 0;
+  }
+  const maxMakeup = trackNormalizeEnabled ? MAX_MUSIC_MAKEUP_NORM_DB : MAX_MUSIC_MAKEUP_RAW_DB;
+  const makeup = clamp(-refFloorMidbandDb, 0, maxMakeup);
+  return Object.is(makeup, -0) ? 0 : makeup;
+}
+
+/**
  * Builds a complete, deterministic routing snapshot for every audition branch
  * (`raw`, `jm1Base`, `fullEngine`, `layerBBypass`, `preview10Band`) at the real
  * AudioContext `sampleRate`.
@@ -388,6 +414,7 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
     consolidationMode,
     consolidation,
     activeBranch,
+    refFloorMidbandDb: refFloorBranch.midbandDb,
     branches,
     active: branches[activeBranch],
   };

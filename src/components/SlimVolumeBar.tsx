@@ -15,7 +15,7 @@ export interface SlimVolumeBarProps {
 export function SlimVolumeBar({ value, onChange }: SlimVolumeBarProps) {
   const { t } = useI18n();
   const railRef = useRef<HTMLDivElement | null>(null);
-  const lastNonZeroRef = useRef<number>(value > 0 ? value : 0.8);
+  const lastNonZeroRef = useRef<number>(value > 0 ? value : 0.9);
 
   const clamped = Math.max(0, Math.min(1, value));
   if (clamped > 0.02) {

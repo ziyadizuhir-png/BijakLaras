@@ -64,7 +64,13 @@ export const ms = {
   blindAB: {
     title: 'Ujian Buta A vs B',
     subtitle: 'Dengar dan pilih bunyi yang lebih semula jadi tanpa mengetahui labelnya.',
+    catchTrialHint:
+      'Satu pusingan kawalan mungkin sengaja sama — pilih Tiada Beza jika tiada perbezaan didengar.',
+    flatLayerANotice:
+      'Semua 4 slider Laras masih di Neutral (0 dB), jadi Pilihan A dan B akan berbunyi sama. Anda boleh terus langkau ujian buta.',
     excerptLabel: 'Potongan Ujian',
+    autoExcerptBadge: (presetLabel: string) => `Potongan Auto · ${presetLabel}`,
+    autoExcerptAnalyzing: 'Potongan Auto · Menganalisis…',
     tasteIsolationNote:
       'Ujian cita rasa ini membandingkan Asas vs Laras sahaja (Peak & Dip dimatikan sementara).',
     trialProgress: (current: number, total: number) => `Pusingan ${current}/${total}`,
@@ -231,7 +237,7 @@ export const ms = {
     dspModeFallbackNote:
       'AudioWorklet tidak tersedia pada pelayar ini — kecerunan shelf menggunakan mod asas BiquadFilterNode.',
     trackNormLabel: 'Track Loudness Trim',
-    trackNormDesc: 'Samakan paras digital antara lagu (~ -19 dBFS RMS) dengan had puncak -1.0 dBFS.',
+    trackNormDesc: 'Samakan paras digital antara lagu (~ -14 dBFS RMS) dengan had puncak -1.0 dBFS.',
     osDspReminder: 'Tip: Matikan Dolby Atmos, DTS, atau EQ sistem telefon sebelum menala.',
     targetHeading: 'Sasaran Asas JM-1 & Rujukan DF',
     targetDesc:

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isLayerAFlat } from '../dsp/index.ts';
 import {
   BLIND_AB_MIN_AUDITION_MS,
   BLIND_AB_TRIAL_COUNT,
@@ -22,17 +23,17 @@ export interface BlindABGateProps {
   onComplete: (evaluation: BlindABEvaluation) => void;
 }
 
-const EXCERPT_ORDER: readonly BlindABExcerptPreset[] = ['full', 'bass', 'vocal', 'treble'];
-
 /**
  * Balanced Randomized Blind A/B Verification Gate (5 real trials + 1 identical-EQ catch trial):
- *  1. Requires a loaded local track AND >= 3.0 s of active (unpaused, unmuted) listening
+ *  1. Automatically selects the most relevant Smart Loop excerpt and immediately starts playback
+ *     so the listener never has to pick excerpts manually.
+ *  2. Requires a loaded local track AND >= 3.0 s of active (unpaused, unmuted) listening
  *     on BOTH Slot A and Slot B before selecting/confirming a pick.
- *  2. Separates live auditioning (`activeSlot`) from tentative choice (`tentativeChoice`)
+ *  3. Separates live auditioning (`activeSlot`) from tentative choice (`tentativeChoice`)
  *     and final confirmation (`handleConfirmPick`).
- *  3. Strictly isolates Layer B (`layerBBypassed = true`) during comparison so only
+ *  4. Strictly isolates Layer B (`layerBBypassed = true`) during comparison so only
  *     Base (`Layer 0` / `raw`) vs `Layer 0 + Layer A` tonal taste is evaluated.
- *  4. Provides an honest "Tiada Beza" / "No Difference" option so users never guess randomly.
+ *  5. Provides an honest "Tiada Beza" / "No Difference" option so users never guess randomly.
  */
 export function BlindABGate({ onComplete }: BlindABGateProps) {
   const {
@@ -40,7 +41,7 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
     hasLayer0Active,
     setAuditionMode,
     setLayerBBypassed,
-    setPreview10Band,
+    applyAuditionRouting,
     selectLoopPreset,
     ensureMusicPlaying,
   } = useAppStore();
@@ -63,7 +64,6 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
   const prevLayerBBypassedRef = useRef<boolean>(state.layerBBypassed);
 
   useEffect(() => {
-    setLayerBBypassed(true);
     return () => {
       setLayerBBypassed(prevLayerBBypassedRef.current);
     };
@@ -72,41 +72,45 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
   const currentTrial = trials[trialIndex];
   const totalTrials = trials.length;
   const hasTrack = state.track !== null;
+  const layerAIsFlat = isLayerAFlat(state.layerA);
   const isActivelyAudible =
     hasTrack && state.isPlaying && state.masterVolumeNorm > 0 && state.errorMessage === null;
 
-  // Auto-select relevant Smart Loop excerpt once when Blind A/B opens
+  // Determine the auto-selected Smart Loop excerpt once for this Blind A/B session
+  const autoPresetRef = useRef<BlindABExcerptPreset>(
+    resolveRecommendedBlindABLoopPreset(state.activeLoopPreset, state.layerA),
+  );
   const autoExcerptAppliedRef = useRef(false);
-  const userChangedExcerptRef = useRef(false);
-  const initialLayerARef = useRef(state.layerA);
-  const initialLoopPresetRef = useRef(state.activeLoopPreset);
+  const autoPlayTriggeredRef = useRef(false);
 
-  useEffect(() => {
-    if (!hasTrack || state.loopAnalyzing || autoExcerptAppliedRef.current || userChangedExcerptRef.current) {
-      return;
-    }
-    autoExcerptAppliedRef.current = true;
-    const recommended = resolveRecommendedBlindABLoopPreset(
-      initialLoopPresetRef.current,
-      initialLayerARef.current,
-    );
-    if (recommended !== state.activeLoopPreset) {
-      selectLoopPreset(recommended);
-    }
-  }, [hasTrack, state.loopAnalyzing, state.activeLoopPreset, selectLoopPreset]);
-
-  // Reset per-trial audition timers and tentative choice ONLY when trialIndex changes
+  // Sync per-trial Slot A routing synchronously to the audio engine BEFORE auto-play triggers
   useEffect(() => {
     const trial = trials[trialIndex];
     if (!trial) return;
     const routing = getBlindABSlotRouting(trial, 'A');
-    setPreview10Band(routing.preview10Band);
-    setLayerBBypassed(routing.layerBBypassed);
-    setAuditionMode(routing.auditionMode);
+    applyAuditionRouting(routing);
     setActiveSlot('A');
     setTentativeChoice(null);
     setAuditionMs({ A: 0, B: 0 });
-  }, [trialIndex, trials, setPreview10Band, setLayerBBypassed, setAuditionMode]);
+  }, [trialIndex, trials, applyAuditionRouting]);
+
+  // Automatically apply the recommended excerpt and start playing immediately without user clicks
+  useEffect(() => {
+    if (!hasTrack) return;
+
+    if (!state.loopAnalyzing && !autoExcerptAppliedRef.current) {
+      autoExcerptAppliedRef.current = true;
+      const targetPreset = autoPresetRef.current;
+      selectLoopPreset(targetPreset, { restartFromWindowStart: targetPreset !== 'full' });
+    }
+
+    if (!autoPlayTriggeredRef.current) {
+      autoPlayTriggeredRef.current = true;
+      void ensureMusicPlaying().catch(() => {
+        // Browser autoplay guard: tapping Option A or B will still start playback
+      });
+    }
+  }, [hasTrack, state.loopAnalyzing, selectLoopPreset, ensureMusicPlaying]);
 
   // Accumulate active listening duration ONLY when music is actually playing & audible
   useEffect(() => {
@@ -128,23 +132,13 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
     return () => window.clearInterval(id);
   }, [isActivelyAudible, activeSlot]);
 
-  const handleSelectExcerpt = (preset: BlindABExcerptPreset) => {
-    if (!hasTrack) return;
-    userChangedExcerptRef.current = true;
-    selectLoopPreset(preset);
-  };
-
   const handleAuditionSlot = async (slot: BlindABSlot) => {
     if (!currentTrial || !hasTrack) return;
     const routing = getBlindABSlotRouting(currentTrial, slot);
-    setPreview10Band(routing.preview10Band);
-    setLayerBBypassed(routing.layerBBypassed);
-    setAuditionMode(routing.auditionMode);
+    applyAuditionRouting(routing);
     setActiveSlot(slot);
 
-    if (!state.isPlaying) {
-      await ensureMusicPlaying();
-    }
+    await ensureMusicPlaying();
   };
 
   const auditionedA = isSlotAuditionComplete(auditionMs.A);
@@ -182,14 +176,23 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
     onComplete(evaluation);
   };
 
+  const activeAutoExcerptLabel = state.loopAnalyzing
+    ? t.blindAB.autoExcerptAnalyzing
+    : t.blindAB.autoExcerptBadge(t.laras.loopPresets[autoPresetRef.current]);
+
   return (
     <div className="space-y-4">
       {/* Trial Progress Dots */}
-      <div className="flex items-center justify-between">
-        <p className="text-[13px] leading-relaxed text-[var(--color-text-muted)]">
-          {t.blindAB.subtitle}
-        </p>
-        <div className="shrink-0 flex items-center gap-1.5 pl-3">
+      <div className="flex items-start justify-between">
+        <div className="space-y-1">
+          <p className="text-[13px] leading-relaxed text-[var(--color-text-muted)]">
+            {t.blindAB.subtitle}
+          </p>
+          <p className="text-[11px] leading-snug text-[var(--color-text-muted)]/80">
+            {t.blindAB.catchTrialHint}
+          </p>
+        </div>
+        <div className="shrink-0 flex items-center gap-1.5 pl-3 pt-1">
           {trials.map((tr, idx) => (
             <span
               key={tr.index}
@@ -206,45 +209,28 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
         </div>
       </div>
 
+      {layerAIsFlat && (
+        <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[12px] leading-snug text-[var(--color-caution)]">
+          {t.blindAB.flatLayerANotice}
+        </div>
+      )}
+
       {state.layerB.some((f) => f.enabled) && (
         <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
           {t.blindAB.tasteIsolationNote}
         </p>
       )}
 
-      <div className="text-center text-[11px] font-medium uppercase tracking-wider text-[var(--color-text-muted)]">
-        {t.blindAB.trialProgress(trialIndex + 1, totalTrials)}
-      </div>
-
-      {/* Compact 1-Row Excerpt Switcher (same loop window shared identically across A and B) */}
-      {hasTrack && (
-        <div className="space-y-1.5">
-          <span className="block text-[10px] font-medium uppercase tracking-wider text-[var(--color-text-muted)] text-center">
-            {t.blindAB.excerptLabel}
+      <div className="flex items-center justify-center gap-2">
+        <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--color-text-muted)]">
+          {t.blindAB.trialProgress(trialIndex + 1, totalTrials)}
+        </span>
+        {hasTrack && (
+          <span className="inline-flex items-center rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--color-text-muted)]">
+            {activeAutoExcerptLabel}
           </span>
-          <div className="flex items-center gap-1.5">
-            {EXCERPT_ORDER.map((preset) => {
-              const isActive = state.activeLoopPreset === preset;
-              const ready = !state.loopAnalyzing || preset === 'full';
-              return (
-                <button
-                  key={preset}
-                  type="button"
-                  disabled={!ready}
-                  onClick={() => handleSelectExcerpt(preset)}
-                  className={`flex-1 rounded-full py-1 text-[11px] font-medium transition disabled:opacity-45 ${
-                    isActive
-                      ? 'bg-[var(--color-accent)]/15 text-[var(--color-accent)] border border-[var(--color-accent)]/35'
-                      : 'bg-[var(--color-surface-2)] text-[var(--color-text-muted)] border border-[var(--color-border-hairline)] hover:text-[var(--color-text-primary)]'
-                  }`}
-                >
-                  {t.laras.loopPresets[preset]}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {!hasTrack && (
         <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[12px] text-[var(--color-caution)]">
