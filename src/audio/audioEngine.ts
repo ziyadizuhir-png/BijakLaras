@@ -44,6 +44,7 @@ import {
 import {
   analyzeTrackLoudness,
   buildRoutingSnapshot,
+  computeAudioSpectrumWeights,
   computeMusicMakeupDb,
   dbToLinear,
   DEFAULT_TRACK_TARGET_RMS_DB,
@@ -53,6 +54,7 @@ import {
   type AuditionMode,
   type RoutingSnapshot,
 } from './math.ts';
+import { MediaSessionBridge } from './mediaSession.ts';
 import { clampSweepOffsetDb } from './sweepMath.ts';
 import { buildCrossfadedStereoLoop } from './smartLoopMath.ts';
 import {
@@ -275,6 +277,73 @@ export class BijakLarasAudioEngine {
   private lastConsolidationResult: ConsolidationResult | null = null;
   private routingApplyCount = 0;
   private consolidationComputeCount = 0;
+  private activeSpectrumWeights: Float64Array | null = null;
+  private trackTitle = '';
+  private mediaArtist = 'Bijak Laras';
+  private externalPlaybackListener: ((isPlaying: boolean, currentTimeSec: number) => void) | null =
+    null;
+  private readonly mediaSession: MediaSessionBridge;
+
+  constructor() {
+    this.mediaSession = new MediaSessionBridge({
+      play: () => {
+        if (!this.audioBuffer || this.isPlaying) return;
+        void this.play().then(() => {
+          this.externalPlaybackListener?.(this.isPlaying, this.getCurrentTimeSec());
+        });
+      },
+      pause: () => {
+        if (!this.isPlaying) return;
+        this.pause();
+        this.externalPlaybackListener?.(false, this.getCurrentTimeSec());
+      },
+      stop: () => {
+        if (!this.isPlaying) return;
+        this.pause();
+        this.externalPlaybackListener?.(false, this.getCurrentTimeSec());
+      },
+      seekTo: (timeSec) => {
+        if (!this.audioBuffer) return;
+        this.seek(timeSec);
+        this.externalPlaybackListener?.(this.isPlaying, this.getCurrentTimeSec());
+      },
+    });
+  }
+
+  public setExternalPlaybackListener(
+    listener: ((isPlaying: boolean, currentTimeSec: number) => void) | null,
+  ): void {
+    this.externalPlaybackListener = listener;
+  }
+
+  public setMediaArtist(artist: string): void {
+    this.mediaArtist = artist.trim() || 'Bijak Laras';
+    if (this.trackTitle) {
+      this.mediaSession.setMetadata(this.trackTitle, this.mediaArtist);
+    }
+  }
+
+  public getActiveSpectrumWeights(): Float64Array | null {
+    return this.activeSpectrumWeights;
+  }
+
+  private recomputeActiveSpectrumWeights(): void {
+    if (!this.audioBuffer) {
+      this.activeSpectrumWeights = null;
+      return;
+    }
+    const channels: Float32Array[] = [];
+    for (let ch = 0; ch < this.audioBuffer.numberOfChannels; ch++) {
+      channels.push(this.audioBuffer.getChannelData(ch));
+    }
+    this.activeSpectrumWeights = computeAudioSpectrumWeights(
+      channels,
+      this.audioBuffer.sampleRate,
+      this.eqState.freqs,
+      this.loopStartSec,
+      this.loopEndSec,
+    );
+  }
 
   /**
    * Lazily constructs the AudioContext + shared EQ audio graph and resumes it
@@ -503,7 +572,21 @@ export class BijakLarasAudioEngine {
     }
     const analysis = analyzeTrackLoudness(channels, DEFAULT_TRACK_TARGET_RMS_DB);
     this.trackTrimDb = analysis.trimDb;
+    this.trackTitle = file.name;
     this.updateTrackTrimNode();
+
+    // Compute real musical K-weighted spectrum for accurate A/B loudness matching
+    this.activeSpectrumWeights = computeAudioSpectrumWeights(
+      channels,
+      decoded.sampleRate,
+      this.eqState.freqs,
+      0,
+      null,
+    );
+    this.applyRoutingToGraph();
+
+    this.mediaSession.setMetadata(this.trackTitle, this.mediaArtist);
+    this.mediaSession.setPosition({ duration: decoded.duration, position: 0 });
 
     if (wasPlaying) {
       await this.play();
@@ -617,6 +700,8 @@ export class BijakLarasAudioEngine {
     this.playOffsetSec = startAt;
     this.playStartedAtCtxTime = now;
     this.isPlaying = true;
+    this.mediaSession.playing();
+    this.mediaSession.setPosition({ duration, position: startAt });
   }
 
   public pause(): void {
@@ -624,12 +709,23 @@ export class BijakLarasAudioEngine {
     this.playOffsetSec = this.getCurrentTimeSec();
     this.stopSourceNode();
     this.isPlaying = false;
+    this.mediaSession.paused();
+    if (this.audioBuffer) {
+      this.mediaSession.setPosition({
+        duration: this.audioBuffer.duration,
+        position: this.playOffsetSec,
+      });
+    }
   }
 
   public seek(sec: number): void {
     if (!this.audioBuffer) return;
     const clamped = Math.max(0, Math.min(sec, this.audioBuffer.duration));
     this.playOffsetSec = clamped;
+    this.mediaSession.setPosition({
+      duration: this.audioBuffer.duration,
+      position: clamped,
+    });
     if (this.isPlaying) {
       void this.play(0.015);
     }
@@ -655,6 +751,11 @@ export class BijakLarasAudioEngine {
 
     if (!this.audioBuffer) return;
 
+    this.recomputeActiveSpectrumWeights();
+    if (!this.refinementHeadroomLocked) {
+      this.applyRoutingToGraph();
+    }
+
     const currentPos = this.getCurrentTimeSec();
     const effectiveEnd = this.loopEndSec ?? duration;
     const insideWindow =
@@ -665,6 +766,7 @@ export class BijakLarasAudioEngine {
       void this.play(0.018);
     } else if (!insideWindow) {
       this.playOffsetSec = this.loopStartSec;
+      this.mediaSession.setPosition({ duration, position: this.playOffsetSec });
     }
   }
 
@@ -1003,6 +1105,7 @@ export class BijakLarasAudioEngine {
       constraints: this.exportConstraints,
       sampleRate,
       precomputedConsolidation: cachedConsolidation ?? undefined,
+      spectrumWeights: this.activeSpectrumWeights,
     });
     this.lastSnapshot = snapshot;
 
@@ -1153,6 +1256,9 @@ export class BijakLarasAudioEngine {
     this.loadSessionId++;
     this.stopSourceNode();
     this.isPlaying = false;
+    this.activeSpectrumWeights = null;
+    this.externalPlaybackListener = null;
+    this.mediaSession.dispose();
     this.branchATonalRack?.dispose();
     this.branchALayerBRack?.dispose();
     this.branchB10BandRack?.dispose();

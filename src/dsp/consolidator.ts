@@ -19,8 +19,11 @@ import type {
   PEQFilter,
 } from '../types/index.ts';
 import { fitTargetResponsePEQ, type BandBounds } from './autoeq.ts';
-import { cascadeMagnitudeDb, DEFAULT_SAMPLE_RATE } from './biquad.ts';
-import { computeAutoPreamp, roundTo1Decimal } from './grid.ts';
+import {
+  cascadeMagnitudeDb,
+  computeFilterChainAutoPreamp,
+  DEFAULT_SAMPLE_RATE,
+} from './biquad.ts';
 import { computeLayerAResponse, isLayerAFlat, layerAToFilters } from './layerA.ts';
 import { computeFilterBandwidthRange } from './layerB.ts';
 
@@ -773,10 +776,14 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
   }
 
   const consolidatedResp = cascadeMagnitudeDb(resultFilters, freqs, sampleRate);
-  const preampDb =
-    resultFilters.length === 0
-      ? 0
-      : roundTo1Decimal(computeAutoPreamp(consolidatedResp, DEFAULT_PREAMP_MARGIN_DB));
+  const preampDb = computeFilterChainAutoPreamp(
+    resultFilters,
+    freqs,
+    sampleRate,
+    DEFAULT_PREAMP_MARGIN_DB,
+    0.1,
+    consolidatedResp,
+  );
   const headroomWarning = preampDb < HEADROOM_WARNING_THRESHOLD_DB;
 
   const { rmseDb, maxErrorDb, weightedRmseDb, localResonanceErrorDb } = computeErrorStats(

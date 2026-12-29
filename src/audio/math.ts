@@ -17,15 +17,16 @@ import type {
 } from '../types/index.ts';
 import {
   cascadeMagnitudeDb,
-  computeAutoPreamp,
+  computeFilterChainAutoPreamp,
   computeKWeightedLoudnessDb,
+  computeKWeightingPower,
   computeLayerAResponse,
   consolidatePEQ,
   DEFAULT_PREAMP_MARGIN_DB,
   DEFAULT_SAMPLE_RATE,
   layerAToFilters,
-  roundTo1Decimal,
 } from '../dsp/index.ts';
+import { fftRadix2 } from './smartLoopMath.ts';
 
 export const MASTER_MIN_DB = -40;
 export const MASTER_MAX_DB = 0;
@@ -77,6 +78,8 @@ export interface RoutingSnapshotInput {
   sampleRate?: number;
   /** Optional cached consolidation result matching this EQ state + mode + constraints + sampleRate. */
   precomputedConsolidation?: ConsolidationResult;
+  /** Optional K-weighted power spectrum of the active music segment aligned to `freqs`. */
+  spectrumWeights?: Float64Array | null;
 }
 
 export interface RoutingSnapshot {
@@ -251,17 +254,184 @@ export function computeTrackLoudnessTrimDb(
   return analyzeTrackLoudness(channels, targetRmsDb, options).trimDb;
 }
 
+const SPECTRUM_FFT_SIZE = 4096;
+const SPECTRUM_MAX_FRAMES = 24;
+const SPECTRUM_SILENCE_MEAN_SQ = Math.pow(10, -55 / 10);
+const SPECTRUM_PINK_PRIOR_BLEND = 0.02;
+
+let cachedHann4096: Float64Array | null = null;
+function getHann4096(): Float64Array {
+  if (!cachedHann4096) {
+    const win = new Float64Array(SPECTRUM_FFT_SIZE);
+    const denom = SPECTRUM_FFT_SIZE - 1;
+    for (let i = 0; i < SPECTRUM_FFT_SIZE; i++) {
+      win[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom));
+    }
+    cachedHann4096 = win;
+  }
+  return cachedHann4096;
+}
+
+function findNearestGridIndex(freqs: Float64Array, targetHz: number): number {
+  let lo = 0;
+  let hi = freqs.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((freqs[mid] ?? 0) <= targetHz) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  const dLo = Math.abs(Math.log2(targetHz / Math.max(freqs[lo] ?? 1, 1e-6)));
+  const dHi = Math.abs(Math.log2(targetHz / Math.max(freqs[hi] ?? 1, 1e-6)));
+  return dHi < dLo ? hi : lo;
+}
+
+/**
+ * Computes normalized ITU-R BS.1770-4 K-weighted musical power weights aligned to `freqs`
+ * from the actual decoded PCM segment `[startSec, endSec]` (or the full track when omitted).
+ *
+ * Returns `null` if the audio segment is silent or too short to analyze, allowing callers
+ * to fall back seamlessly to standard pink-weighted BS.1770 K-weighting.
+ *
+ * Strictly engine-only monitoring analysis (never enters Auto-Preamp or PEQ exports).
+ */
+export function computeAudioSpectrumWeights(
+  channels: readonly Float32Array[],
+  sampleRate: number,
+  freqs: Float64Array,
+  startSec: number = 0,
+  endSec: number | null = null,
+): Float64Array | null {
+  const validChannels = channels.filter((c) => c.length > 0);
+  const nGrid = freqs.length;
+  if (validChannels.length === 0 || nGrid === 0 || !Number.isFinite(sampleRate) || sampleRate <= 0) {
+    return null;
+  }
+
+  const totalFrames = validChannels[0]!.length;
+  const startIdx = Math.max(0, Math.min(totalFrames - 1, Math.floor(Math.max(0, startSec) * sampleRate)));
+  const rawEndIdx =
+    endSec !== null && Number.isFinite(endSec) && endSec > startSec
+      ? Math.ceil(endSec * sampleRate)
+      : totalFrames;
+  const endIdx = Math.max(startIdx + 1, Math.min(totalFrames, rawEndIdx));
+  const span = endIdx - startIdx;
+  if (span < 256) {
+    return null;
+  }
+
+  const fftSize = SPECTRUM_FFT_SIZE;
+  const halfBins = fftSize >>> 1;
+  const hann = getHann4096();
+  const re = new Float64Array(fftSize);
+  const im = new Float64Array(fftSize);
+  const binPower = new Float64Array(halfBins + 1);
+
+  const usableSpan = Math.max(0, span - fftSize);
+  const frameCount = usableSpan === 0 ? 1 : Math.min(SPECTRUM_MAX_FRAMES, Math.max(1, Math.floor(span / fftSize) * 2));
+  const numCh = validChannels.length;
+  const invCh = 1 / numCh;
+  let activeFrames = 0;
+
+  for (let frame = 0; frame < frameCount; frame++) {
+    const offset =
+      frameCount === 1
+        ? startIdx
+        : startIdx + Math.floor((usableSpan * frame) / Math.max(1, frameCount - 1));
+
+    let energySq = 0;
+    const copyLen = Math.min(fftSize, endIdx - offset);
+    for (let i = 0; i < copyLen; i++) {
+      let s = 0;
+      const sampleIdx = offset + i;
+      for (let ch = 0; ch < numCh; ch++) {
+        s += validChannels[ch]![sampleIdx] ?? 0;
+      }
+      s *= invCh;
+      energySq += s * s;
+      re[i] = s * hann[i]!;
+      im[i] = 0;
+    }
+    for (let i = copyLen; i < fftSize; i++) {
+      re[i] = 0;
+      im[i] = 0;
+    }
+
+    if (energySq / Math.max(1, copyLen) < SPECTRUM_SILENCE_MEAN_SQ) {
+      continue;
+    }
+
+    fftRadix2(re, im);
+    activeFrames++;
+    for (let k = 1; k <= halfBins; k++) {
+      const r = re[k]!;
+      const m = im[k]!;
+      binPower[k] = (binPower[k] ?? 0) + r * r + m * m;
+    }
+  }
+
+  if (activeFrames === 0) {
+    return null;
+  }
+
+  const fMin = freqs[0] ?? 20;
+  const fMax = freqs[nGrid - 1] ?? 20000;
+  const gridMusicPower = new Float64Array(nGrid);
+  const binHz = sampleRate / fftSize;
+
+  for (let k = 1; k <= halfBins; k++) {
+    const f = k * binHz;
+    if (f < fMin * 0.9 || f > fMax * 1.05) continue;
+    const idx = findNearestGridIndex(freqs, Math.min(fMax, Math.max(fMin, f)));
+    gridMusicPower[idx] = (gridMusicPower[idx] ?? 0) + (binPower[k] ?? 0);
+  }
+
+  // Weight each frequency bin by ITU-R BS.1770-4 K-weighting and normalize
+  const musicK = new Float64Array(nGrid);
+  const pinkK = new Float64Array(nGrid);
+  let musicKSum = 0;
+  let pinkKSum = 0;
+
+  for (let i = 0; i < nGrid; i++) {
+    const f = freqs[i] ?? 0;
+    const kw = computeKWeightingPower(f);
+    if (kw <= 0) continue;
+    pinkK[i] = kw;
+    pinkKSum += kw;
+    const mk = (gridMusicPower[i] ?? 0) * kw;
+    musicK[i] = mk;
+    musicKSum += mk;
+  }
+
+  if (musicKSum <= 1e-30 || pinkKSum <= 1e-30) {
+    return null;
+  }
+
+  const weights = new Float64Array(nGrid);
+  const invMusic = (1 - SPECTRUM_PINK_PRIOR_BLEND) / musicKSum;
+  const invPink = SPECTRUM_PINK_PRIOR_BLEND / pinkKSum;
+  for (let i = 0; i < nGrid; i++) {
+    weights[i] = musicK[i]! * invMusic + pinkK[i]! * invPink;
+  }
+
+  return weights;
+}
+
 /**
  * Computes the A/B loudness match gain (dB) to apply to `altResponseDb` so its
- * ITU-R BS.1770-4 K-weighted perceptual loudness matches `refResponseDb`.
+ * ITU-R BS.1770-4 K-weighted perceptual loudness matches `refResponseDb`
+ * (weighted by `spectrumWeights` when the active music segment spectrum is available).
  */
 export function computeABMatchGainDb(
   freqs: Float64Array,
   refResponseDb: ArrayLike<number>,
   altResponseDb: ArrayLike<number>,
+  spectrumWeights?: ArrayLike<number> | null,
 ): number {
-  const refLoud = computeKWeightedLoudnessDb(freqs, refResponseDb);
-  const altLoud = computeKWeightedLoudnessDb(freqs, altResponseDb);
+  const refLoud = computeKWeightedLoudnessDb(freqs, refResponseDb, spectrumWeights);
+  const altLoud = computeKWeightedLoudnessDb(freqs, altResponseDb, spectrumWeights);
   const delta = refLoud - altLoud;
   return Object.is(delta, -0) ? 0 : delta;
 }
@@ -307,6 +477,7 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
     constraints,
     sampleRate = DEFAULT_SAMPLE_RATE,
     precomputedConsolidation,
+    spectrumWeights = null,
   } = input;
 
   const n = freqs.length;
@@ -344,15 +515,19 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
     filters: PEQFilter[],
     resp: Float64Array,
   ): { filters: PEQFilter[]; preampDb: number; postPreampResp: Float64Array; midbandDb: number } => {
-    const preampDb =
-      filters.length === 0
-        ? 0
-        : roundTo1Decimal(computeAutoPreamp(resp, DEFAULT_PREAMP_MARGIN_DB));
+    const preampDb = computeFilterChainAutoPreamp(
+      filters,
+      freqs,
+      sampleRate,
+      DEFAULT_PREAMP_MARGIN_DB,
+      0.1,
+      resp,
+    );
     const postPreampResp = new Float64Array(n);
     for (let i = 0; i < n; i++) {
       postPreampResp[i] = (resp[i] ?? 0) + preampDb;
     }
-    const midbandDb = computeKWeightedLoudnessDb(freqs, postPreampResp);
+    const midbandDb = computeKWeightedLoudnessDb(freqs, postPreampResp, spectrumWeights);
     return { filters, preampDb, postPreampResp, midbandDb };
   };
 
@@ -374,7 +549,12 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
   );
 
   const finalize = (b: ReturnType<typeof makePostPreamp>): RoutingBranchConfig => {
-    const rawMatch = computeABMatchGainDb(freqs, refFloorBranch.postPreampResp, b.postPreampResp);
+    const rawMatch = computeABMatchGainDb(
+      freqs,
+      refFloorBranch.postPreampResp,
+      b.postPreampResp,
+      spectrumWeights,
+    );
     // Clamp to [-18, 0] to preserve headroom safety while matching within +-0.5 dB
     const abMatchDb = clamp(rawMatch, -18, 0);
     return {

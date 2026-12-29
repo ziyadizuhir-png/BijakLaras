@@ -236,6 +236,20 @@ export function roundTo1Decimal(value: number): number {
 }
 
 /**
+ * Rounds a preamp value downward (towards -Infinity) onto `step` dB increments
+ * so rounding NEVER hands back headroom (e.g. -6.01 dB at 0.1 dB step -> -6.1 dB;
+ * -6.1 dB at 1.0 dB hardware step -> -7.0 dB). An epsilon guards exact grid points
+ * so `-6.0` stays `-6.0` instead of stepping down to `-6.1`.
+ */
+export function floorToStep(value: number, step: number = 0.1): number {
+  if (!Number.isFinite(value)) return 0;
+  if (!Number.isFinite(step) || step <= 0) return Object.is(value, -0) ? 0 : value;
+  const steps = Math.floor(value / step + 1e-9);
+  const floored = Math.round(steps * step * 1e10) / 1e10;
+  return Object.is(floored, -0) || floored === 0 ? 0 : floored;
+}
+
+/**
  * Estimates energy-averaged midband loudness shift (dB) across [lowHz, highHz]
  * (pink-noise-weighted RMS power average in log-frequency space) for A/B loudness matching.
  */
@@ -312,27 +326,48 @@ export function computeKWeightingPower(freqHz: number): number {
 
 /**
  * Computes the ITU-R BS.1770-4 K-weighted perceptual loudness shift (dB) of an EQ
- * magnitude response evaluated on a log-spaced frequency grid (pink-spectrum weighting).
+ * magnitude response evaluated on a log-spaced frequency grid.
  *
- * Captures bass (40–200 Hz), midrange, and presence/air loudness contributions accurately
- * so Blind A/B and mode comparisons remain loudness-matched even under strong Bass or Air EQ.
+ * When `spectrumWeights` (K-weighted music power per grid bin) is supplied, loudness is
+ * weighted by the actual music segment's spectrum instead of assuming pink (1/f) noise.
+ * Falls back cleanly to standard pink-weighted BS.1770 K-weighting if omitted or empty.
  */
 export function computeKWeightedLoudnessDb(
   freqs: Float64Array,
   responseDb: ArrayLike<number>,
+  spectrumWeights?: ArrayLike<number> | null,
 ): number {
   const n = Math.min(freqs.length, responseDb.length);
+  const useSpectrum =
+    spectrumWeights !== undefined &&
+    spectrumWeights !== null &&
+    spectrumWeights.length >= n;
+
   let weightedPowerSum = 0;
   let weightSum = 0;
 
-  for (let i = 0; i < n; i++) {
-    const f = freqs[i] ?? 0;
-    if (f <= 0) continue;
-    const w = computeKWeightingPower(f);
-    if (w <= 0) continue;
-    const db = responseDb[i] ?? 0;
-    weightedPowerSum += w * Math.pow(10, db / 10);
-    weightSum += w;
+  if (useSpectrum) {
+    for (let i = 0; i < n; i++) {
+      const w = spectrumWeights[i] ?? 0;
+      if (!Number.isFinite(w) || w <= 0) continue;
+      const db = responseDb[i] ?? 0;
+      weightedPowerSum += w * Math.pow(10, db / 10);
+      weightSum += w;
+    }
+  }
+
+  if (weightSum <= 1e-30) {
+    weightedPowerSum = 0;
+    weightSum = 0;
+    for (let i = 0; i < n; i++) {
+      const f = freqs[i] ?? 0;
+      if (f <= 0) continue;
+      const w = computeKWeightingPower(f);
+      if (w <= 0) continue;
+      const db = responseDb[i] ?? 0;
+      weightedPowerSum += w * Math.pow(10, db / 10);
+      weightSum += w;
+    }
   }
 
   if (weightSum <= 1e-30) {

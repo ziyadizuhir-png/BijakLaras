@@ -12,6 +12,7 @@
  */
 
 import type { PEQFilter } from '../types/index.ts';
+import { floorToStep } from './grid.ts';
 
 export const DEFAULT_SAMPLE_RATE = 48000;
 
@@ -178,3 +179,61 @@ export function cascadeMagnitudeDb(
 
   return total;
 }
+
+/**
+ * Computes safe auto-preamp attenuation (dB) for a cascade of PEQ filters by evaluating
+ * the peak positive gain across BOTH the log frequency grid AND every active filter's
+ * exact center frequency `fc` (so narrow high-Q peaks straddling grid points are never
+ * under-read), then rounding strictly downward onto `stepDb` so rounding never hands
+ * back headroom.
+ *
+ * Returns 0 if the filter chain never boosts above 0 dB.
+ */
+export function computeFilterChainAutoPreamp(
+  filters: readonly PEQFilter[],
+  freqs: Float64Array,
+  sampleRate: number = DEFAULT_SAMPLE_RATE,
+  marginDb: number = 0.5,
+  stepDb: number = 0.1,
+  precomputedGridResponseDb?: ArrayLike<number>,
+): number {
+  const active = filters.filter((f) => f && f.enabled && Math.abs(f.gain) > 1e-12);
+  if (active.length === 0) {
+    return 0;
+  }
+
+  const gridResp = precomputedGridResponseDb ?? cascadeMagnitudeDb(active, freqs, sampleRate);
+  let maxPeak = -Infinity;
+  for (let i = 0; i < gridResp.length; i++) {
+    const v = gridResp[i] ?? -Infinity;
+    if (v > maxPeak) {
+      maxPeak = v;
+    }
+  }
+
+  // Also sample exact cascade magnitude at every active filter's center frequency `fc`
+  const nyquist = sampleRate * 0.5;
+  const centerFreqs: number[] = [];
+  for (let i = 0; i < active.length; i++) {
+    const fc = active[i]!.fc;
+    if (Number.isFinite(fc) && fc > 0 && fc < nyquist) {
+      centerFreqs.push(fc);
+    }
+  }
+  if (centerFreqs.length > 0) {
+    const centerResp = cascadeMagnitudeDb(active, Float64Array.from(centerFreqs), sampleRate);
+    for (let i = 0; i < centerResp.length; i++) {
+      const v = centerResp[i] ?? -Infinity;
+      if (v > maxPeak) {
+        maxPeak = v;
+      }
+    }
+  }
+
+  if (!Number.isFinite(maxPeak) || maxPeak <= 0) {
+    return 0;
+  }
+
+  return floorToStep(-maxPeak - marginDb, stepDb);
+}
+

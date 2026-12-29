@@ -9,4 +9,5 @@ export * from './smartLoop.ts';
 export * from './sweepMath.ts';
 export * from './sweepGenerator.ts';
 export * from './blindAB.ts';
+export * from './mediaSession.ts';
 export * from './audioEngine.ts';

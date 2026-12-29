@@ -1315,6 +1315,31 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     );
   }, [state.isHydrated, state.trackNormalizeEnabled, reportStorageError]);
 
+  // Sync OS MediaSession lock-screen controls (play/pause/seek/interruption) back to React state
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setExternalPlaybackListener((isPlaying, currentTimeSec) => {
+      if (isPlaying) {
+        sweepGenRef.current?.stop();
+      }
+      dispatch({ type: 'SET_PLAYING', isPlaying });
+      dispatch({ type: 'SET_CURRENT_TIME', sec: currentTimeSec });
+      dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
+    });
+    return () => {
+      engine.setExternalPlaybackListener(null);
+    };
+  }, []);
+
+  // Keep lock-screen MediaSession artist subtitle updated with active IEM name
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const iemName = state.activeIem?.name?.trim();
+    engine.setMediaArtist(iemName ? `${iemName} · ${t.appName}` : t.appName);
+  }, [state.activeIem?.name, t.appName]);
+
   // Poll playback position smoothly while playing
   useEffect(() => {
     if (!state.isPlaying) return;
