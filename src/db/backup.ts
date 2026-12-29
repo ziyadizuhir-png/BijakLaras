@@ -144,7 +144,7 @@ function validateSerializedFR(raw: unknown, label: string): SerializedFRCurve {
     return serializeFRCurve(deserialized);
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Lengkung FR tidak sah.';
-    throw new Error(`${label}: ${msg}`);
+    throw new Error(`${label}: ${msg}`, { cause: err });
   }
 }
 
