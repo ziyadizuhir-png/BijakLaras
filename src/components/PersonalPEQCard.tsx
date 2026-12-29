@@ -52,26 +52,24 @@ export interface PersonalPEQCardProps {
 
 function rmseBadgeClass(tier: RmseQualityTier): string {
   if (tier === 'accurate') {
-    return 'bg-[var(--color-verified)]/15 text-[var(--color-verified)] border-[var(--color-verified)]/30';
+    return 'bg-[var(--color-verified)]/14 text-[var(--color-verified)] border-[var(--color-verified)]/30';
   }
   if (tier === 'good') {
-    return 'bg-[var(--color-accent)]/15 text-[var(--color-accent)] border-[var(--color-accent)]/30';
+    return 'bg-[var(--color-paper)]/10 text-[var(--color-paper)] border-[var(--color-border-strong)]';
   }
   if (tier === 'fair') {
-    return 'bg-white/[0.08] text-[var(--color-text-primary)] border-[var(--color-border-hairline)]';
+    return 'bg-[var(--color-surface-2)] text-[var(--color-text-primary)] border-[var(--color-border-hairline)]';
   }
   return 'bg-[var(--color-caution)]/15 text-[var(--color-caution)] border-[var(--color-caution)]/35';
 }
 
 /**
- * Full Jobs-era dark OLED Hardware-Aware Personal PEQ Card:
+ * Quiet Precision Hardware-Aware Personal PEQ Card:
  *  - Export-only hardware profile selector: Standard 10-Band | TWS 5-Band PK | Custom
  *  - Conditional `Penuh` | `Laras` | `Peak/Dip` switcher (rendered ONLY when active Layer B exists)
  *  - Live `Enjin Penuh` vs Hardware-Synced PEQ Preview toggle when viewing the active IEM
  *  - Honest RMSE quality badge + 1-line Wavelet pre-consolidation note
  *  - 1-tap Salin PEQ, Muat Turun AutoEq .txt, and Eksport Wavelet 127-band GraphicEQ .txt
- *
- * STRICT: NEVER displayed on Tab 1: Laras; NEVER includes Master Volume or listeningTrimDb.
  */
 export function PersonalPEQCard({
   iemName,
@@ -96,7 +94,6 @@ export function PersonalPEQCard({
   const [copied, setCopied] = useState(false);
   const HeadingTag = headingLevel === 2 ? 'h2' : 'h3';
 
-  // Local fallback constraints when inspecting a non-active historical IEM
   const [localConstraints, setLocalConstraints] = useState<ExportHardwareConstraints>(
     EXPORT_HARDWARE_PRESETS.standard10,
   );
@@ -163,7 +160,6 @@ export function PersonalPEQCard({
     return map;
   }, [layerBFilters]);
 
-  // Frozen snapshot applies only for Standard 10-Band matching mode; hardware-constrained exports optimize fresh
   const usingFrozenSnapshot =
     presetId === 'standard10' &&
     frozenSnapshot !== undefined &&
@@ -271,19 +267,19 @@ export function PersonalPEQCard({
   const isExhausted = result.bandCount === result.maxBands && result.tonalSlotsExhausted;
 
   return (
-    <section className="rounded-2xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-3">
-      {/* Header Row: Title, Band Counter Pill, Preamp */}
+    <section className="rounded-[24px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-4 space-y-3">
+      {/* Header Row: Title + Band Counter + Monospace Auto-Preamp */}
       <div className="flex items-start justify-between gap-2">
         <div className="space-y-0.5">
-          <div className="flex items-center gap-2">
-            <HeadingTag className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--color-text-primary)]">
+          <div className="flex items-center gap-2 flex-wrap">
+            <HeadingTag className="text-[15px] font-semibold tracking-[-0.015em] text-[var(--color-text-primary)]">
               {t.peqCard.title}
             </HeadingTag>
             <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums border ${
+              className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums border ${
                 isExhausted
                   ? 'border-[var(--color-caution)]/45 bg-[var(--color-caution)]/12 text-[var(--color-caution)]'
-                  : 'border-[var(--color-border-hairline)] bg-[var(--color-surface-1)] text-[var(--color-text-primary)]'
+                  : 'border-[var(--color-border-hairline)] bg-[var(--color-surface-2)] text-[var(--color-text-muted)]'
               }`}
             >
               {t.confirmSheet.bandsValue(result.bandCount, result.maxBands)}
@@ -295,40 +291,39 @@ export function PersonalPEQCard({
         </div>
 
         <div className="text-right shrink-0">
+          <div className="bl-mono-label text-[9.5px]">AUTO-PREAMP</div>
           <div
-            className={`text-[13px] font-semibold tabular-nums ${
+            className={`font-mono text-[16px] font-semibold tabular-nums leading-tight ${
               result.headroomWarning
                 ? 'text-[var(--color-caution)]'
-                : 'text-[var(--color-text-primary)]'
+                : 'text-[var(--color-paper)]'
             }`}
           >
-            Preamp: {result.preampDb.toFixed(1)} dB
+            {result.preampDb.toFixed(1)} dB
           </div>
           {!compact && (
-            <div className="text-[10px] text-[var(--color-text-muted)]">
+            <div className="text-[10px] text-[var(--color-text-muted)] mt-0.5">
               {t.peqCard.preampNote}
             </div>
           )}
         </div>
       </div>
 
-      {/* Hardware Profile Constraints (Export Card ONLY — never on Laras) */}
+      {/* Hardware Profile Constraints */}
       {!compact && (
         <div className="space-y-2">
-          <span className="block text-[11px] font-medium text-[var(--color-text-muted)]">
-            {t.peqCard.hardwareProfileLabel}
-          </span>
-          <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
+          <span className="block bl-mono-label">{t.peqCard.hardwareProfileLabel}</span>
+          <div className="grid grid-cols-3 gap-0.5 p-[3px] rounded-[14px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
             {hardwarePresets.map((p) => (
               <button
                 key={p.id}
                 type="button"
                 aria-pressed={presetId === p.id}
                 onClick={() => handleSelectPreset(p.id)}
-                className={`py-1.5 px-1 rounded-lg text-[11px] font-medium transition truncate ${
+                className={`min-h-[34px] px-1 rounded-[10px] text-[10.5px] leading-tight transition ${
                   presetId === p.id
-                    ? 'bg-[var(--color-surface-2)] text-[var(--color-text-primary)] border border-white/[0.12]'
-                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                    ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                    : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
                 }`}
               >
                 {p.label}
@@ -337,7 +332,7 @@ export function PersonalPEQCard({
           </div>
 
           {presetId === 'custom' && (
-            <div className="rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-3 space-y-2.5 text-[11px]">
+            <div className="rounded-2xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3 space-y-2.5 text-[11px]">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--color-text-muted)]">{t.peqCard.customBandsLabel}</span>
                 <div className="flex items-center gap-2">
@@ -349,9 +344,9 @@ export function PersonalPEQCard({
                     step={1}
                     value={hardwareConstraints.maxBands}
                     onChange={(e) => updateCustomField({ maxBands: Number(e.target.value) })}
-                    className="w-24 accent-[var(--color-accent)]"
+                    className="bl-range w-24"
                   />
-                  <span className="w-10 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
+                  <span className="w-10 text-right font-mono font-semibold tabular-nums text-[var(--color-paper)]">
                     {hardwareConstraints.maxBands}
                   </span>
                 </div>
@@ -361,14 +356,14 @@ export function PersonalPEQCard({
                 <span className="text-[var(--color-text-muted)]">
                   {t.peqCard.customFilterTypesLabel}
                 </span>
-                <div className="inline-flex p-0.5 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
+                <div className="inline-flex p-0.5 rounded-[10px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
                   <button
                     type="button"
                     aria-pressed={!hardwareConstraints.allowShelves}
                     onClick={() => updateCustomField({ allowShelves: false })}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-medium ${
+                    className={`px-2 py-1 rounded-md text-[10px] transition ${
                       !hardwareConstraints.allowShelves
-                        ? 'bg-[var(--color-accent-solid)] text-white'
+                        ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
                         : 'text-[var(--color-text-muted)]'
                     }`}
                   >
@@ -378,9 +373,9 @@ export function PersonalPEQCard({
                     type="button"
                     aria-pressed={hardwareConstraints.allowShelves}
                     onClick={() => updateCustomField({ allowShelves: true })}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-medium ${
+                    className={`px-2 py-1 rounded-md text-[10px] transition ${
                       hardwareConstraints.allowShelves
-                        ? 'bg-[var(--color-accent-solid)] text-white'
+                        ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
                         : 'text-[var(--color-text-muted)]'
                     }`}
                   >
@@ -402,9 +397,9 @@ export function PersonalPEQCard({
                     step={1}
                     value={hardwareConstraints.minGain}
                     onChange={(e) => updateCustomField({ minGain: Number(e.target.value) })}
-                    className="w-24 accent-[var(--color-accent)]"
+                    className="bl-range w-24"
                   />
-                  <span className="w-10 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
+                  <span className="w-10 text-right font-mono font-semibold tabular-nums text-[var(--color-paper)]">
                     {hardwareConstraints.minGain}
                   </span>
                 </div>
@@ -423,9 +418,9 @@ export function PersonalPEQCard({
                     step={1}
                     value={hardwareConstraints.maxGain}
                     onChange={(e) => updateCustomField({ maxGain: Number(e.target.value) })}
-                    className="w-24 accent-[var(--color-accent)]"
+                    className="bl-range w-24"
                   />
-                  <span className="w-10 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
+                  <span className="w-10 text-right font-mono font-semibold tabular-nums text-[var(--color-paper)]">
                     +{hardwareConstraints.maxGain}
                   </span>
                 </div>
@@ -442,9 +437,9 @@ export function PersonalPEQCard({
                     step={0.1}
                     value={hardwareConstraints.minQ}
                     onChange={(e) => updateCustomField({ minQ: Number(e.target.value) })}
-                    className="w-24 accent-[var(--color-accent)]"
+                    className="bl-range w-24"
                   />
-                  <span className="w-10 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
+                  <span className="w-10 text-right font-mono font-semibold tabular-nums text-[var(--color-paper)]">
                     {hardwareConstraints.minQ.toFixed(1)}
                   </span>
                 </div>
@@ -461,9 +456,9 @@ export function PersonalPEQCard({
                     step={0.5}
                     value={hardwareConstraints.maxQ}
                     onChange={(e) => updateCustomField({ maxQ: Number(e.target.value) })}
-                    className="w-24 accent-[var(--color-accent)]"
+                    className="bl-range w-24"
                   />
-                  <span className="w-10 text-right font-semibold tabular-nums text-[var(--color-text-primary)]">
+                  <span className="w-10 text-right font-mono font-semibold tabular-nums text-[var(--color-paper)]">
                     {hardwareConstraints.maxQ.toFixed(1)}
                   </span>
                 </div>
@@ -475,17 +470,17 @@ export function PersonalPEQCard({
 
       {/* Conditional Mode Switcher (ONLY when active Layer B filters exist) */}
       {hasLayerB && (
-        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
+        <div className="grid grid-cols-3 gap-0.5 p-[3px] rounded-[14px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
           {modeOptions.map((opt) => (
             <button
               key={opt.id}
               type="button"
               aria-pressed={effectiveMode === opt.id}
               onClick={() => onModeChange(opt.id)}
-              className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
+              className={`min-h-[34px] rounded-[10px] text-[11px] transition ${
                 effectiveMode === opt.id
-                  ? 'bg-[var(--color-surface-2)] text-[var(--color-text-primary)] border border-white/[0.12]'
-                  : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                  ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                  : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
               }`}
             >
               {opt.label}
@@ -496,15 +491,15 @@ export function PersonalPEQCard({
 
       {/* Live Hardware-Synced PEQ Preview Audition Toggle */}
       {isActiveIem && onPreview10BandChange ? (
-        <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
+        <div className="grid grid-cols-2 gap-0.5 p-[3px] rounded-[14px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
           <button
             type="button"
             aria-pressed={!preview10Band}
             onClick={() => onPreview10BandChange(false)}
-            className={`py-1.5 rounded-lg text-[12px] font-medium transition ${
+            className={`min-h-[36px] rounded-[10px] text-[12px] transition ${
               !preview10Band
-                ? 'bg-[var(--color-accent-solid)] text-white'
-                : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
             }`}
           >
             {t.confirmSheet.branchFull}
@@ -513,10 +508,10 @@ export function PersonalPEQCard({
             type="button"
             aria-pressed={preview10Band}
             onClick={() => onPreview10BandChange(true)}
-            className={`py-1.5 rounded-lg text-[12px] font-medium transition ${
+            className={`min-h-[36px] rounded-[10px] text-[12px] transition ${
               preview10Band
-                ? 'bg-[var(--color-accent-solid)] text-white'
-                : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
             }`}
           >
             {t.peqCard.branchPreview(result.maxBands, !hardwareConstraints.allowShelves)}
@@ -532,7 +527,7 @@ export function PersonalPEQCard({
 
       {/* Contextual Notices */}
       {result.headroomWarning && (
-        <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3 py-2 text-[11px] leading-snug text-[var(--color-caution)]">
+        <div className="rounded-2xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3 py-2 text-[11px] leading-snug text-[var(--color-caution)]">
           {t.confirmSheet.headroomWarning}
         </div>
       )}
@@ -549,53 +544,55 @@ export function PersonalPEQCard({
         </p>
       )}
 
-      {/* Compact Filter Table */}
+      {/* Compact Monospace Filter Table */}
       {result.filters.length === 0 ? (
-        <p className="rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-3 py-2.5 text-[12px] text-[var(--color-text-muted)] text-center">
+        <p className="rounded-2xl bg-[var(--color-canvas)]/70 border border-[var(--color-border-hairline)] px-3 py-3 text-[12px] text-[var(--color-text-muted)] text-center">
           {t.peqCard.flatNotice}
         </p>
       ) : (
-        <div className="rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] overflow-hidden">
-          <table className="w-full text-left border-collapse tabular-nums">
+        <div className="rounded-2xl bg-[var(--color-canvas)]/65 border border-[var(--color-border-hairline)] overflow-hidden">
+          <table className="w-full text-left border-collapse font-mono tabular-nums">
             <thead>
-              <tr className="border-b border-[var(--color-border-hairline)] text-[10px] uppercase tracking-wider text-[var(--color-text-muted)]">
-                <th className="py-1.5 pl-2.5 pr-1 font-medium">#</th>
-                <th className="py-1.5 px-1 font-medium">{t.peqCard.colType}</th>
-                <th className="py-1.5 px-1 font-medium text-right">{t.peqCard.colFc}</th>
-                <th className="py-1.5 px-1 font-medium text-right">{t.peqCard.colGain}</th>
-                <th className="py-1.5 pl-1 pr-2.5 font-medium text-right">{t.peqCard.colQ}</th>
+              <tr className="border-b border-[var(--color-border-hairline)] text-[9.5px] uppercase tracking-[0.09em] text-[var(--color-text-dim)]">
+                <th className="py-2 pl-3 pr-1 font-medium">#</th>
+                <th className="py-2 px-1 font-medium">{t.peqCard.colType}</th>
+                <th className="py-2 px-1 font-medium text-right">{t.peqCard.colFc}</th>
+                <th className="py-2 px-1 font-medium text-right">{t.peqCard.colGain}</th>
+                <th className="py-2 pl-1 pr-3 font-medium text-right">{t.peqCard.colQ}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--color-border-hairline)] text-[12px]">
+            <tbody className="divide-y divide-[var(--color-border-hairline)] text-[11.5px]">
               {result.filters.map((f, idx) => {
                 const layerBKind = layerBKindById.get(f.id);
                 return (
                   <tr key={`${f.id}-${idx}`} className="text-[var(--color-text-primary)]">
-                    <td className="py-1.5 pl-2.5 pr-1 text-[var(--color-text-muted)]">
-                      {idx + 1}
-                    </td>
-                    <td className="py-1.5 px-1">
+                    <td className="py-2 pl-3 pr-1 text-[var(--color-text-dim)]">{idx + 1}</td>
+                    <td className="py-2 px-1">
                       <span className="inline-flex items-center gap-1.5 font-medium">
                         <span>{f.type}</span>
                         {layerBKind === 'peak' && (
-                          <span className="rounded px-1 py-[1px] text-[9px] font-semibold bg-[var(--color-caution)]/15 text-[var(--color-caution)]">
+                          <span className="rounded px-1 py-[1px] text-[9px] font-semibold bg-[var(--color-signal)]/16 text-[var(--color-signal)]">
                             {t.peakDipSheet.peakTag}
                           </span>
                         )}
                         {layerBKind === 'dip' && (
-                          <span className="rounded px-1 py-[1px] text-[9px] font-semibold bg-[var(--color-accent)]/15 text-[var(--color-accent)]">
+                          <span className="rounded px-1 py-[1px] text-[9px] font-semibold bg-[var(--color-paper)]/12 text-[var(--color-paper)]">
                             {t.peakDipSheet.dipTag}
                           </span>
                         )}
                       </span>
                     </td>
-                    <td className="py-1.5 px-1 text-right">
-                      {Math.round(f.fc).toLocaleString('en-US')} Hz
+                    <td className="py-2 px-1 text-right">
+                      {Math.round(f.fc).toLocaleString('en-US')}
                     </td>
-                    <td className="py-1.5 px-1 text-right">
-                      {f.gain > 0 ? `+${f.gain.toFixed(1)}` : f.gain.toFixed(1)} dB
+                    <td
+                      className={`py-2 px-1 text-right ${
+                        f.gain > 0 ? 'text-[var(--color-paper)]' : 'text-[var(--color-text-muted)]'
+                      }`}
+                    >
+                      {f.gain > 0 ? `+${f.gain.toFixed(1)}` : f.gain.toFixed(1)}
                     </td>
-                    <td className="py-1.5 pl-1 pr-2.5 text-right text-[var(--color-text-muted)]">
+                    <td className="py-2 pl-1 pr-3 text-right text-[var(--color-text-muted)]">
                       {f.q.toFixed(2)}
                     </td>
                   </tr>
@@ -609,9 +606,9 @@ export function PersonalPEQCard({
       {/* Honest RMSE Quality Indicator & Snapshot Metadata */}
       {effectiveMode !== 'sweepOnly' && result.bandCount > 0 && (
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums">
+          <div className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
             <span
-              className={`rounded-full border px-2 py-0.5 font-semibold ${rmseBadgeClass(rmseTier)}`}
+              className={`rounded-full border px-2.5 py-0.5 font-semibold ${rmseBadgeClass(rmseTier)}`}
             >
               {rmseLabel}
             </span>
@@ -627,45 +624,45 @@ export function PersonalPEQCard({
         </div>
       )}
       {usingFrozenSnapshot && frozenSnapshot && (
-        <div className="text-[10px] text-[var(--color-text-muted)] tabular-nums text-right">
+        <div className="font-mono text-[10px] text-[var(--color-text-dim)] tabular-nums text-right">
           {t.peqCard.snapshotMeta(frozenSnapshot.sampleRate, frozenSnapshot.solverVersion)}
         </div>
       )}
 
-      {/* Action Row: Salin PEQ, Muat Turun .txt, Eksport Wavelet */}
+      {/* Action Row: Salin PEQ + AutoEq .txt & Wavelet .txt */}
       <div className="space-y-2 pt-0.5">
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          className={`w-full min-h-[46px] rounded-full text-[13.5px] font-semibold active:scale-[0.98] transition ${
+            copied
+              ? 'bg-[var(--color-verified)] text-[var(--color-canvas)]'
+              : 'bg-[var(--color-paper)] text-[var(--color-canvas)]'
+          }`}
+        >
+          {copied ? t.peqCard.copiedDone : t.peqCard.copyPeq}
+        </button>
+
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={() => void handleCopy()}
-            className={`min-h-[44px] rounded-xl text-[13px] font-semibold active:scale-[0.98] transition ${
-              copied
-                ? 'bg-[var(--color-verified)] text-black'
-                : 'bg-[var(--color-accent-solid)] text-white'
-            }`}
+            onClick={handleDownloadPeq}
+            className="min-h-[42px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-3)] active:scale-[0.98] transition px-2"
           >
-            {copied ? t.peqCard.copiedDone : t.peqCard.copyPeq}
+            {t.peqCard.downloadPeq}
           </button>
 
           <button
             type="button"
-            onClick={handleDownloadPeq}
-            className="min-h-[44px] rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[13px] font-semibold text-[var(--color-text-primary)] hover:bg-white/[0.06] active:scale-[0.98] transition"
+            onClick={handleDownloadWavelet}
+            className="min-h-[42px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-3)] active:scale-[0.98] transition px-2"
           >
-            {t.peqCard.downloadPeq}
+            {t.peqCard.exportWavelet}
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={handleDownloadWavelet}
-          className="w-full min-h-[40px] rounded-xl bg-transparent border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-white/[0.04] transition"
-        >
-          {t.peqCard.exportWavelet}
-        </button>
-
         {!compact && (
-          <p className="text-[10px] leading-snug text-[var(--color-text-muted)]">
+          <p className="text-[10.5px] leading-snug text-[var(--color-text-muted)]">
             {t.peqCard.waveletDiffNote}
           </p>
         )}

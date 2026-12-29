@@ -72,12 +72,12 @@ const NUDGE_RATIO = Math.pow(2, 1 / 24); // ~1/24 octave fine nudge
 const AUTO_SWEEP_OCTAVES_PER_SEC = 0.1; // Gentle ~10 seconds per octave log sweep
 
 /**
- * Guided Post-EQ Peak & Dip Sheet (Fasa 2):
+ * Guided Post-EQ Peak & Dip Studio (Fasa 2 — Quiet Precision):
  *  - Calm default flow: Pure Sine -> Mula / Puncak / Tamat (S-T-E) -> Banding Jiran A/B/C
- *    -> Uji Local Sweep (Filter ON/OFF) -> Semak dengan Muzik.
+ *    -> Uji Local Sweep (Filter ON/OFF) -> Semak dengan Muzik (0–100% linear strength).
  *  - Quiet progressive disclosure for Warble, 1/3 Oct Pink Noise, L/Stereo/R, Full Range, and Paras Sweep.
- *  - Locks static headroom/preamp & forces direct Branch A audition during live filter refinement,
- *    recalculating Auto-Preamp and 10-band consolidation only upon filter confirmation.
+ *  - Locks static headroom/preamp (-4 dB reserve) & forces direct Branch A audition during live filter refinement,
+ *    recalculating Auto-Preamp and consolidation only upon filter confirmation.
  */
 export function PeakDipSheet() {
   const {
@@ -132,7 +132,6 @@ export function PeakDipSheet() {
     overlap: LayerBOverlapResult;
   } | null>(null);
 
-  // Guided 3-point markers (Start -> Top -> End)
   const [markerStartHz, setMarkerStartHz] = useState<number | null>(null);
   const [markerTopHz, setMarkerTopHz] = useState<number | null>(null);
   const [markerEndHz, setMarkerEndHz] = useState<number | null>(null);
@@ -145,7 +144,6 @@ export function PeakDipSheet() {
   const activeSampleRate = state.engineStatus.sampleRate;
   const expandedFilter = state.layerB.find((f) => f.id === expandedFilterId) ?? null;
 
-  // Keep refinement headroom lock synchronized with whether a filter is actively being refined
   useEffect(() => {
     if (!open) {
       setAutoSweeping(false);
@@ -164,12 +162,10 @@ export function PeakDipSheet() {
     setRefinementHeadroomLock(shouldLock);
   }, [open, state.activeIem.id, workspaceMode, expandedFilter, setRefinementHeadroomLock]);
 
-  // Synchronize S-T-E boundary markers into Banding Jiran A -> B -> C
   useEffect(() => {
     setSweepNeighborBounds(markerStartHz, markerEndHz);
   }, [markerStartHz, markerEndHz, setSweepNeighborBounds]);
 
-  // Active scrubber range (local sweep zoom overrides default/full range cleanly)
   const baseMinHz = fullRange ? SWEEP_MIN_FC : SWEEP_DEFAULT_MIN_FC;
   const baseMaxHz = fullRange ? SWEEP_MAX_FC : SWEEP_DEFAULT_MAX_FC;
   const minHz = localSweepBounds ? localSweepBounds.minHz : baseMinHz;
@@ -179,7 +175,6 @@ export function PeakDipSheet() {
   const autoSweepFreqRef = useRef<number>(clampedFc);
   autoSweepFreqRef.current = clampedFc;
 
-  // Gentle log-rate Auto-Sweep loop (~10 s/octave); stops cleanly on pause, range end, or touch
   useEffect(() => {
     if (!autoSweeping || !open || !sweepState.isPlaying || sweepState.neighborActive) {
       return;
@@ -205,7 +200,6 @@ export function PeakDipSheet() {
     return () => window.cancelAnimationFrame(rafId);
   }, [autoSweeping, open, sweepState.isPlaying, sweepState.neighborActive, maxHz, setSweepFrequency]);
 
-  // Evaluate Start -> Top -> End markers for both Peak and Dip bounds
   const stePeakEval = useMemo(() => {
     if (markerStartHz === null || markerTopHz === null || markerEndHz === null) return null;
     return evaluateStartTopEndMarkers({
@@ -405,8 +399,12 @@ export function PeakDipSheet() {
   };
 
   const handleStartLocalSweep = (fcHz: number, fLow?: number, fHigh?: number) => {
-    const low = fLow ? Math.max(SWEEP_MIN_FC, Math.round(fLow * 0.88)) : Math.max(SWEEP_MIN_FC, Math.round(fcHz / Math.SQRT2));
-    const high = fHigh ? Math.min(SWEEP_MAX_FC, Math.round(fHigh * 1.12)) : Math.min(SWEEP_MAX_FC, Math.round(fcHz * Math.SQRT2));
+    const low = fLow
+      ? Math.max(SWEEP_MIN_FC, Math.round(fLow * 0.88))
+      : Math.max(SWEEP_MIN_FC, Math.round(fcHz / Math.SQRT2));
+    const high = fHigh
+      ? Math.min(SWEEP_MAX_FC, Math.round(fHigh * 1.12))
+      : Math.min(SWEEP_MAX_FC, Math.round(fcHz * Math.SQRT2));
     if (localSweepBounds) {
       setLocalSweepBounds(null);
       return;
@@ -482,14 +480,15 @@ export function PeakDipSheet() {
   return (
     <BottomSheet
       open={open}
+      eyebrow={`POST-EQ SWEEP · ${fullRange ? '20 HZ–16 KHZ' : '4–12 KHZ'}`}
       title={ms.peakDipSheet.title}
       closeAriaLabel={ms.peakDipSheet.closeAria}
       onClose={close}
     >
-      {/* Top Status Row */}
+      {/* Top Status & Options Row */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[var(--color-verified)]/12 border border-[var(--color-verified)]/25 px-3 py-1 text-[11px] font-medium text-[var(--color-verified)]">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-2.5 py-1 font-mono text-[10px] font-medium text-[var(--color-verified)]">
             <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-verified)]" aria-hidden="true" />
             {state.engineStatus.refinementHeadroomLocked
               ? ms.peakDipSheet.headroomLockedPill
@@ -498,13 +497,13 @@ export function PeakDipSheet() {
                 : ms.peakDipSheet.postEqPill}
           </div>
           {state.layerBBypassed && sweepState.isPlaying && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-caution)]/15 border border-[var(--color-caution)]/40 px-2.5 py-1 text-[10px] font-semibold text-[var(--color-caution)]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-caution)]/15 border border-[var(--color-caution)]/40 px-2.5 py-1 font-mono text-[10px] font-semibold text-[var(--color-caution)]">
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-caution)]" aria-hidden="true" />
               {ms.peakDipSheet.sweepLayerBBypassedBadge}
             </span>
           )}
           {nonDefaultBadgeParts.length > 0 && (
-            <span className="rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-2.5 py-1 text-[10px] font-medium text-[var(--color-text-muted)] tabular-nums">
+            <span className="rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-2.5 py-1 font-mono text-[10px] font-medium text-[var(--color-text-muted)] tabular-nums">
               {nonDefaultBadgeParts.join(' · ')}
             </span>
           )}
@@ -514,26 +513,26 @@ export function PeakDipSheet() {
           type="button"
           aria-expanded={showOptions}
           onClick={() => setShowOptions((v) => !v)}
-          className={`rounded-full px-2.5 py-1 text-[11px] font-medium border transition ${
+          className={`rounded-full px-3 py-1 font-mono text-[10.5px] font-medium border transition ${
             showOptions || nonDefaultBadgeParts.length > 0 || fullRange
-              ? 'border-[var(--color-accent)]/40 bg-[var(--color-accent)]/12 text-[var(--color-accent)]'
-              : 'border-[var(--color-border-hairline)] bg-[var(--color-surface-2)] text-[var(--color-text-muted)]'
+              ? 'border-[var(--color-paper)] bg-[var(--color-paper)] text-[var(--color-canvas)]'
+              : 'border-[var(--color-border-hairline)] bg-[var(--color-surface-1)] text-[var(--color-text-muted)]'
           }`}
         >
           {ms.peakDipSheet.optionsToggle}
         </button>
       </div>
 
-      {/* Prominent Layer B Bypassed Alert (prevents accidental sweeps while Layer B is bypassed) */}
+      {/* Prominent Layer B Bypassed Alert */}
       {state.layerBBypassed && (
-        <div className="rounded-xl bg-[var(--color-caution)]/15 border border-[var(--color-caution)]/40 px-3.5 py-2.5 flex items-center justify-between gap-3">
+        <div className="rounded-2xl bg-[var(--color-caution)]/15 border border-[var(--color-caution)]/40 px-3.5 py-2.5 flex items-center justify-between gap-3">
           <p className="text-[12px] font-medium leading-snug text-[var(--color-caution)]">
             {ms.peakDipSheet.layerBBypassedBanner}
           </p>
           <button
             type="button"
             onClick={() => setLayerBBypassed(false)}
-            className="shrink-0 rounded-lg bg-[var(--color-caution)] text-black px-2.5 py-1.5 text-[11px] font-semibold active:scale-95 transition"
+            className="shrink-0 rounded-full bg-[var(--color-caution)] text-black px-3 py-1.5 text-[11px] font-semibold active:scale-95 transition"
           >
             {ms.peakDipSheet.layerBReenableButton}
           </button>
@@ -542,35 +541,34 @@ export function PeakDipSheet() {
 
       {/* Stale Sweep Banner */}
       {layerBStale && (
-        <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 flex items-center justify-between gap-3">
+        <div className="rounded-2xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 flex items-center justify-between gap-3">
           <p className="text-[12px] leading-snug text-[var(--color-caution)]">
             {ms.peakDipSheet.staleBanner}
           </p>
           <button
             type="button"
             onClick={markLayerBReviewed}
-            className="shrink-0 rounded-lg bg-[var(--color-caution)]/20 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-caution)] hover:bg-[var(--color-caution)]/30 transition"
+            className="shrink-0 rounded-full bg-[var(--color-caution)]/20 px-3 py-1.5 text-[11px] font-semibold text-[var(--color-caution)] hover:bg-[var(--color-caution)]/30 transition"
           >
             {ms.peakDipSheet.markReviewedButton}
           </button>
         </div>
       )}
 
-      {/* Quiet Progressive-Disclosure Secondary Options (Warble, 1/3 Oct, L/Stereo/R, Range, Paras Sweep) */}
+      {/* Quiet Progressive-Disclosure Secondary Options */}
       {showOptions && (
-        <div className="rounded-2xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-3">
-          {/* Stimulus Mode: Pure Sine (default) | Warble | 1/3 Oct */}
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
+        <div className="rounded-[22px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-3.5 space-y-3">
+          <div className="grid grid-cols-3 gap-0.5 p-[3px] rounded-[14px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
             {toneModes.map((m) => (
               <button
                 key={m.id}
                 type="button"
                 aria-pressed={sweepState.toneMode === m.id}
                 onClick={() => setSweepToneMode(m.id)}
-                className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
+                className={`min-h-[34px] rounded-[10px] text-[11px] transition ${
                   sweepState.toneMode === m.id
-                    ? 'bg-[var(--color-surface-2)] text-[var(--color-text-primary)] border border-white/[0.12]'
-                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                    ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                    : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
                 }`}
               >
                 {m.label}
@@ -578,23 +576,20 @@ export function PeakDipSheet() {
             ))}
           </div>
 
-          {/* Channel Routing: L | Stereo | R + Full Range Toggle */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="text-[11px] text-[var(--color-text-muted)]">
-                {ms.peakDipSheet.channelLabel}
-              </span>
-              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
+              <span className="bl-mono-label">{ms.peakDipSheet.channelLabel}</span>
+              <div className="inline-flex items-center gap-0.5 p-[3px] rounded-[12px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
                 {channelModes.map((ch) => (
                   <button
                     key={ch.id}
                     type="button"
                     aria-pressed={sweepState.channelMode === ch.id}
                     onClick={() => setSweepChannelMode(ch.id)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
+                    className={`px-2.5 py-1 rounded-[8px] text-[11px] transition ${
                       sweepState.channelMode === ch.id
-                        ? 'bg-[var(--color-accent-solid)] text-white'
-                        : 'text-[var(--color-text-muted)]'
+                        ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                        : 'text-[var(--color-text-muted)] font-medium'
                     }`}
                   >
                     {ch.label}
@@ -607,23 +602,22 @@ export function PeakDipSheet() {
               type="button"
               aria-pressed={fullRange}
               onClick={handleToggleFullRange}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium border transition ${
+              className={`rounded-full px-2.5 py-1 font-mono text-[10.5px] font-medium border transition ${
                 fullRange
-                  ? 'border-[var(--color-caution)]/40 bg-[var(--color-caution)]/12 text-[var(--color-caution)]'
-                  : 'border-[var(--color-border-hairline)] bg-[var(--color-surface-1)] text-[var(--color-text-muted)]'
+                  ? 'border-[var(--color-caution)]/45 bg-[var(--color-caution)]/12 text-[var(--color-caution)]'
+                  : 'border-[var(--color-border-hairline)] bg-[var(--color-surface-2)] text-[var(--color-text-muted)]'
               }`}
             >
               {fullRange ? '20–16k' : '4–12k'}
             </button>
           </div>
 
-          {/* Bounded Safe Paras Sweep Offset (Auto-resets every new session) */}
-          <div className="pt-2 border-t border-[var(--color-border-hairline)] space-y-1.5">
-            <div className="flex items-center justify-between text-[11px]">
+          <div className="pt-2 border-t border-[var(--color-border-hairline)] space-y-1">
+            <div className="flex items-center justify-between font-mono text-[11px]">
               <span className="text-[var(--color-text-muted)]">
                 {ms.peakDipSheet.sweepOffsetHint}
               </span>
-              <span className="font-semibold tabular-nums text-[var(--color-text-primary)]">
+              <span className="font-semibold tabular-nums text-[var(--color-paper)]">
                 +{state.sweepOffsetDb} dB
               </span>
             </div>
@@ -635,87 +629,45 @@ export function PeakDipSheet() {
               step={1}
               value={state.sweepOffsetDb}
               onChange={(e) => setSweepOffsetDb(Number(e.target.value))}
-              className="w-full accent-[var(--color-accent)]"
+              className="bl-range"
             />
           </div>
         </div>
       )}
 
       {/* Accessible Slim Master Volume (Engine-Only, Zero dB Numbers) */}
-      <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 space-y-2">
-        <span className="block text-[11px] font-medium text-[var(--color-text-muted)]">
-          {ms.peakDipSheet.volumeCaption}
-        </span>
+      <div className="rounded-[20px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 space-y-1">
+        <span className="block bl-mono-label text-[9.5px]">{ms.peakDipSheet.volumeCaption}</span>
         <SlimVolumeBar value={state.masterVolumeNorm} onChange={setMasterVolumeNorm} />
       </div>
 
-      {/* Sticky Top Dock: Frequency Readout + Scrubber + Instant Play & Banding Jiran A·B·C */}
-      <section className="sticky top-0 z-10 -mx-1 px-3.5 py-3 rounded-2xl bg-[var(--color-surface-2)]/95 backdrop-blur-md border border-[var(--color-border-hairline)] shadow-lg space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-baseline gap-2 min-w-0">
-            <span className="text-[24px] font-semibold tracking-[-0.02em] tabular-nums text-[var(--color-text-primary)] leading-none">
-              {formatHz(clampedFc)}
+      {/* Sticky Dot-Matrix Frequency Hero Dock */}
+      <section className="sticky top-0 z-10 -mx-1 px-4 py-3.5 rounded-[24px] bg-[var(--color-surface-1)]/96 bl-dot-matrix backdrop-blur-md border border-[var(--color-border-strong)] shadow-[0_12px_32px_rgba(0,0,0,0.65)] space-y-2.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="flex items-baseline gap-1.5 min-w-0">
+            <span className="font-mono text-[32px] font-semibold tracking-[-0.04em] tabular-nums text-[var(--color-paper)] leading-none">
+              {Math.round(clampedFc).toLocaleString('en-US')}
             </span>
-            <span className="rounded-md bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[var(--color-text-muted)] truncate">
-              {localSweepBounds
-                ? `Local ${Math.round(minHz / 100) / 10}k–${Math.round(maxHz / 100) / 10}k`
-                : fullRange
-                  ? '20–16k'
-                  : '4k–12k'}
+            <span className="font-mono text-[11px] tracking-[0.1em] uppercase text-[var(--color-text-muted)]">
+              HZ
             </span>
           </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              aria-pressed={sweepState.isPlaying}
-              onClick={handleTogglePlayTone}
-              className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold transition active:scale-[0.97] ${
-                sweepState.isPlaying
-                  ? 'bg-[var(--color-caution)] text-black'
-                  : 'bg-[var(--color-accent-solid)] text-white'
-              }`}
-            >
-              {sweepState.isPlaying ? ms.peakDipSheet.stopTone : ms.peakDipSheet.playTone}
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={autoSweeping}
-              onClick={handleToggleAutoSweep}
-              className={`h-8 px-2 rounded-xl text-[11px] font-semibold border transition active:scale-[0.97] ${
-                autoSweeping
-                  ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-accent)]'
-                  : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)]'
-              }`}
-            >
-              {autoSweeping ? ms.peakDipSheet.autoSweepStop : ms.peakDipSheet.autoSweepStart}
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={sweepState.neighborActive}
-              onClick={handleToggleNeighbor}
-              className={`h-8 px-2 rounded-xl text-[11px] font-semibold border transition active:scale-[0.97] ${
-                sweepState.neighborActive
-                  ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-accent)]'
-                  : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)]'
-              }`}
-            >
-              {sweepState.neighborActive
-                ? ms.peakDipSheet.neighborStop
-                : ms.peakDipSheet.neighborToggle}
-            </button>
-          </div>
+          <span className="rounded-full bg-[var(--color-canvas)]/80 border border-[var(--color-border-hairline)] px-2.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--color-text-muted)] truncate">
+            {localSweepBounds
+              ? `LOCAL ${Math.round(minHz / 100) / 10}K–${Math.round(maxHz / 100) / 10}K`
+              : fullRange
+                ? '20–16K'
+                : '4K–12K'}
+          </span>
         </div>
 
-        {/* Horizontal Log Scrubber with S-T-E Marker Ticks + Fine Nudge */}
+        {/* Horizontal Log Scrubber with S-T-E Marker Band + Fine Nudge */}
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => nudgeFreq(-1)}
             aria-label={`${ms.peakDipSheet.fcLabel} −`}
-            className="h-10 w-10 shrink-0 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[16px] font-semibold text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
+            className="h-9 w-9 shrink-0 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[16px] font-semibold text-[var(--color-paper)] active:scale-95 transition flex items-center justify-center"
           >
             −
           </button>
@@ -735,13 +687,13 @@ export function PeakDipSheet() {
             onPointerCancel={handleScrubPointerUp}
             onKeyDown={handleScrubKeyDown}
             style={{ touchAction: 'none' }}
-            className="relative flex-1 h-10 flex items-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-xl"
+            className="relative flex-1 h-9 flex items-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)] rounded-xl"
           >
-            <div className="relative w-full h-[6px] rounded-full bg-white/[0.12]">
+            <div className="relative w-full h-[6px] rounded-full bg-[var(--color-surface-3)]">
               {markerStartHz !== null && markerEndHz !== null && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 bottom-0 rounded-full bg-[var(--color-caution)]/45"
+                  className="absolute top-0 bottom-0 rounded-full bg-[var(--color-signal)]/45"
                   style={{
                     left: `${freqToLogNorm(Math.min(markerStartHz, markerEndHz), minHz, maxHz) * 100}%`,
                     width: `${Math.max(
@@ -755,20 +707,20 @@ export function PeakDipSheet() {
               )}
               <span
                 aria-hidden="true"
-                className="absolute left-0 top-0 bottom-0 rounded-full bg-[var(--color-accent)]"
+                className="absolute left-0 top-0 bottom-0 rounded-full bg-[var(--color-paper)]/75"
                 style={{ width: `${scrubPct}%` }}
               />
               {markerTopHz !== null && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3 w-1 rounded-full bg-[var(--color-caution)]"
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3.5 w-[2px] rounded-full bg-[var(--color-signal)]"
                   style={{ left: `${freqToLogNorm(markerTopHz, minHz, maxHz) * 100}%` }}
                 />
               )}
             </div>
             <span
               aria-hidden="true"
-              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-5 w-5 rounded-full bg-[#F5F5F7] shadow-md ring-2 ring-[var(--color-accent)]/60 pointer-events-none"
+              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-5 w-5 rounded-full bg-[var(--color-paper)] shadow-[0_2px_10px_rgba(0,0,0,0.75)] ring-2 ring-[var(--color-surface-1)] pointer-events-none"
               style={{ left: `${scrubPct}%` }}
             />
           </div>
@@ -777,16 +729,60 @@ export function PeakDipSheet() {
             type="button"
             onClick={() => nudgeFreq(1)}
             aria-label={`${ms.peakDipSheet.fcLabel} +`}
-            className="h-10 w-10 shrink-0 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[16px] font-semibold text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
+            className="h-9 w-9 shrink-0 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[16px] font-semibold text-[var(--color-paper)] active:scale-95 transition flex items-center justify-center"
           >
             +
           </button>
         </div>
 
+        {/* Play Tone · Auto-Sweep · Banding Jiran A·B·C */}
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            aria-pressed={sweepState.isPlaying}
+            onClick={handleTogglePlayTone}
+            className={`min-h-[38px] px-2 rounded-full text-[11.5px] font-semibold transition active:scale-[0.97] ${
+              sweepState.isPlaying
+                ? 'bg-[var(--color-signal)] text-white'
+                : 'bg-[var(--color-paper)] text-[var(--color-canvas)]'
+            }`}
+          >
+            {sweepState.isPlaying ? ms.peakDipSheet.stopTone : ms.peakDipSheet.playTone}
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={autoSweeping}
+            onClick={handleToggleAutoSweep}
+            className={`min-h-[38px] px-2 rounded-full text-[11.5px] font-medium border transition active:scale-[0.97] ${
+              autoSweeping
+                ? 'bg-[var(--color-signal)]/14 border-[var(--color-signal)] text-[var(--color-signal)] font-semibold'
+                : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)]'
+            }`}
+          >
+            {autoSweeping ? ms.peakDipSheet.autoSweepStop : ms.peakDipSheet.autoSweepStart}
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={sweepState.neighborActive}
+            onClick={handleToggleNeighbor}
+            className={`min-h-[38px] px-2 rounded-full text-[11.5px] font-medium border transition active:scale-[0.97] ${
+              sweepState.neighborActive
+                ? 'bg-[var(--color-paper)]/14 border-[var(--color-paper)] text-[var(--color-paper)] font-semibold'
+                : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)]'
+            }`}
+          >
+            {sweepState.neighborActive
+              ? ms.peakDipSheet.neighborStop
+              : ms.peakDipSheet.neighborToggle}
+          </button>
+        </div>
+
         {/* Compact Range + Live A · B · C Readout Row */}
-        <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums text-[var(--color-text-muted)]">
+        <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] tabular-nums text-[var(--color-text-muted)]">
           <span>{formatHz(minHz)}</span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             {(
               [
                 { id: 'A', hz: sweepState.abcFreqs.aHz },
@@ -801,9 +797,9 @@ export function PeakDipSheet() {
               return (
                 <span
                   key={step.id}
-                  className={`rounded px-1.5 py-0.5 transition ${
+                  className={`rounded-md px-1.5 py-0.5 transition ${
                     isLit
-                      ? 'bg-[var(--color-accent)]/25 text-[var(--color-text-primary)] font-semibold'
+                      ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
                       : 'text-[var(--color-text-muted)]'
                   }`}
                 >
@@ -815,7 +811,7 @@ export function PeakDipSheet() {
               <button
                 type="button"
                 onClick={() => setLocalSweepBounds(null)}
-                className="ml-1 rounded px-1.5 py-0.5 bg-[var(--color-accent)]/15 text-[var(--color-accent)] font-semibold"
+                className="ml-1 rounded-md px-1.5 py-0.5 bg-[var(--color-signal)]/16 text-[var(--color-signal)] font-semibold"
               >
                 ✕
               </button>
@@ -832,15 +828,15 @@ export function PeakDipSheet() {
       </section>
 
       {/* 2-Mode Smartphone Workspace Switch: 1. Cari & Tanda vs 2. Laras Halus */}
-      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
+      <div className="grid grid-cols-2 gap-0.5 p-[3px] rounded-[15px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
         <button
           type="button"
           aria-pressed={workspaceMode === 'scan'}
           onClick={() => setWorkspaceMode('scan')}
-          className={`py-1.5 rounded-lg text-[12px] font-semibold transition ${
+          className={`min-h-[36px] rounded-[11px] text-[12px] transition ${
             workspaceMode === 'scan'
-              ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
-              : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+              ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+              : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
           }`}
         >
           {ms.peakDipSheet.workspaceScanTab}
@@ -854,83 +850,85 @@ export function PeakDipSheet() {
               setExpandedFilterId(state.layerB[0]!.id);
             }
           }}
-          className={`py-1.5 rounded-lg text-[12px] font-semibold transition ${
+          className={`min-h-[36px] rounded-[11px] text-[12px] transition ${
             workspaceMode === 'refine'
-              ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
-              : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+              ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+              : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
           }`}
         >
           {ms.peakDipSheet.workspaceRefineTab(state.layerB.length)}
         </button>
       </div>
 
-      {/* PANEL 1: CARI & TANDA (Start -> Top -> End + Peak-First Action Row) */}
+      {/* PANEL 1: CARI & TANDA */}
       {workspaceMode === 'scan' && (
-        <section className="rounded-2xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-3">
+        <section className="rounded-[24px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
-              {ms.peakDipSheet.steGuidance}
-            </p>
+            <span className="bl-mono-label">START · TOP · END</span>
             {anyMarkerSet && (
               <button
                 type="button"
                 onClick={resetMarkers}
-                className="shrink-0 text-[11px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                className="shrink-0 font-mono text-[10.5px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-paper)]"
               >
                 {ms.peakDipSheet.steResetButton}
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
+          <p className="text-[11.5px] leading-snug text-[var(--color-text-muted)]">
+            {ms.peakDipSheet.steGuidance}
+          </p>
+
+          <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
               onClick={() => setMarkerStartHz(Math.round(clampedFc))}
-              className={`rounded-xl px-2 py-2 border text-center transition active:scale-[0.98] ${
+              className={`rounded-[14px] px-2 py-2.5 border text-center transition active:scale-[0.98] ${
                 markerStartHz !== null
-                  ? 'bg-[var(--color-surface-1)] border-[var(--color-accent)]/50 text-[var(--color-text-primary)]'
-                  : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
+                  ? 'bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-paper)]'
+                  : 'bg-[var(--color-surface-2)]/60 border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
               }`}
             >
-              <span className="block text-[11px] font-semibold">
+              <span className="block font-mono text-[9.5px] uppercase tracking-[0.08em]">
                 {ms.peakDipSheet.steStartButton}
               </span>
-              <span className="block text-[10px] tabular-nums mt-0.5 text-[var(--color-text-muted)]">
-                {markerStartHz !== null ? formatHz(markerStartHz) : '—'}
+              <span className="block font-mono text-[12.5px] font-semibold tabular-nums mt-0.5">
+                {markerStartHz !== null ? Math.round(markerStartHz) : '—'}
               </span>
             </button>
 
             <button
               type="button"
               onClick={() => setMarkerTopHz(Math.round(clampedFc))}
-              className={`rounded-xl px-2 py-2 border text-center transition active:scale-[0.98] ${
+              className={`rounded-[14px] px-2 py-2.5 border text-center transition active:scale-[0.98] ${
                 markerTopHz !== null
-                  ? 'bg-[var(--color-surface-1)] border-[var(--color-caution)]/60 text-[var(--color-text-primary)]'
-                  : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
+                  ? 'bg-[var(--color-surface-2)] border-[var(--color-signal)]/65 text-[var(--color-paper)]'
+                  : 'bg-[var(--color-surface-2)]/60 border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
               }`}
             >
-              <span className="block text-[11px] font-semibold">
+              <span className="block font-mono text-[9.5px] uppercase tracking-[0.08em]">
                 {ms.peakDipSheet.steTopButton}
               </span>
-              <span className="block text-[10px] tabular-nums mt-0.5 text-[var(--color-text-muted)]">
-                {markerTopHz !== null ? formatHz(markerTopHz) : '—'}
+              <span className="block font-mono text-[12.5px] font-semibold tabular-nums mt-0.5">
+                {markerTopHz !== null ? Math.round(markerTopHz) : '—'}
               </span>
             </button>
 
             <button
               type="button"
               onClick={() => setMarkerEndHz(Math.round(clampedFc))}
-              className={`rounded-xl px-2 py-2 border text-center transition active:scale-[0.98] ${
+              className={`rounded-[14px] px-2 py-2.5 border text-center transition active:scale-[0.98] ${
                 markerEndHz !== null
-                  ? 'bg-[var(--color-surface-1)] border-[var(--color-accent)]/50 text-[var(--color-text-primary)]'
-                  : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
+                  ? 'bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-paper)]'
+                  : 'bg-[var(--color-surface-2)]/60 border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
               }`}
             >
-              <span className="block text-[11px] font-semibold">
+              <span className="block font-mono text-[9.5px] uppercase tracking-[0.08em]">
                 {ms.peakDipSheet.steEndButton}
               </span>
-              <span className="block text-[10px] tabular-nums mt-0.5 text-[var(--color-text-muted)]">
-                {markerEndHz !== null ? formatHz(markerEndHz) : '—'}
+              <span className="block font-mono text-[12.5px] font-semibold tabular-nums mt-0.5">
+                {markerEndHz !== null ? Math.round(markerEndHz) : '—'}
               </span>
             </button>
           </div>
@@ -942,11 +940,11 @@ export function PeakDipSheet() {
           )}
 
           {stePeakEval && stePeakEval.ok && steDipEval && steDipEval.ok && (
-            <div className="rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-3 py-2 flex items-center justify-between gap-2 text-[11px] tabular-nums">
+            <div className="rounded-xl bg-[var(--color-canvas)]/70 border border-[var(--color-border-hairline)] px-3 py-2 flex items-center justify-between gap-2 font-mono text-[10.5px] tabular-nums">
               <span className="text-[var(--color-text-muted)]">
                 {ms.peakDipSheet.steWidthLabel}: {formatHz(stePeakEval.fLow)}–{formatHz(stePeakEval.fHigh)}
               </span>
-              <span className="font-semibold text-[var(--color-text-primary)]">
+              <span className="font-semibold text-[var(--color-paper)]">
                 {ms.peakDipSheet.steEstimatedQLabel}: {stePeakEval.estimatedQ.toFixed(1)}
                 {stePeakEval.wasQClamped ? ` ${ms.peakDipSheet.steClampedNote}` : ''}
               </span>
@@ -954,12 +952,12 @@ export function PeakDipSheet() {
           )}
 
           {/* Peak-First, Dip-Optional Action Row */}
-          <div className="grid grid-cols-[1.4fr_1fr] gap-2.5 pt-0.5">
+          <div className="grid grid-cols-[1.35fr_1fr] gap-2 pt-0.5">
             <button
               type="button"
               disabled={atHardCap || Boolean(steErrorMessage)}
               onClick={() => handleCreateFilter('peak')}
-              className="h-11 rounded-xl bg-[var(--color-caution)] text-black text-[13px] font-semibold disabled:opacity-40 active:scale-[0.98] transition"
+              className="min-h-[46px] rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] text-[13.5px] font-semibold disabled:opacity-35 active:scale-[0.98] transition"
             >
               {ms.peakDipSheet.cutPeakButton}
             </button>
@@ -967,7 +965,7 @@ export function PeakDipSheet() {
               type="button"
               disabled={atHardCap || Boolean(steErrorMessage)}
               onClick={() => handleCreateFilter('dip')}
-              className="h-11 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[13px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] disabled:opacity-40 active:scale-[0.98] transition"
+              className="min-h-[46px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[13px] font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-3)] disabled:opacity-35 active:scale-[0.98] transition"
             >
               {ms.peakDipSheet.fillDipButton}
             </button>
@@ -978,7 +976,7 @@ export function PeakDipSheet() {
           </p>
 
           {pendingOverlap && (
-            <div className="rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-caution)]/40 p-3 space-y-2.5">
+            <div className="rounded-2xl bg-[var(--color-canvas)]/80 border border-[var(--color-caution)]/40 p-3.5 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="space-y-1">
                   <p className="text-[12px] font-semibold text-[var(--color-caution)]">
@@ -1021,7 +1019,7 @@ export function PeakDipSheet() {
                   type="button"
                   onClick={() => setPendingOverlap(null)}
                   aria-label={ms.peakDipSheet.overlapCancel}
-                  className="h-6 w-6 shrink-0 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] flex items-center justify-center text-xs"
+                  className="h-6 w-6 shrink-0 rounded-full text-[var(--color-text-muted)] hover:text-[var(--color-paper)] flex items-center justify-center text-xs"
                 >
                   ✕
                 </button>
@@ -1050,7 +1048,7 @@ export function PeakDipSheet() {
                       }
                       setPendingOverlap(null);
                     }}
-                    className="h-9 rounded-lg bg-[var(--color-accent-solid)] text-white text-[12px] font-semibold active:scale-[0.98] transition"
+                    className="min-h-[38px] rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] text-[12px] font-semibold active:scale-[0.98] transition"
                   >
                     {ms.peakDipSheet.overlapEditExisting}
                   </button>
@@ -1064,7 +1062,7 @@ export function PeakDipSheet() {
                       pendingOverlap.overrides,
                     )
                   }
-                  className="h-9 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[var(--color-text-primary)] text-[12px] font-semibold active:scale-[0.98] transition"
+                  className="min-h-[38px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[var(--color-text-primary)] text-[12px] font-semibold active:scale-[0.98] transition"
                 >
                   {ms.peakDipSheet.overlapAddSeparately}
                 </button>
@@ -1079,17 +1077,17 @@ export function PeakDipSheet() {
           )}
 
           {dipDoubleBoostHint && (
-            <div className="rounded-xl bg-[var(--color-caution)]/10 border border-[var(--color-caution)]/25 px-3 py-2 text-[11px] leading-snug text-[var(--color-caution)]">
+            <div className="rounded-2xl bg-[var(--color-caution)]/10 border border-[var(--color-caution)]/25 px-3 py-2 text-[11px] leading-snug text-[var(--color-caution)]">
               {dipDoubleBoostHint}
             </div>
           )}
 
           {countNotice.level !== 'none' && countNotice.message && (
             <div
-              className={`rounded-xl border px-3 py-2 text-[11px] leading-snug ${
+              className={`rounded-2xl border px-3 py-2 text-[11px] leading-snug ${
                 countNotice.level === 'full'
                   ? 'bg-[var(--color-caution)]/15 border-[var(--color-caution)]/35 text-[var(--color-caution)]'
-                  : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
+                  : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
               }`}
             >
               {countNotice.message}
@@ -1098,9 +1096,9 @@ export function PeakDipSheet() {
         </section>
       )}
 
-      {/* PANEL 2: LARAS HALUS (Zero-Scroll Filter Refinement right beneath Sticky Scrubber) */}
+      {/* PANEL 2: LARAS HALUS */}
       {workspaceMode === 'refine' && (
-        <section className="rounded-2xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-3">
+        <section className="rounded-[24px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-4 space-y-3">
           {state.layerB.length === 0 ? (
             <p className="py-3 text-[12px] text-[var(--color-text-muted)] text-center">
               {ms.peakDipSheet.noFiltersEmpty}
@@ -1127,21 +1125,23 @@ export function PeakDipSheet() {
                         setExpandedFilterId(filter.id);
                         setSweepFrequency(filter.fc);
                       }}
-                      className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition tabular-nums ${
+                      className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-mono text-[10.5px] border transition tabular-nums ${
                         isSelected
-                          ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-text-primary)] font-semibold'
+                          ? 'bg-[var(--color-paper)] border-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
                           : filterStale
-                            ? 'bg-[var(--color-surface-1)] border-[var(--color-caution)]/45 text-[var(--color-caution)]'
-                            : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
+                            ? 'bg-[var(--color-surface-2)] border-[var(--color-caution)]/45 text-[var(--color-caution)]'
+                            : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
                       }`}
                     >
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
                           !filter.enabled
-                            ? 'bg-white/25'
+                            ? 'bg-current opacity-30'
                             : isPeak
-                              ? 'bg-[var(--color-caution)]'
-                              : 'bg-[var(--color-accent)]'
+                              ? 'bg-[var(--color-signal)]'
+                              : isSelected
+                                ? 'bg-[var(--color-canvas)]'
+                                : 'bg-[var(--color-paper)]'
                         }`}
                       />
                       <span>
@@ -1169,7 +1169,7 @@ export function PeakDipSheet() {
 
                 return (
                   <div className="space-y-3">
-                    {/* Instant Hearing Feedback Row: Local Sweep + Filter ON/OFF + Delete */}
+                    {/* Local Sweep + Filter ON/OFF + Delete */}
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -1180,10 +1180,10 @@ export function PeakDipSheet() {
                             stePeakEval?.ok ? stePeakEval.fHigh : undefined,
                           )
                         }
-                        className={`flex-1 h-9 rounded-xl text-[12px] font-semibold border transition ${
+                        className={`flex-1 min-h-[38px] rounded-full text-[12px] font-semibold border transition ${
                           localSweepBounds
-                            ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-accent)]'
-                            : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)]'
+                            ? 'bg-[var(--color-paper)] border-[var(--color-paper)] text-[var(--color-canvas)]'
+                            : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)]'
                         }`}
                       >
                         {ms.peakDipSheet.localSweepButton}
@@ -1192,10 +1192,10 @@ export function PeakDipSheet() {
                       <button
                         type="button"
                         onClick={() => toggleLayerBFilter(activeFilter.id)}
-                        className={`flex-1 h-9 rounded-xl text-[12px] font-semibold border transition ${
+                        className={`flex-1 min-h-[38px] rounded-full text-[12px] font-semibold border transition ${
                           activeFilter.enabled
-                            ? 'bg-[var(--color-verified)]/15 border-[var(--color-verified)]/40 text-[var(--color-verified)]'
-                            : 'bg-[var(--color-caution)]/15 border-[var(--color-caution)]/40 text-[var(--color-caution)]'
+                            ? 'bg-[var(--color-verified)]/14 border-[var(--color-verified)]/35 text-[var(--color-verified)]'
+                            : 'bg-[var(--color-caution)]/14 border-[var(--color-caution)]/35 text-[var(--color-caution)]'
                         }`}
                       >
                         {activeFilter.enabled
@@ -1215,21 +1215,20 @@ export function PeakDipSheet() {
                           deleteLayerBFilter(activeFilter.id);
                         }}
                         aria-label={ms.peakDipSheet.deleteFilterAria}
-                        className="h-9 w-9 shrink-0 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[var(--color-text-muted)] hover:text-[var(--color-caution)] flex items-center justify-center text-xs"
+                        className="h-9 w-9 shrink-0 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[var(--color-text-muted)] hover:text-[var(--color-signal)] flex items-center justify-center text-xs"
                       >
                         ✕
                       </button>
                     </div>
 
-                    {/* Compact Real-Time Gain / Q / Fc Sliders */}
-                    <div className="rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-3 space-y-2.5">
-                      {/* Gain (0.25 dB step) */}
-                      <div className="space-y-1">
-                        <div className="flex justify-between text-[11px] tabular-nums">
+                    {/* Real-Time Gain / Q / Fc Sliders */}
+                    <div className="rounded-2xl bg-[var(--color-canvas)]/70 border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
+                      <div className="space-y-0.5">
+                        <div className="flex justify-between font-mono text-[11px] tabular-nums">
                           <span className="text-[var(--color-text-muted)]">
                             {ms.peakDipSheet.gainLabel}
                           </span>
-                          <span className="font-semibold text-[var(--color-text-primary)]">
+                          <span className="font-semibold text-[var(--color-paper)]">
                             {activeFilter.gain > 0
                               ? `+${activeFilter.gain.toFixed(2)}`
                               : activeFilter.gain.toFixed(2)}{' '}
@@ -1246,17 +1245,16 @@ export function PeakDipSheet() {
                           onChange={(e) =>
                             updateLayerBFilter(activeFilter.id, { gain: Number(e.target.value) })
                           }
-                          className="w-full accent-[var(--color-accent)]"
+                          className="bl-range"
                         />
                       </div>
 
-                      {/* Q (0.1 step) */}
-                      <div className="space-y-1">
-                        <div className="flex justify-between text-[11px] tabular-nums">
+                      <div className="space-y-0.5">
+                        <div className="flex justify-between font-mono text-[11px] tabular-nums">
                           <span className="text-[var(--color-text-muted)]">
                             {ms.peakDipSheet.qLabel}
                           </span>
-                          <span className="font-semibold text-[var(--color-text-primary)]">
+                          <span className="font-semibold text-[var(--color-paper)]">
                             {activeFilter.q.toFixed(1)}
                           </span>
                         </div>
@@ -1270,17 +1268,16 @@ export function PeakDipSheet() {
                           onChange={(e) =>
                             updateLayerBFilter(activeFilter.id, { q: Number(e.target.value) })
                           }
-                          className="w-full accent-[var(--color-accent)]"
+                          className="bl-range"
                         />
                       </div>
 
-                      {/* Fc (10 Hz step, synced with Scrubber) */}
-                      <div className="space-y-1">
-                        <div className="flex justify-between text-[11px] tabular-nums">
+                      <div className="space-y-0.5">
+                        <div className="flex justify-between font-mono text-[11px] tabular-nums">
                           <span className="text-[var(--color-text-muted)]">
                             {ms.peakDipSheet.fcLabel}
                           </span>
-                          <span className="font-semibold text-[var(--color-text-primary)]">
+                          <span className="font-semibold text-[var(--color-paper)]">
                             {formatHz(activeFilter.fc)}
                           </span>
                         </div>
@@ -1298,14 +1295,14 @@ export function PeakDipSheet() {
                               setSweepFrequency(nextFc);
                             }
                           }}
-                          className="w-full accent-[var(--color-accent)]"
+                          className="bl-range"
                         />
                       </div>
                     </div>
 
                     {activeFilter.kind === 'dip' &&
                       isCancellationDipZone(activeFilter.fc, activeFilter.q, activeFilter.gain) && (
-                        <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3 py-2 text-[11px] leading-snug text-[var(--color-caution)]">
+                        <div className="rounded-2xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[11px] leading-snug text-[var(--color-caution)]">
                           {ms.peakDipSheet.cancellationDipNotice}
                         </div>
                       )}
@@ -1317,7 +1314,7 @@ export function PeakDipSheet() {
                     <button
                       type="button"
                       onClick={() => handleConfirmFilter(activeFilter)}
-                      className="w-full h-10 rounded-xl bg-[var(--color-accent-solid)] text-white text-[13px] font-semibold active:scale-[0.98] transition"
+                      className="w-full min-h-[46px] rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] text-[13.5px] font-semibold active:scale-[0.98] transition"
                     >
                       {ms.peakDipSheet.confirmFilterButton}
                     </button>
@@ -1330,31 +1327,29 @@ export function PeakDipSheet() {
       )}
 
       {showLargePeakAirHint && (
-          <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3 py-2 flex items-center justify-between gap-2 text-[11px] leading-snug text-[var(--color-text-muted)]">
-            <span>{ms.peakDipSheet.largePeakCutAirHint}</span>
-            <button
-              type="button"
-              onClick={() => setShowLargePeakAirHint(false)}
-              aria-label={ms.peakDipSheet.dismissHintAria}
-              className="h-5 w-5 shrink-0 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] flex items-center justify-center text-[11px]"
-            >
-              ✕
-            </button>
-          </div>
-        )}
+        <div className="rounded-2xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-[11px] leading-snug text-[var(--color-text-muted)]">
+          <span>{ms.peakDipSheet.largePeakCutAirHint}</span>
+          <button
+            type="button"
+            onClick={() => setShowLargePeakAirHint(false)}
+            aria-label={ms.peakDipSheet.dismissHintAria}
+            className="h-6 w-6 shrink-0 rounded-full text-[var(--color-text-muted)] hover:text-[var(--color-paper)] flex items-center justify-center text-[11px]"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Layer B-Only Music Verification (Sebelum vs Selepas + 0–100% Strength) */}
-      <section className="space-y-2.5 pt-1">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-          {ms.peakDipSheet.musicCheckHeading}
-        </h2>
+      <section className="rounded-[24px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-4 space-y-3">
+        <h2 className="bl-mono-label">{ms.peakDipSheet.musicCheckHeading}</h2>
         {state.layerB.length > 0 && (
-          <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] tabular-nums">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
               <span className="text-[var(--color-text-muted)]">
                 {ms.peakDipSheet.strengthLabel}
               </span>
-              <span className="font-semibold text-[var(--color-text-primary)]">
+              <span className="font-semibold text-[var(--color-paper)]">
                 {state.layerBStrengthPct}%
               </span>
             </div>
@@ -1366,19 +1361,19 @@ export function PeakDipSheet() {
               step={5}
               value={state.layerBStrengthPct}
               onChange={(e) => setLayerBStrengthPct(Number(e.target.value))}
-              className="w-full accent-[var(--color-accent)]"
+              className="bl-range"
             />
           </div>
         )}
         {state.track ? (
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
+          <div className="grid grid-cols-2 gap-0.5 p-[3px] rounded-[15px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
             <button
               type="button"
               onClick={() => void handleMusicCheck(true)}
-              className={`py-2 rounded-lg text-[12px] font-medium transition ${
+              className={`min-h-[36px] rounded-[11px] text-[12px] transition ${
                 state.layerBBypassed && !sweepState.isPlaying
-                  ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
-                  : 'text-[var(--color-text-muted)]'
+                  ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                  : 'text-[var(--color-text-muted)] font-medium'
               }`}
             >
               {ms.peakDipSheet.beforeAfterBefore}
@@ -1386,23 +1381,23 @@ export function PeakDipSheet() {
             <button
               type="button"
               onClick={() => void handleMusicCheck(false)}
-              className={`py-2 rounded-lg text-[12px] font-medium transition ${
+              className={`min-h-[36px] rounded-[11px] text-[12px] transition ${
                 !state.layerBBypassed && !sweepState.isPlaying
-                  ? 'bg-[var(--color-accent-solid)] text-white'
-                  : 'text-[var(--color-text-muted)]'
+                  ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                  : 'text-[var(--color-text-muted)] font-medium'
               }`}
             >
               {ms.peakDipSheet.beforeAfterAfter}
             </button>
           </div>
         ) : (
-          <p className="text-[11px] text-[var(--color-text-muted)]">
+          <p className="text-[11.5px] text-[var(--color-text-muted)]">
             {ms.peakDipSheet.musicCheckNoTrack}
           </p>
         )}
       </section>
 
-      {/* Compact Live <=10-Band Personal PEQ Card */}
+      {/* Compact Live Personal PEQ Card */}
       <PersonalPEQCard
         iemId={state.activeIem.id ?? 'active'}
         iemName={state.activeIem.name.trim() || 'IEM Aktif'}

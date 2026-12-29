@@ -19,8 +19,9 @@ import { PersonalPEQCard } from '../components/PersonalPEQCard.tsx';
 
 /**
  * Sahkan Bunyi flow (Blind Pick / ABX is OPTIONAL with zero My Sound penalty):
- *   - Opens directly to Result, Save Session, Asal / Asas IEF 2025 / Talaan compare switcher,
- *     A/B Loudness Match selector (Auto / Off / Manual), and Hardware-Aware PersonalPEQCard.
+ *   - Opens directly to Compare switcher (Asal / Asas IEF 2025 / Talaan),
+ *     A/B Loudness Match selector (Auto / Off / Manual), Save Session CTA,
+ *     optional Blind Ear-Check portal, and Hardware-Aware PersonalPEQCard.
  */
 export function ConfirmPreviewSheet() {
   const {
@@ -48,7 +49,6 @@ export function ConfirmPreviewSheet() {
   const [saveAsNeutralChoice, setSaveAsNeutralChoice] = useState<boolean>(false);
   const [sessionSaved, setSessionSaved] = useState<boolean>(false);
 
-  // Open directly to Result & PEQ Preview each time the sheet opens (Blind Test is optional)
   useEffect(() => {
     if (open) {
       setShowBlindTest(false);
@@ -97,6 +97,7 @@ export function ConfirmPreviewSheet() {
   return (
     <BottomSheet
       open={open}
+      eyebrow={showBlindTest ? 'PILIHAN · TIADA PENALTI' : 'HASIL & PENGESAHAN'}
       title={showBlindTest ? t.blindAB.title : t.confirmSheet.revealTitle}
       closeAriaLabel={t.confirmSheet.closeAria}
       onClose={close}
@@ -118,40 +119,105 @@ export function ConfirmPreviewSheet() {
         />
       ) : (
         <div className="space-y-4">
-          {/* Optional Blind Pick / ABX Card */}
-          {!evaluation && !abxEvaluation && (
-            <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[13px] font-semibold text-[var(--color-text-primary)] truncate">
-                    {t.blindAB.optionalCardTitle}
-                  </span>
-                  <span className="shrink-0 rounded-full bg-white/[0.08] border border-[var(--color-border-hairline)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-text-muted)]">
-                    {t.blindAB.optionalBadge}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  disabled={sessionSaved}
-                  onClick={() => setShowBlindTest(true)}
-                  className="shrink-0 rounded-xl bg-[var(--color-accent)]/15 border border-[var(--color-accent)]/35 px-3 py-1.5 text-[12px] font-semibold text-[var(--color-accent)] hover:bg-[var(--color-accent)]/25 active:scale-[0.98] transition disabled:opacity-40"
-                >
-                  {t.blindAB.startOptionalButton}
-                </button>
+          {/* Unified Audition Mode + Context-Aware Loudness Match Card */}
+          <section className="rounded-[24px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-4 space-y-3.5">
+            <div className="space-y-1.5">
+              <span className="block bl-mono-label">{t.confirmSheet.auditionLabel}</span>
+              <div className="grid grid-cols-3 gap-0.5 p-[3px] rounded-[15px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
+                {auditionOptions.map((opt) => {
+                  const active = state.auditionMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={opt.disabled}
+                      onClick={() => setAuditionMode(opt.id)}
+                      className={`min-h-[36px] rounded-[11px] text-[12px] transition ${
+                        active
+                          ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                          : opt.disabled
+                            ? 'text-[var(--color-text-dim)] cursor-not-allowed'
+                            : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
-              <p className="text-[11px] leading-relaxed text-[var(--color-text-muted)]">
-                {t.blindAB.optionalCardDesc}
-              </p>
             </div>
-          )}
 
-          {/* Optional ABX Result Banner */}
+            <div className="space-y-1.5 pt-3 border-t border-[var(--color-border-hairline)]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="bl-mono-label">{t.confirmSheet.loudnessMatchLabel}</span>
+                <span className="font-mono text-[10.5px] text-[var(--color-paper)] tabular-nums">
+                  {state.loudnessMatchMode === 'auto'
+                    ? 'K-WEIGHT'
+                    : state.loudnessMatchMode === 'off'
+                      ? '0.0 DB'
+                      : `${state.manualMatchDb > 0 ? '+' : ''}${state.manualMatchDb.toFixed(1)} DB`}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-0.5 p-[3px] rounded-[15px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
+                {loudnessOptions.map((opt) => {
+                  const active = state.loudnessMatchMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setLoudnessMatchMode(opt.id)}
+                      className={`min-h-[36px] rounded-[11px] text-[11.5px] transition ${
+                        active
+                          ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                          : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {state.loudnessMatchMode === 'manual' && (
+                <div className="rounded-2xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 space-y-1 mt-1.5">
+                  <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+                    <span className="text-[var(--color-text-muted)]">
+                      {t.confirmSheet.loudnessManualTrim(state.manualMatchDb)}
+                    </span>
+                    {state.manualMatchDb !== 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setManualMatchDb(0)}
+                        className="font-semibold text-[var(--color-paper)] underline underline-offset-2"
+                      >
+                        0.0 dB
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="range"
+                    aria-label={t.confirmSheet.loudnessMatchLabel}
+                    min={MANUAL_MATCH_MIN_DB}
+                    max={MANUAL_MATCH_MAX_DB}
+                    step={0.5}
+                    value={state.manualMatchDb}
+                    onChange={(e) => setManualMatchDb(Number(e.target.value))}
+                    className="bl-range"
+                  />
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Optional ABX / Blind Pick Result Banners */}
           {abxEvaluation && (
             <div
-              className={`rounded-xl border px-3.5 py-2.5 text-[12px] font-medium ${
+              className={`rounded-2xl border px-3.5 py-2.5 text-[12px] font-medium ${
                 abxEvaluation.statisticallyAudible
                   ? 'bg-[var(--color-verified)]/12 border-[var(--color-verified)]/30 text-[var(--color-verified)]'
-                  : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
+                  : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
               }`}
             >
               {t.blindAB.abxOutcome(
@@ -163,9 +229,8 @@ export function ConfirmPreviewSheet() {
             </div>
           )}
 
-          {/* Blind Pick Outcome Banners */}
           {evaluation?.outcome === 'tuned_preferred' && (
-            <div className="rounded-xl bg-[var(--color-verified)]/12 border border-[var(--color-verified)]/30 px-3.5 py-2.5 flex items-center gap-2.5 text-[12px] font-medium text-[var(--color-verified)]">
+            <div className="rounded-2xl bg-[var(--color-verified)]/12 border border-[var(--color-verified)]/30 px-3.5 py-2.5 flex items-center gap-2.5 text-[12px] font-medium text-[var(--color-verified)]">
               <span className="h-2 w-2 rounded-full bg-[var(--color-verified)] shrink-0" />
               <span>
                 {t.blindAB.outcomeTuned(
@@ -178,7 +243,7 @@ export function ConfirmPreviewSheet() {
           )}
 
           {evaluation?.outcome === 'baseline_preferred' && (
-            <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
+            <div className="rounded-[20px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
               <p className="text-[12px] leading-relaxed text-[var(--color-text-primary)]">
                 {t.blindAB.outcomeBaseline(
                   evaluation.baselineWins,
@@ -190,10 +255,10 @@ export function ConfirmPreviewSheet() {
                 <button
                   type="button"
                   onClick={() => setSaveAsNeutralChoice(true)}
-                  className={`py-2 px-2 rounded-lg text-[11px] font-semibold border transition ${
+                  className={`py-2 px-2 rounded-xl text-[11px] font-semibold border transition ${
                     saveAsNeutralChoice
-                      ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-accent)]'
-                      : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
+                      ? 'bg-[var(--color-paper)] border-[var(--color-paper)] text-[var(--color-canvas)]'
+                      : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
                   }`}
                 >
                   {isMySoundStart
@@ -203,10 +268,10 @@ export function ConfirmPreviewSheet() {
                 <button
                   type="button"
                   onClick={() => setSaveAsNeutralChoice(false)}
-                  className={`py-2 px-2 rounded-lg text-[11px] font-semibold border transition ${
+                  className={`py-2 px-2 rounded-xl text-[11px] font-semibold border transition ${
                     !saveAsNeutralChoice
-                      ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-accent)]'
-                      : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
+                      ? 'bg-[var(--color-paper)] border-[var(--color-paper)] text-[var(--color-canvas)]'
+                      : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
                   }`}
                 >
                   {t.blindAB.keepTunedButton}
@@ -221,7 +286,7 @@ export function ConfirmPreviewSheet() {
           )}
 
           {evaluation?.outcome === 'inconclusive' && (
-            <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 text-[12px] text-[var(--color-text-muted)]">
+            <div className="rounded-2xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 text-[12px] text-[var(--color-text-muted)]">
               {t.blindAB.outcomeInconclusive(
                 Math.max(evaluation.tunedWins, evaluation.baselineWins),
                 evaluation.totalTrials || BLIND_AB_TRIAL_COUNT,
@@ -230,26 +295,24 @@ export function ConfirmPreviewSheet() {
             </div>
           )}
 
-          {/* Save Session Action */}
+          {/* Primary Save Session CTA (Zero Blind-Test Gate!) */}
           {hasLoadedFR ? (
-            <div className="space-y-2">
-              <button
-                type="button"
-                disabled={sessionSaved}
-                onClick={() => void handleSave(saveAsNeutralChoice)}
-                className={`w-full h-12 rounded-2xl text-[15px] font-semibold active:scale-[0.99] transition ${
-                  sessionSaved
-                    ? 'bg-[var(--color-verified)]/18 border border-[var(--color-verified)]/35 text-[var(--color-verified)]'
-                    : 'bg-[var(--color-accent-solid)] text-white'
-                }`}
-              >
-                {sessionSaved
-                  ? t.confirmSheet.sessionSavedButton
-                  : t.confirmSheet.saveSessionButton}
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={sessionSaved}
+              onClick={() => void handleSave(saveAsNeutralChoice)}
+              className={`w-full min-h-[50px] rounded-full text-[15px] font-semibold active:scale-[0.98] transition ${
+                sessionSaved
+                  ? 'bg-[var(--color-verified)]/16 border border-[var(--color-verified)]/35 text-[var(--color-verified)]'
+                  : 'bg-[var(--color-paper)] text-[var(--color-canvas)]'
+              }`}
+            >
+              {sessionSaved
+                ? t.confirmSheet.sessionSavedButton
+                : t.confirmSheet.saveSessionButton}
+            </button>
           ) : (
-            <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
+            <div className="rounded-[20px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-4 space-y-2.5">
               <p className="text-[12px] leading-relaxed text-[var(--color-text-muted)]">
                 {t.confirmSheet.noFrSaveNotice}
               </p>
@@ -259,97 +322,50 @@ export function ConfirmPreviewSheet() {
                   close();
                   openNewIemWizard({ rigType: state.activeIem.rigType, startingMode: 'ief2025' });
                 }}
-                className="w-full h-10 rounded-xl bg-[var(--color-accent)]/15 border border-[var(--color-accent)]/35 text-[12px] font-semibold text-[var(--color-accent)] hover:bg-[var(--color-accent)]/25 transition"
+                className="w-full min-h-[44px] rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] text-[13px] font-semibold active:scale-[0.98] transition"
               >
                 {t.confirmSheet.addIemFrButton}
               </button>
             </div>
           )}
 
-          {/* Live Audition Mode Switcher: Asal | Asas IEF 2025 | Talaan */}
-          <div className="space-y-2">
-            <span className="block text-xs font-medium text-[var(--color-text-muted)]">
-              {t.confirmSheet.auditionLabel}
-            </span>
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
-              {auditionOptions.map((opt) => {
-                const active = state.auditionMode === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={active}
-                    disabled={opt.disabled}
-                    onClick={() => setAuditionMode(opt.id)}
-                    className={`py-1.5 rounded-lg text-[12px] font-medium transition ${
-                      active
-                        ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
-                        : opt.disabled
-                          ? 'text-[var(--color-text-muted)]/35 cursor-not-allowed'
-                          : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Context-Aware A/B Loudness Match Mode (Auto / Off / Manual) */}
-          <div className="space-y-2">
-            <span className="block text-xs font-medium text-[var(--color-text-muted)]">
-              {t.confirmSheet.loudnessMatchLabel}
-            </span>
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
-              {loudnessOptions.map((opt) => {
-                const active = state.loudnessMatchMode === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setLoudnessMatchMode(opt.id)}
-                    className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
-                      active
-                        ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
-                        : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-            {state.loudnessMatchMode === 'manual' && (
-              <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3 py-2 space-y-1">
-                <div className="flex items-center justify-between text-[11px] tabular-nums">
-                  <span className="text-[var(--color-text-muted)]">
-                    {t.confirmSheet.loudnessManualTrim(state.manualMatchDb)}
+          {/* Optional Blind Pick / ABX Portal Row */}
+          {!evaluation && !abxEvaluation && (
+            <button
+              type="button"
+              disabled={sessionSaved}
+              onClick={() => setShowBlindTest(true)}
+              className="w-full rounded-[22px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-4 py-3.5 flex items-center gap-3 text-left hover:border-[var(--color-border-strong)] active:scale-[0.99] transition disabled:opacity-40"
+            >
+              <span className="h-9 w-9 rounded-[11px] bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] flex items-center justify-center shrink-0 text-[var(--color-paper)]">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M4 8H19L15.5 4.5M20 16H5L8.5 19.5"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[13.5px] font-semibold leading-snug text-[var(--color-text-primary)]">
+                    {t.blindAB.optionalCardTitle}
                   </span>
-                  {state.manualMatchDb !== 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setManualMatchDb(0)}
-                      className="text-[11px] font-medium text-[var(--color-accent)]"
-                    >
-                      0.0 dB
-                    </button>
-                  )}
-                </div>
-                <input
-                  type="range"
-                  aria-label={t.confirmSheet.loudnessMatchLabel}
-                  min={MANUAL_MATCH_MIN_DB}
-                  max={MANUAL_MATCH_MAX_DB}
-                  step={0.5}
-                  value={state.manualMatchDb}
-                  onChange={(e) => setManualMatchDb(Number(e.target.value))}
-                  className="w-full accent-[var(--color-accent)]"
-                />
-              </div>
-            )}
-          </div>
+                  <span className="shrink-0 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-2 py-0.5 font-mono text-[9.5px] text-[var(--color-text-muted)]">
+                    {t.blindAB.optionalBadge}
+                  </span>
+                </span>
+                <span className="block text-[11.5px] leading-snug text-[var(--color-text-muted)] mt-0.5">
+                  {t.blindAB.optionalCardDesc}
+                </span>
+              </span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="text-[var(--color-text-muted)] shrink-0">
+                <path d="M9 6L15 12L9 18" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
 
           {/* Full Hardware-Aware Personal PEQ Card */}
           <PersonalPEQCard
@@ -380,7 +396,7 @@ export function ConfirmPreviewSheet() {
           <button
             type="button"
             onClick={close}
-            className="w-full h-10 rounded-xl bg-[var(--color-surface-2)] text-[13px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition"
+            className="w-full min-h-[44px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[13px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition"
           >
             {t.confirmSheet.doneButton}
           </button>

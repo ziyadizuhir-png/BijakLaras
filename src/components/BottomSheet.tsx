@@ -3,18 +3,20 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 export interface BottomSheetProps {
   open: boolean;
   title: string;
+  eyebrow?: string;
   closeAriaLabel: string;
   onClose: () => void;
   children: ReactNode;
 }
 
 /**
- * Accessible dark OLED mobile Bottom Sheet built on native `<dialog>` + `showModal()`
+ * Accessible Quiet Precision modal sheet built on native `<dialog>` + `showModal()`
  * with `closedby="any"` and Safari pointer outside-rect light-dismiss fallback.
  */
 export function BottomSheet({
   open,
   title,
+  eyebrow,
   closeAriaLabel,
   onClose,
   children,
@@ -93,25 +95,28 @@ export function BottomSheet({
       className="bl-sheet"
     >
       <div
-        className="w-full rounded-t-[24px] bg-[var(--color-surface-1)] border-t border-x border-[var(--color-border-hairline)] flex flex-col max-h-[85dvh] shadow-2xl"
+        className="w-full rounded-t-[28px] bg-[var(--color-canvas)] border-t border-x border-[var(--color-border-strong)] flex flex-col max-h-[90dvh] shadow-[0_-18px_60px_rgba(0,0,0,0.8)]"
         style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
       >
         <div className="flex justify-center pt-2.5 pb-1" aria-hidden="true">
-          <span className="h-1 w-9 rounded-full bg-white/20" />
+          <span className="h-1 w-9 rounded-full bg-[var(--color-paper)]/20" />
         </div>
 
-        <header className="flex items-center justify-between px-5 pt-2 pb-3.5 border-b border-[var(--color-border-hairline)]">
-          <h1
-            id={titleId}
-            className="text-[17px] font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]"
-          >
-            {title}
-          </h1>
+        <header className="flex items-center justify-between px-5 pt-1.5 pb-3.5 border-b border-[var(--color-border-hairline)]">
+          <div className="min-w-0">
+            {eyebrow && <div className="bl-mono-label mb-0.5">{eyebrow}</div>}
+            <h1
+              id={titleId}
+              className="text-[20px] font-semibold tracking-[-0.03em] leading-tight text-[var(--color-text-primary)] truncate"
+            >
+              {title}
+            </h1>
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={closeAriaLabel}
-            className="h-10 w-10 -mr-1 rounded-full bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
+            className="h-10 w-10 -mr-1 rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-border-strong)] active:scale-95 transition flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
           >
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
               <path

@@ -11,6 +11,7 @@ import { usePwaStatus } from '../pwa/usePwaStatus.ts';
 import { useI18n } from '../i18n/index.tsx';
 import { APP_VERSION_LABEL } from '../version.ts';
 import { BottomSheet } from '../components/BottomSheet.tsx';
+import { SoundprintAppIcon } from '../components/SoundprintMark.tsx';
 
 const RIG_OPTIONS: RigType[] = ['BK-5128', 'IEC-711', 'OTHER'];
 
@@ -27,11 +28,11 @@ function formatDateShort(ts: number, locale: 'ms' | 'en'): string {
 }
 
 /**
- * Compact dark OLED Settings sheet:
+ * Quiet Precision Settings Sheet:
  *  - Audio engine telemetry & Track Loudness Trim toggle
  *  - Active IEF 2025 / DF target inspection per rig (with persisted IndexedDB custom targets & checksum)
  *  - Versioned JSON Backup & Restore (preview -> Gabung Data vs Ganti Semua)
- *  - Aplikasi & Offline (Language BM/EN, App Version, PWA install, update check, persistent storage)
+ *  - Aplikasi & Offline (Language BM/EN, Soundprint identity, App Version, PWA install, update check, storage persistence)
  *  - Double-confirmed Reset Semua Data
  */
 export function SettingsSheet() {
@@ -158,30 +159,29 @@ export function SettingsSheet() {
   return (
     <BottomSheet
       open={open}
+      eyebrow={`BIJAK LARAS · ${APP_VERSION_LABEL.toUpperCase()}`}
       title={ms.settingsSheet.title}
       closeAriaLabel={ms.settingsSheet.closeAria}
       onClose={close}
     >
       {/* 1. Audio Engine Telemetry */}
       <section className="space-y-2.5">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-          {ms.settingsSheet.audioEngineHeading}
-        </h2>
+        <h2 className="bl-mono-label">{ms.settingsSheet.audioEngineHeading}</h2>
 
-        <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] divide-y divide-[var(--color-border-hairline)]">
-          <div className="flex items-center justify-between px-3.5 py-2.5 text-[13px]">
+        <div className="rounded-[22px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] divide-y divide-[var(--color-border-hairline)]">
+          <div className="flex items-center justify-between px-4 py-3 text-[13px]">
             <span className="text-[var(--color-text-muted)]">{ms.settingsSheet.sampleRateLabel}</span>
-            <span className="font-medium tabular-nums text-[var(--color-text-primary)]">
+            <span className="font-mono text-[12px] font-medium tabular-nums text-[var(--color-paper)]">
               {state.engineStatus.initialized
-                ? `${state.engineStatus.sampleRate} Hz`
+                ? `${state.engineStatus.sampleRate.toLocaleString('en-US')} HZ`
                 : ms.settingsSheet.sampleRateIdle}
             </span>
           </div>
 
-          <div className="px-3.5 py-2.5 space-y-1">
+          <div className="px-4 py-3 space-y-1">
             <div className="flex items-center justify-between text-[13px]">
               <span className="text-[var(--color-text-muted)]">{ms.settingsSheet.dspModeLabel}</span>
-              <span className="font-medium text-[var(--color-text-primary)]">
+              <span className="rounded-full bg-[var(--color-verified)]/14 border border-[var(--color-verified)]/30 px-2.5 py-0.5 font-mono text-[10px] font-medium text-[var(--color-verified)]">
                 {!state.engineStatus.initialized
                   ? ms.settingsSheet.dspModeWorklet
                   : state.engineStatus.usingWorklet
@@ -196,7 +196,7 @@ export function SettingsSheet() {
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-3 px-3.5 py-3">
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
             <div className="min-w-0">
               <div className="text-[13px] font-medium text-[var(--color-text-primary)]">
                 {ms.settingsSheet.trackNormLabel}
@@ -212,12 +212,14 @@ export function SettingsSheet() {
               aria-checked={state.trackNormalizeEnabled}
               onClick={() => setTrackNormalizeEnabled(!state.trackNormalizeEnabled)}
               className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${
-                state.trackNormalizeEnabled ? 'bg-[var(--color-accent)]' : 'bg-white/15'
+                state.trackNormalizeEnabled ? 'bg-[var(--color-paper)]' : 'bg-[var(--color-surface-3)]'
               }`}
             >
               <span
-                className={`block h-5.5 w-5.5 rounded-full bg-white shadow transition-transform ${
-                  state.trackNormalizeEnabled ? 'translate-x-5.5' : 'translate-x-1'
+                className={`block h-5 w-5 rounded-full shadow transition-transform ${
+                  state.trackNormalizeEnabled
+                    ? 'translate-x-6 bg-[var(--color-canvas)]'
+                    : 'translate-x-1 bg-[var(--color-text-muted)]'
                 }`}
               />
             </button>
@@ -231,48 +233,46 @@ export function SettingsSheet() {
 
       {/* 2. Active IEF 2025 Target Inspection & Persisted Custom Override */}
       <section className="space-y-2.5 pt-1">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-          {ms.settingsSheet.targetHeading}
-        </h2>
+        <h2 className="bl-mono-label">{ms.settingsSheet.targetHeading}</h2>
         <p className="text-[12px] leading-relaxed text-[var(--color-text-muted)]">
           {ms.settingsSheet.targetDesc}
         </p>
 
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
+        <div className="grid grid-cols-3 gap-0.5 p-[3px] rounded-[15px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
           {RIG_OPTIONS.map((rig) => (
             <button
               key={rig}
               type="button"
               aria-pressed={selectedRig === rig}
               onClick={() => setSelectedRig(rig)}
-              className={`py-1.5 rounded-lg text-[12px] font-medium transition ${
+              className={`min-h-[36px] rounded-[11px] text-[12px] transition ${
                 selectedRig === rig
-                  ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
-                  : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                  ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                  : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
               }`}
             >
-              {ms.rigs[rig]}
+              {ms.rigShort[rig]}
             </button>
           ))}
         </div>
 
-        <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
-          <div className="flex items-start justify-between gap-2 text-[12px]">
-            <span className="font-medium text-[var(--color-text-primary)] leading-snug">
+        <div className="rounded-[22px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-4 space-y-2.5">
+          <div className="flex items-start justify-between gap-2 text-[12.5px]">
+            <span className="font-semibold text-[var(--color-text-primary)] leading-snug">
               {selectedTarget.name}
             </span>
             <span
-              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+              className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-medium ${
                 selectedTarget.isPlaceholder
                   ? 'bg-[var(--color-caution)]/15 text-[var(--color-caution)]'
-                  : 'bg-[var(--color-verified)]/15 text-[var(--color-verified)]'
+                  : 'bg-[var(--color-verified)]/14 text-[var(--color-verified)]'
               }`}
             >
               {sourceLabel}
             </span>
           </div>
 
-          <div className="flex items-center justify-between text-[11px] pt-2 border-t border-[var(--color-border-hairline)]">
+          <div className="flex items-center justify-between text-[11.5px] pt-2 border-t border-[var(--color-border-hairline)]">
             <span className="text-[var(--color-text-muted)]">{ms.settingsSheet.targetKindLabel}</span>
             <span className="font-medium text-[var(--color-text-primary)]">{kindLabel}</span>
           </div>
@@ -292,14 +292,14 @@ export function SettingsSheet() {
             <span className="block text-[11px] text-[var(--color-text-muted)]">
               {ms.settingsSheet.customKindPrompt}
             </span>
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
+            <div className="grid grid-cols-2 gap-0.5 p-[3px] rounded-[13px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
               <button
                 type="button"
                 aria-pressed={importKind === 'final_base_target'}
                 onClick={() => setImportKind('final_base_target')}
-                className={`py-1.5 rounded-md text-[11px] font-medium transition ${
+                className={`min-h-[32px] rounded-[9px] text-[11px] transition ${
                   importKind === 'final_base_target'
-                    ? 'bg-[var(--color-surface-2)] text-[var(--color-text-primary)]'
+                    ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
                     : 'text-[var(--color-text-muted)]'
                 }`}
               >
@@ -309,9 +309,9 @@ export function SettingsSheet() {
                 type="button"
                 aria-pressed={importKind === 'raw_df'}
                 onClick={() => setImportKind('raw_df')}
-                className={`py-1.5 rounded-md text-[11px] font-medium transition ${
+                className={`min-h-[32px] rounded-[9px] text-[11px] transition ${
                   importKind === 'raw_df'
-                    ? 'bg-[var(--color-surface-2)] text-[var(--color-text-primary)]'
+                    ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
                     : 'text-[var(--color-text-muted)]'
                 }`}
               >
@@ -328,11 +328,11 @@ export function SettingsSheet() {
             className="hidden"
           />
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 pt-0.5">
             <button
               type="button"
               onClick={() => dfFileInputRef.current?.click()}
-              className="flex-1 h-10 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-accent)] hover:bg-white/[0.04] transition"
+              className="flex-1 min-h-[42px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-paper)] hover:bg-[var(--color-surface-3)] transition"
             >
               {ms.settingsSheet.importDfButton}
             </button>
@@ -341,7 +341,7 @@ export function SettingsSheet() {
               <button
                 type="button"
                 onClick={() => void removeCustomTarget(activeCustomRecord.id, selectedRig)}
-                className="h-10 px-3 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition"
+                className="min-h-[42px] px-3.5 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-paper)] transition"
               >
                 {ms.settingsSheet.resetTargetButton}
               </button>
@@ -352,9 +352,7 @@ export function SettingsSheet() {
 
       {/* 3. Versioned JSON Backup & Restore */}
       <section className="space-y-2.5 pt-2 border-t border-[var(--color-border-hairline)]">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-          {ms.settingsSheet.backupHeading}
-        </h2>
+        <h2 className="bl-mono-label">{ms.settingsSheet.backupHeading}</h2>
         <p className="text-[12px] leading-relaxed text-[var(--color-text-muted)]">
           {ms.settingsSheet.backupDesc}
         </p>
@@ -371,32 +369,32 @@ export function SettingsSheet() {
           <button
             type="button"
             onClick={() => void exportBackup()}
-            className="h-10 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-semibold text-[var(--color-text-primary)] hover:bg-white/[0.08] transition"
+            className="min-h-[44px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12.5px] font-medium text-[var(--color-paper)] hover:bg-[var(--color-surface-3)] transition"
           >
             {ms.settingsSheet.exportBackupButton}
           </button>
           <button
             type="button"
             onClick={() => backupFileInputRef.current?.click()}
-            className="h-10 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-semibold text-[var(--color-accent)] hover:bg-white/[0.08] transition"
+            className="min-h-[44px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12.5px] font-medium text-[var(--color-paper)] hover:bg-[var(--color-surface-3)] transition"
           >
             {ms.settingsSheet.importBackupButton}
           </button>
         </div>
 
         {backupError && (
-          <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3 py-2 text-[12px] text-[var(--color-caution)]">
+          <div className="rounded-2xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[12px] text-[var(--color-caution)]">
             {backupError}
           </div>
         )}
 
         {pendingBackup && (
-          <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-accent)]/35 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between text-[12px]">
-              <span className="font-semibold text-[var(--color-text-primary)]">
+          <div className="rounded-[22px] bg-[var(--color-surface-1)] border border-[var(--color-border-strong)] p-4 space-y-2.5">
+            <div className="flex items-center justify-between text-[12.5px]">
+              <span className="font-semibold text-[var(--color-paper)]">
                 {ms.settingsSheet.backupPreviewTitle}
               </span>
-              <span className="text-[11px] tabular-nums text-[var(--color-text-muted)]">
+              <span className="font-mono text-[11px] tabular-nums text-[var(--color-text-muted)]">
                 {formatDateShort(pendingBackup.summary.exportedAt, locale)}
               </span>
             </div>
@@ -413,14 +411,14 @@ export function SettingsSheet() {
                 <button
                   type="button"
                   onClick={() => void handleRestore('merge')}
-                  className="h-10 rounded-xl bg-[var(--color-accent-solid)] text-white text-[12px] font-semibold"
+                  className="min-h-[42px] rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] text-[12.5px] font-semibold"
                 >
                   {ms.settingsSheet.restoreMergeButton}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmReplace(true)}
-                  className="h-10 rounded-xl bg-[var(--color-caution)]/15 border border-[var(--color-caution)]/35 text-[var(--color-caution)] text-[12px] font-semibold"
+                  className="min-h-[42px] rounded-full bg-[var(--color-signal)]/14 border border-[var(--color-signal)]/35 text-[var(--color-signal)] text-[12.5px] font-semibold"
                 >
                   {ms.settingsSheet.restoreReplaceButton}
                 </button>
@@ -430,14 +428,14 @@ export function SettingsSheet() {
                 <button
                   type="button"
                   onClick={() => void handleRestore('replace')}
-                  className="w-full h-10 rounded-xl bg-[var(--color-caution)] text-black text-[12px] font-semibold"
+                  className="w-full min-h-[42px] rounded-full bg-[var(--color-signal)] text-white text-[12.5px] font-semibold"
                 >
                   {ms.settingsSheet.restoreReplaceConfirmButton}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmReplace(false)}
-                  className="w-full h-9 rounded-lg bg-[var(--color-surface-1)] text-[12px] text-[var(--color-text-muted)]"
+                  className="w-full min-h-[40px] rounded-full bg-[var(--color-surface-2)] text-[12px] text-[var(--color-text-muted)]"
                 >
                   {ms.settingsSheet.restoreCancelButton}
                 </button>
@@ -447,57 +445,29 @@ export function SettingsSheet() {
         )}
       </section>
 
-      {/* 4. Aplikasi & Offline (Language, Version, PWA Install, Update Check, Storage Persistence) */}
+      {/* 4. Aplikasi & Offline */}
       <section className="space-y-2.5 pt-2 border-t border-[var(--color-border-hairline)]">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-          {ms.pwa.sectionHeading}
-        </h2>
+        <h2 className="bl-mono-label">{ms.pwa.sectionHeading}</h2>
 
-        <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] divide-y divide-[var(--color-border-hairline)]">
-          <div className="flex items-center justify-between px-3.5 py-2.5 text-[13px]">
-            <span className="text-[var(--color-text-muted)]">{ms.pwa.languageLabel}</span>
-            <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
-              <button
-                type="button"
-                aria-pressed={locale === 'ms'}
-                onClick={() => setLocale('ms')}
-                className={`min-h-[34px] min-w-[40px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
-                  locale === 'ms'
-                    ? 'bg-[var(--color-accent-solid)] text-white'
-                    : 'text-[var(--color-text-muted)]'
-                }`}
-              >
-                BM
-              </button>
-              <button
-                type="button"
-                aria-pressed={locale === 'en'}
-                onClick={() => setLocale('en')}
-                className={`min-h-[34px] min-w-[40px] px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
-                  locale === 'en'
-                    ? 'bg-[var(--color-accent-solid)] text-white'
-                    : 'text-[var(--color-text-muted)]'
-                }`}
-              >
-                EN
-              </button>
+        <div className="rounded-[22px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] divide-y divide-[var(--color-border-hairline)]">
+          {/* Soundprint Brand Identity Row */}
+          <div className="flex items-center justify-between px-4 py-3 gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <SoundprintAppIcon size={40} />
+              <div className="min-w-0">
+                <div className="text-[14px] font-semibold tracking-[-0.015em] text-[var(--color-paper)]">
+                  {ms.appName}
+                </div>
+                <div className="font-mono text-[10px] tracking-[0.06em] uppercase text-[var(--color-text-muted)]">
+                  SOUNDPRINT · {APP_VERSION_LABEL}
+                </div>
+              </div>
             </div>
-          </div>
-
-          <div className="flex items-center justify-between px-3.5 py-2.5 text-[13px]">
-            <span className="text-[var(--color-text-muted)]">{ms.pwa.versionLabel}</span>
-            <span className="font-mono text-[12px] font-semibold tabular-nums text-[var(--color-text-primary)]">
-              {APP_VERSION_LABEL}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between px-3.5 py-2.5 text-[13px]">
-            <span className="text-[var(--color-text-muted)]">{ms.pwa.statusLabel}</span>
             <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+              className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-medium ${
                 pwa.isStandalone || pwa.swRegistered
-                  ? 'bg-[var(--color-verified)]/15 text-[var(--color-verified)]'
-                  : 'bg-white/[0.08] text-[var(--color-text-muted)]'
+                  ? 'bg-[var(--color-verified)]/14 text-[var(--color-verified)]'
+                  : 'bg-[var(--color-surface-2)] text-[var(--color-text-muted)]'
               }`}
             >
               {pwa.isStandalone
@@ -508,7 +478,37 @@ export function SettingsSheet() {
             </span>
           </div>
 
-          <div className="flex items-center justify-between px-3.5 py-2.5 text-[13px]">
+          <div className="flex items-center justify-between px-4 py-2.5 text-[13px]">
+            <span className="text-[var(--color-text-muted)]">{ms.pwa.languageLabel}</span>
+            <div className="inline-flex items-center gap-0.5 p-[3px] rounded-[12px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
+              <button
+                type="button"
+                aria-pressed={locale === 'ms'}
+                onClick={() => setLocale('ms')}
+                className={`min-h-[32px] min-w-[40px] px-2.5 rounded-[8px] font-mono text-[11px] font-semibold transition ${
+                  locale === 'ms'
+                    ? 'bg-[var(--color-paper)] text-[var(--color-canvas)]'
+                    : 'text-[var(--color-text-muted)]'
+                }`}
+              >
+                BM
+              </button>
+              <button
+                type="button"
+                aria-pressed={locale === 'en'}
+                onClick={() => setLocale('en')}
+                className={`min-h-[32px] min-w-[40px] px-2.5 rounded-[8px] font-mono text-[11px] font-semibold transition ${
+                  locale === 'en'
+                    ? 'bg-[var(--color-paper)] text-[var(--color-canvas)]'
+                    : 'text-[var(--color-text-muted)]'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between px-4 py-2.5 text-[13px]">
             <span className="text-[var(--color-text-muted)]">{ms.pwa.storageLabel}</span>
             <span className="text-[12px] font-medium text-[var(--color-text-primary)]">
               {pwa.storagePersisted === true
@@ -525,7 +525,7 @@ export function SettingsSheet() {
             <button
               type="button"
               onClick={() => void pwa.triggerInstall()}
-              className="flex-1 min-w-[140px] h-10 rounded-xl bg-[var(--color-accent-solid)] text-white text-[12px] font-semibold active:scale-[0.99] transition"
+              className="flex-1 min-w-[140px] min-h-[44px] rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] text-[12.5px] font-semibold active:scale-[0.98] transition"
             >
               {ms.pwa.installButton}
             </button>
@@ -538,7 +538,7 @@ export function SettingsSheet() {
               onClick={() =>
                 void (pwa.needRefresh ? pwa.updateServiceWorker() : pwa.checkForUpdates())
               }
-              className="flex-1 min-w-[140px] h-10 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-primary)] hover:bg-white/[0.08] disabled:opacity-50 transition"
+              className="flex-1 min-w-[140px] min-h-[44px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12.5px] font-medium text-[var(--color-paper)] hover:bg-[var(--color-surface-3)] disabled:opacity-50 transition"
             >
               {pwa.needRefresh ? ms.pwa.reloadButton : ms.pwa.checkUpdateButton}
             </button>
@@ -548,7 +548,7 @@ export function SettingsSheet() {
             <button
               type="button"
               onClick={() => void pwa.requestStoragePersistence()}
-              className="flex-1 min-w-[140px] h-10 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-accent)] hover:bg-white/[0.08] transition"
+              className="flex-1 min-w-[140px] min-h-[44px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12.5px] font-medium text-[var(--color-paper)] hover:bg-[var(--color-surface-3)] transition"
             >
               {ms.pwa.storageRequestButton}
             </button>
@@ -564,34 +564,32 @@ export function SettingsSheet() {
 
       {/* 5. Double-Confirmed Reset All Data */}
       <section className="space-y-2 pt-2 border-t border-[var(--color-border-hairline)]">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-          {ms.settingsSheet.resetHeading}
-        </h2>
+        <h2 className="bl-mono-label">{ms.settingsSheet.resetHeading}</h2>
         {!confirmResetStep ? (
           <button
             type="button"
             onClick={() => setConfirmResetStep(true)}
-            className="w-full h-10 rounded-xl bg-[var(--color-caution)]/10 border border-[var(--color-caution)]/25 text-[12px] font-semibold text-[var(--color-caution)] hover:bg-[var(--color-caution)]/20 transition"
+            className="w-full min-h-[44px] rounded-full bg-[var(--color-signal)]/10 border border-[var(--color-signal)]/30 text-[12.5px] font-semibold text-[var(--color-signal)] hover:bg-[var(--color-signal)]/20 transition"
           >
             {ms.settingsSheet.resetAllButton}
           </button>
         ) : (
-          <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/35 p-3.5 space-y-2.5">
-            <p className="text-[12px] leading-relaxed text-[var(--color-caution)]">
+          <div className="rounded-[22px] bg-[var(--color-signal)]/12 border border-[var(--color-signal)]/35 p-4 space-y-2.5">
+            <p className="text-[12px] leading-relaxed text-[var(--color-signal)]">
               {ms.settingsSheet.resetConfirmPrompt}
             </p>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmResetStep(false)}
-                className="h-10 rounded-xl bg-[var(--color-surface-2)] text-[12px] font-medium text-[var(--color-text-primary)]"
+                className="min-h-[42px] rounded-full bg-[var(--color-surface-2)] text-[12.5px] font-medium text-[var(--color-paper)]"
               >
                 {ms.settingsSheet.restoreCancelButton}
               </button>
               <button
                 type="button"
                 onClick={() => void handleResetAll()}
-                className="h-10 rounded-xl bg-[var(--color-caution)] text-black text-[12px] font-semibold"
+                className="min-h-[42px] rounded-full bg-[var(--color-signal)] text-white text-[12.5px] font-semibold"
               >
                 {ms.settingsSheet.resetConfirmFinalButton}
               </button>

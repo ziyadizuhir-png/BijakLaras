@@ -48,7 +48,7 @@ function triggerDetentHaptic(): void {
 }
 
 /**
- * Thumb-zone tactile OLED macro slider for the 3 fixed orthogonal Layer A controls.
+ * Thumb-zone Quiet Precision macro slider for the 3 fixed orthogonal Layer A controls.
  * Strictly blind-by-default: displays ZERO dB numbers or Hz/Q values.
  */
 export function ThumbSlider({
@@ -94,7 +94,7 @@ export function ThumbSlider({
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     const now = performance.now();
     const last = lastTapRef.current;
-    // Double-tap: cepat DAN di tempat yang hampir sama
+    // Double-tap: fast AND near the same point
     if (now - last.time < 280 && Math.abs(e.clientX - last.x) < 24) {
       lastTapRef.current = { time: 0, x: 0 };
       prevWasZeroRef.current = false;
@@ -143,9 +143,9 @@ export function ThumbSlider({
   const isNeutral = Math.abs(value) < 1e-6;
 
   return (
-    <div className="min-h-[64px] flex flex-col justify-center select-none">
+    <div className="min-h-[60px] flex flex-col justify-center select-none">
       <div className="flex items-center justify-between gap-2 mb-0.5">
-        <span className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--color-text-primary)]">
+        <span className="text-[15.5px] font-semibold tracking-[-0.015em] text-[var(--color-text-primary)]">
           {label}
         </span>
         <button
@@ -153,17 +153,17 @@ export function ThumbSlider({
           disabled={isNeutral}
           onClick={handleReset}
           aria-label={`${resetLabel} ${label}`}
-          className={`min-h-[28px] px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 text-[11px] font-medium border transition ${
+          className={`min-h-[26px] px-2.5 rounded-full inline-flex items-center gap-1 font-mono text-[10.5px] tracking-[0.04em] border transition ${
             isNeutral
-              ? 'border-[var(--color-border-hairline)] bg-[var(--color-surface-1)]/60 text-[var(--color-text-muted)]/45 cursor-default'
-              : 'border-[var(--color-accent)]/35 bg-[var(--color-accent)]/12 text-[var(--color-accent)] hover:bg-[var(--color-accent)]/20 active:scale-95'
+              ? 'border-transparent bg-transparent text-[var(--color-text-dim)] cursor-default'
+              : 'border-[var(--color-border-hairline)] bg-[var(--color-surface-2)] text-[var(--color-paper)] hover:border-[var(--color-border-strong)] active:scale-95'
           }`}
         >
-          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path
-              d="M3.5 8A4.5 4.5 0 1 1 5.05 11.4M3.5 8V4.8M3.5 8H6.7"
+              d="M4.5 9.5A7.5 7.5 0 1 1 6.2 14.7M4.5 5V9.5H9"
               stroke="currentColor"
-              strokeWidth="1.6"
+              strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
@@ -187,21 +187,21 @@ export function ThumbSlider({
         onPointerCancel={handlePointerUp}
         onKeyDown={handleKeyDown}
         style={{ touchAction: 'none' }}
-        className="relative h-10 flex items-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-xl"
+        className="relative h-9 flex items-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)] rounded-xl"
       >
-        {/* 6px recessed tactile fader groove */}
-        <div className="relative w-full h-[6px] rounded-full bg-[var(--color-track)] shadow-[inset_0_1px_2px_rgba(0,0,0,0.4)] overflow-visible">
-          {/* Center neutral detent tick */}
+        {/* 6px precision recessed groove */}
+        <div className="relative w-full h-[6px] rounded-full bg-[var(--color-surface-3)] overflow-visible">
+          {/* Center neutral detent notch */}
           <span
             aria-hidden="true"
-            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-3.5 w-[1.5px] rounded-full bg-white/30"
+            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-3.5 w-[2px] rounded-full bg-[var(--color-paper)]/28"
           />
 
-          {/* Center-outward active fill */}
+          {/* Center-outward warm paper active fill */}
           {fillWidth > 0.2 && (
             <span
               aria-hidden="true"
-              className="absolute top-0 bottom-0 rounded-full bg-[var(--color-accent)]"
+              className="absolute top-0 bottom-0 rounded-full bg-[var(--color-paper)]"
               style={{
                 left: `${fillLeft}%`,
                 width: `${fillWidth}%`,
@@ -210,47 +210,45 @@ export function ThumbSlider({
           )}
         </div>
 
-        {/* 48x48px touch hit envelope around 28px machined precision studio knob */}
+        {/* 48x48px touch envelope around 26px warm-paper knob with Signal Red micro-core */}
         <span
           aria-hidden="true"
           className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-12 w-12 flex items-center justify-center pointer-events-none"
           style={{ left: `${pct}%` }}
         >
-          <span
-            className={`h-7 w-7 rounded-full flex items-center justify-center shadow-[0_3px_10px_rgba(0,0,0,0.45)] transition-transform duration-75 ${
-              isNeutral
-                ? 'bg-gradient-to-b from-[#ECEEF2] to-[#CFD4DE] ring-1 ring-white/25'
-                : 'bg-gradient-to-b from-[#FFFFFF] to-[#E1E5EE] ring-2 ring-[var(--color-accent)]/70'
-            }`}
-          >
+          <span className="h-[26px] w-[26px] rounded-full bg-[var(--color-paper)] shadow-[0_3px_12px_rgba(0,0,0,0.65),0_0_0_3px_var(--color-surface-1)] flex items-center justify-center transition-transform duration-75">
             <span
-              className={`h-2 w-2 rounded-full ${
-                isNeutral ? 'bg-[#8F96A3]/55' : 'bg-[var(--color-accent)]'
+              className={`h-1.5 w-1.5 rounded-full transition-colors ${
+                isNeutral ? 'bg-[var(--color-text-dim)]' : 'bg-[var(--color-signal)]'
               }`}
             />
           </span>
         </span>
       </div>
 
-      {/* Left · Neutral · Right labels aligned directly beneath full-width track */}
-      <div className="grid grid-cols-3 items-center text-[11px] font-medium -mt-0.5 pointer-events-none">
+      {/* Left · NEUTRAL · Right semantic poles */}
+      <div className="grid grid-cols-3 items-center -mt-0.5 pointer-events-none">
         <span
-          className={`text-left transition-colors ${
-            value < -0.15 ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-muted)]'
+          className={`text-left text-[11.5px] transition-colors ${
+            value < -0.15
+              ? 'text-[var(--color-paper)] font-medium'
+              : 'text-[var(--color-text-muted)]'
           }`}
         >
           {lowLabel}
         </span>
         <span
-          className={`text-center transition-colors ${
-            isNeutral ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)]/70'
+          className={`text-center font-mono text-[9.5px] tracking-[0.08em] uppercase transition-colors ${
+            isNeutral ? 'text-[var(--color-paper)]' : 'text-[var(--color-text-dim)]'
           }`}
         >
           {neutralLabel}
         </span>
         <span
-          className={`text-right transition-colors ${
-            value > 0.15 ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-muted)]'
+          className={`text-right text-[11.5px] transition-colors ${
+            value > 0.15
+              ? 'text-[var(--color-paper)] font-medium'
+              : 'text-[var(--color-text-muted)]'
           }`}
         >
           {highLabel}

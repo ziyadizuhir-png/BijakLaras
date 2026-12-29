@@ -2,6 +2,7 @@ import { I18nProvider } from './i18n/index.tsx';
 import { AppStoreProvider, useAppStore } from './store/appStore.tsx';
 import { PwaStatusProvider } from './pwa/usePwaStatus.ts';
 import { AppShell } from './components/AppShell.tsx';
+import { SoundprintAppIcon } from './components/SoundprintMark.tsx';
 import { LarasScreen } from './features/LarasScreen.tsx';
 import { IEMScreen } from './features/IEMScreen.tsx';
 import { MySoundScreen } from './features/MySoundScreen.tsx';
@@ -12,13 +13,12 @@ import { SettingsSheet } from './features/SettingsSheet.tsx';
 function BijakLarasContent() {
   const { state } = useAppStore();
 
-  // Fast OLED #000000 hydration gate (zero white flash while IndexedDB hydrates)
+  // Fast matte-obsidian hydration gate (zero white flash while IndexedDB hydrates)
   if (!state.isHydrated) {
     return (
-      <div className="h-[100dvh] w-full bg-[var(--color-canvas)] text-[var(--color-text-muted)] flex items-center justify-center">
-        <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]/80">
-          Bijak Laras
-        </span>
+      <div className="h-[100dvh] w-full bg-[var(--color-canvas)] text-[var(--color-text-muted)] flex flex-col items-center justify-center gap-3">
+        <SoundprintAppIcon size={64} pulse={true} />
+        <span className="bl-mono-label tracking-[0.18em]">BIJAK LARAS</span>
       </div>
     );
   }

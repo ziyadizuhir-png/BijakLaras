@@ -1,33 +1,48 @@
 @import "tailwindcss";
 
 @theme {
-  --color-canvas: #1D1F24;
-  --color-surface-1: #262930;
-  --color-surface-2: #30343D;
-  --color-track: #3B404C;
-  --color-border-hairline: rgba(255, 255, 255, 0.09);
-  --color-text-primary: #F2F3F5;
-  --color-text-muted: #A1A7B3;
-  --color-accent: #52A8FF;
-  --color-accent-solid: #186FD4;
-  --color-caution: #F5A53D;
-  --color-verified: #47D67C;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif;
+  --color-canvas: #0E0F12;
+  --color-surface-1: #17181D;
+  --color-surface-2: #21232A;
+  --color-surface-3: #2B2E37;
+  --color-track: #2B2E37;
+  --color-border-hairline: rgba(245, 243, 236, 0.09);
+  --color-border-strong: rgba(245, 243, 236, 0.16);
+  --color-text-primary: #F5F3EC;
+  --color-text-muted: #9B9992;
+  --color-text-dim: #6E6D68;
+  --color-paper: #F5F3EC;
+  --color-signal: #FF4D3D;
+  --color-accent: #F5F3EC;
+  --color-accent-solid: #F5F3EC;
+  --color-caution: #F2A73B;
+  --color-verified: #4CD97B;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "Roboto Mono", monospace;
 }
 
 :root {
   color-scheme: dark;
-  --color-canvas: #1D1F24;
-  --color-surface-1: #262930;
-  --color-surface-2: #30343D;
-  --color-track: #3B404C;
-  --color-border-hairline: rgba(255, 255, 255, 0.09);
-  --color-text-primary: #F2F3F5;
-  --color-text-muted: #A1A7B3;
-  --color-accent: #52A8FF;
-  --color-accent-solid: #186FD4;
-  --color-caution: #F5A53D;
-  --color-verified: #47D67C;
+  --color-canvas: #0E0F12;
+  --color-surface-1: #17181D;
+  --color-surface-2: #21232A;
+  --color-surface-3: #2B2E37;
+  --color-track: #2B2E37;
+  --color-border-hairline: rgba(245, 243, 236, 0.09);
+  --color-border-strong: rgba(245, 243, 236, 0.16);
+  --color-text-primary: #F5F3EC;
+  --color-text-muted: #9B9992;
+  --color-text-dim: #6E6D68;
+  --color-paper: #F5F3EC;
+  --color-signal: #FF4D3D;
+  --color-accent: #F5F3EC;
+  --color-accent-solid: #F5F3EC;
+  --color-caution: #F2A73B;
+  --color-verified: #4CD97B;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -41,6 +56,69 @@ body {
   padding: 0;
 }
 
+/* Subtle Nothing OS dot-matrix surface texture for hero & studio cards */
+.bl-dot-matrix {
+  background-image: radial-gradient(rgba(245, 243, 236, 0.07) 1px, transparent 1px);
+  background-size: 9px 9px;
+}
+
+/* Monospace telemetry micro-label */
+.bl-mono-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+/* Precision studio native range input styling (Peak & Dip / Custom PEQ / Manual Trim) */
+input[type="range"].bl-range {
+  width: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  height: 28px;
+  margin: 0;
+  cursor: pointer;
+}
+input[type="range"].bl-range::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--color-surface-3);
+}
+input[type="range"].bl-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--color-paper);
+  border: 2.5px solid var(--color-surface-1);
+  margin-top: -7.5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+input[type="range"].bl-range::-moz-range-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--color-surface-3);
+}
+input[type="range"].bl-range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--color-paper);
+  border: 2.5px solid var(--color-surface-1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+/* Soundprint gentle breathing pulse */
+@keyframes blSpPulse {
+  0%, 100% { transform: scale(1); opacity: 0.96; }
+  50% { transform: scale(1.03); opacity: 1; }
+}
+.bl-sp-pulse {
+  animation: blSpPulse 3.2s ease-in-out infinite;
+}
+
 dialog.bl-sheet:modal {
   overscroll-behavior: contain;
   background: transparent;
@@ -49,15 +127,15 @@ dialog.bl-sheet:modal {
   margin: auto auto 0 auto;
   width: 100%;
   max-width: 480px;
-  max-height: 88dvh;
+  max-height: 92dvh;
   color: var(--color-text-primary);
   overflow: visible;
 }
 
 dialog.bl-sheet::backdrop {
-  background-color: rgba(15, 17, 22, 0.72);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background-color: rgba(8, 9, 12, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   overflow: hidden;
   overscroll-behavior: contain;
 }

@@ -1,5 +1,6 @@
 import type { AppTab } from '../store/appStore.tsx';
 import { useI18n } from '../i18n/index.tsx';
+import { SoundprintGlyph } from './SoundprintMark.tsx';
 
 export interface BottomNavProps {
   activeTab: AppTab;
@@ -15,14 +16,14 @@ export function BottomNav({ activeTab, onSelect }: BottomNavProps) {
       icon: () => (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
-            d="M4 7H20M4 12H20M4 17H20"
+            d="M4 7H10M14 7H20M4 12H14M18 12H20M4 17H7M11 17H20"
             stroke="currentColor"
-            strokeWidth="1.7"
+            strokeWidth="1.75"
             strokeLinecap="round"
           />
-          <circle cx="9" cy="7" r="2.2" fill="currentColor" />
-          <circle cx="15" cy="12" r="2.2" fill="currentColor" />
-          <circle cx="11" cy="17" r="2.2" fill="currentColor" />
+          <circle cx="12" cy="7" r="2" fill="currentColor" />
+          <circle cx="16" cy="12" r="2" fill="currentColor" />
+          <circle cx="9" cy="17" r="2" fill="currentColor" />
         </svg>
       ),
     },
@@ -34,36 +35,42 @@ export function BottomNav({ activeTab, onSelect }: BottomNavProps) {
           <path
             d="M5 13V11C5 7.13 8.13 4 12 4C15.87 4 19 7.13 19 11V13"
             stroke="currentColor"
-            strokeWidth="1.7"
+            strokeWidth="1.75"
             strokeLinecap="round"
           />
-          <rect x="3.5" y="13" width="3.5" height="6.5" rx="1.75" stroke="currentColor" strokeWidth="1.7" />
-          <rect x="17" y="13" width="3.5" height="6.5" rx="1.75" stroke="currentColor" strokeWidth="1.7" />
+          <rect
+            x="3.5"
+            y="13"
+            width="3.5"
+            height="6.5"
+            rx="1.75"
+            stroke="currentColor"
+            strokeWidth="1.75"
+          />
+          <rect
+            x="17"
+            y="13"
+            width="3.5"
+            height="6.5"
+            rx="1.75"
+            stroke="currentColor"
+            strokeWidth="1.75"
+          />
         </svg>
       ),
     },
     {
       id: 'mysound',
       label: t.tabs.mysound,
-      icon: () => (
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M3.5 14C6.5 14 7.5 8 10.5 8C13.5 8 14 16 17 16C18.8 16 19.8 13.5 20.5 12"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      ),
+      icon: (active) => <SoundprintGlyph size={21} active={active} />,
     },
   ];
 
   return (
     <nav
       aria-label="Navigasi utama"
-      className="shrink-0 backdrop-blur-xl bg-[#21242B]/92 border-t border-[var(--color-border-hairline)]"
-      style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+      className="shrink-0 backdrop-blur-xl bg-[#0E0F12]/94 border-t border-[var(--color-border-hairline)]"
+      style={{ paddingBottom: 'max(0.45rem, env(safe-area-inset-bottom))' }}
     >
       <div className="grid grid-cols-3 pt-1.5 px-2">
         {items.map((item) => {
@@ -76,12 +83,24 @@ export function BottomNav({ activeTab, onSelect }: BottomNavProps) {
               aria-current={active ? 'page' : undefined}
               className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl transition-colors ${
                 active
-                  ? 'text-[var(--color-accent)]'
+                  ? 'text-[var(--color-paper)]'
                   : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
               }`}
             >
               {item.icon(active)}
-              <span className="text-[11px] font-medium tracking-[-0.01em]">{item.label}</span>
+              <span
+                className={`text-[10.5px] tracking-[-0.01em] ${
+                  active ? 'font-semibold' : 'font-medium'
+                }`}
+              >
+                {item.label}
+              </span>
+              <span
+                aria-hidden="true"
+                className={`mt-0.5 h-1 w-1 rounded-full transition-opacity ${
+                  active ? 'bg-[var(--color-signal)] opacity-100' : 'opacity-0'
+                }`}
+              />
             </button>
           );
         })}

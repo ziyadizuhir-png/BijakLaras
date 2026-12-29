@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { IEMRecord } from '../db/index.ts';
 import { useAppStore, type NewIemWizardPreset } from '../store/appStore.tsx';
 import { useI18n } from '../i18n/index.tsx';
+import { SoundprintAppIcon } from '../components/SoundprintMark.tsx';
 import { AddEditIEMSheet } from './AddEditIEMSheet.tsx';
 import { IEMDetailSheet } from './IEMDetailSheet.tsx';
 
@@ -14,6 +15,7 @@ export function IEMScreen() {
   const {
     state,
     selectIem,
+    setActiveTab,
     newIemWizardPreset,
     clearNewIemWizardPreset,
   } = useAppStore();
@@ -56,6 +58,11 @@ export function IEMScreen() {
     [detailIemId, state.iems],
   );
 
+  const activeSavedRecord = useMemo(
+    () => (state.activeIem.id ? state.iems.find((i) => i.id === state.activeIem.id) ?? null : null),
+    [state.activeIem.id, state.iems],
+  );
+
   const openAddNew = () => {
     setEditingRecord(null);
     setWizardPreset(null);
@@ -71,12 +78,13 @@ export function IEMScreen() {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       {/* Header Row */}
-      <div className="shrink-0 flex items-center justify-between gap-3 px-5 pt-2 pb-3">
+      <div className="shrink-0 flex items-center justify-between gap-3 px-4 pt-1 pb-3">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
+          <div className="bl-mono-label">RIG-ISOLATED</div>
+          <h1 className="text-[24px] font-semibold tracking-[-0.03em] leading-tight text-[var(--color-text-primary)] mt-0.5">
             {ms.iemScreen.title}
           </h1>
-          <p className="text-[12px] text-[var(--color-text-muted)]">
+          <p className="text-[12px] text-[var(--color-text-muted)] mt-0.5">
             {ms.iemScreen.countSubtitle(state.iems.length, confirmedIemCount)}
           </p>
         </div>
@@ -84,118 +92,198 @@ export function IEMScreen() {
         <button
           type="button"
           onClick={openAddNew}
-          className="h-10 px-4 rounded-full bg-[var(--color-accent-solid)] text-white text-[13px] font-semibold active:scale-[0.97] transition shrink-0"
+          aria-label={ms.iemScreen.addButton}
+          className="h-10 w-10 rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] flex items-center justify-center active:scale-95 transition shrink-0 shadow-sm"
         >
-          {ms.iemScreen.addButton}
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M12 5V19M5 12H19"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+            />
+          </svg>
         </button>
       </div>
 
       {/* Scrollable IEM List */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-5 pb-5 space-y-2.5">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-5 space-y-3">
         {state.iems.length === 0 ? (
-          <section className="mt-6 rounded-2xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-6 text-center space-y-3">
-            <h2 className="text-[16px] font-semibold text-[var(--color-text-primary)]">
-              {ms.iemScreen.emptyTitle}
-            </h2>
-            <p className="text-[13px] leading-relaxed text-[var(--color-text-muted)]">
-              {ms.iemScreen.emptyBody}
-            </p>
+          <section className="mt-2 rounded-[24px] bg-[var(--color-surface-1)] bl-dot-matrix border border-[var(--color-border-hairline)] p-6 text-center flex flex-col items-center gap-3.5">
+            <SoundprintAppIcon size={76} pulse={true} />
+            <div className="space-y-1.5 max-w-[290px]">
+              <div className="bl-mono-label">BIJAK LARAS · SOUNDPRINT</div>
+              <h2 className="text-[20px] font-semibold tracking-[-0.025em] leading-snug text-[var(--color-text-primary)]">
+                {ms.iemScreen.emptyTitle}
+              </h2>
+              <p className="text-[13px] leading-relaxed text-[var(--color-text-muted)]">
+                {ms.iemScreen.emptyBody}
+              </p>
+            </div>
+            <div className="w-full space-y-2 pt-2">
+              <button
+                type="button"
+                onClick={openAddNew}
+                className="w-full min-h-[48px] px-5 rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] text-[14.5px] font-semibold active:scale-[0.98] transition"
+              >
+                {ms.iemScreen.addButton}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('laras')}
+                className="w-full min-h-[44px] px-5 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[13.5px] font-medium text-[var(--color-text-primary)] active:scale-[0.98] transition"
+              >
+                {ms.mySoundScreen.goToLarasButton}
+              </button>
+            </div>
+          </section>
+        ) : (
+          <>
+            {/* Unified Collection Card */}
+            <section className="rounded-[24px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-3.5 py-1 divide-y divide-[var(--color-border-hairline)]">
+              {state.iems.map((iem) => {
+                const isActive = state.activeIem.id === iem.id;
+                const iemSessions = sessionsByIem.get(iem.id) ?? [];
+                const sessionCount = iemSessions.length;
+                const layerBCount = iem.draftLayerB.filter((f) => f.enabled).length;
+
+                return (
+                  <div key={iem.id} className="flex items-center gap-2 py-2.5">
+                    {/* Main Touch Area: Switch Active IEM & Jump to Laras */}
+                    <button
+                      type="button"
+                      onClick={() => void selectIem(iem.id, true)}
+                      className="flex-1 min-w-0 min-h-[52px] flex items-center gap-3 text-left active:opacity-80 transition"
+                    >
+                      <span
+                        className={`h-9 w-9 rounded-[11px] flex items-center justify-center shrink-0 transition ${
+                          isActive
+                            ? 'bg-[var(--color-paper)] text-[var(--color-canvas)]'
+                            : 'bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
+                        }`}
+                      >
+                        {isActive ? (
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path
+                              d="M5 12.5L9.5 17L19 7.5"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        ) : (
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path
+                              d="M5 13V11C5 7.13 8.13 4 12 4C15.87 4 19 7.13 19 11V13"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinecap="round"
+                            />
+                            <rect x="3.5" y="13" width="3.5" height="6.5" rx="1.75" stroke="currentColor" strokeWidth="1.8" />
+                            <rect x="17" y="13" width="3.5" height="6.5" rx="1.75" stroke="currentColor" strokeWidth="1.8" />
+                          </svg>
+                        )}
+                      </span>
+
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-[14.5px] font-semibold tracking-[-0.015em] text-[var(--color-text-primary)] truncate">
+                          {iem.name}
+                        </span>
+                        <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--color-text-muted)]">
+                          <span>{ms.rigShort[iem.rigType]}</span>
+                          <span>·</span>
+                          <span>
+                            {iem.startingMode === 'mySound'
+                              ? ms.header.badgeMySoundBase
+                              : ms.header.badgeIefBase}
+                          </span>
+                          <span>·</span>
+                          <span className={sessionCount > 0 ? 'text-[var(--color-text-primary)]/85' : ''}>
+                            {sessionCount > 0
+                              ? sessionCount === 1
+                                ? ms.iemScreen.sessionsSingle
+                                : ms.iemScreen.sessionsMulti(sessionCount)
+                              : ms.iemScreen.draftPill}
+                          </span>
+                          {layerBCount > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="text-[var(--color-caution)]">
+                                {ms.iemScreen.layerBPill(layerBCount)}
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      </span>
+
+                      {isActive && (
+                        <span className="shrink-0 rounded-full bg-[var(--color-verified)]/14 border border-[var(--color-verified)]/30 text-[var(--color-verified)] px-2.5 py-0.5 font-mono text-[10px] font-medium tracking-[0.04em]">
+                          {ms.iemScreen.activePill}
+                        </span>
+                      )}
+                    </button>
+
+                    {/* Detail Sheet Chevron Button (>= 44px touch target) */}
+                    <button
+                      type="button"
+                      onClick={() => setDetailIemId(iem.id)}
+                      aria-label={`Butiran ${iem.name}`}
+                      className="h-11 w-10 shrink-0 rounded-xl flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-2)] active:scale-95 transition"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path
+                          d="M9 6L15 12L9 18"
+                          stroke="currentColor"
+                          strokeWidth="1.9"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+                  </div>
+                );
+              })}
+            </section>
+
+            {/* Quick Active IEM Action Card */}
+            {activeSavedRecord && (
+              <section className="rounded-[24px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="bl-mono-label truncate">
+                    {activeSavedRecord.name} · DETAIL
+                  </span>
+                  <span className="rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--color-text-muted)]">
+                    {ms.rigShort[activeSavedRecord.rigType]}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDetailIemId(activeSavedRecord.id)}
+                    className="min-h-[44px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[13px] font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-3)] active:scale-[0.98] transition"
+                  >
+                    {ms.peqCard.title}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('laras')}
+                    className="min-h-[44px] rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] text-[13px] font-semibold active:scale-[0.98] transition"
+                  >
+                    {ms.iemScreen.tuneNowButton}
+                  </button>
+                </div>
+              </section>
+            )}
+
             <button
               type="button"
               onClick={openAddNew}
-              className="mt-2 h-11 px-5 rounded-xl bg-[var(--color-accent-solid)] text-white text-[14px] font-semibold active:scale-[0.98] transition"
+              className="w-full min-h-[46px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[13.5px] font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-3)] active:scale-[0.98] transition"
             >
-              {ms.iemScreen.addButton}
+              {ms.iemScreen.addButton} (.txt / .csv)
             </button>
-          </section>
-        ) : (
-          state.iems.map((iem) => {
-            const isActive = state.activeIem.id === iem.id;
-            const iemSessions = sessionsByIem.get(iem.id) ?? [];
-            const sessionCount = iemSessions.length;
-            const layerBCount = iem.draftLayerB.filter((f) => f.enabled).length;
-
-            return (
-              <div
-                key={iem.id}
-                className={`rounded-2xl border transition flex items-stretch overflow-hidden ${
-                  isActive
-                    ? 'bg-[var(--color-surface-2)] border-[var(--color-accent)]/45'
-                    : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)]'
-                }`}
-              >
-                {/* Main Touch Area: Switch Active IEM & Jump to Laras */}
-                <button
-                  type="button"
-                  onClick={() => void selectIem(iem.id, true)}
-                  className="flex-1 min-w-0 min-h-[68px] px-4 py-3 text-left flex flex-col justify-center gap-1.5 active:bg-white/[0.03] transition"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--color-text-primary)] truncate">
-                      {iem.name}
-                    </span>
-                    {isActive && (
-                      <span className="shrink-0 rounded-full bg-[var(--color-accent)]/20 text-[var(--color-accent)] px-2 py-0.5 text-[10px] font-semibold">
-                        {ms.iemScreen.activePill}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
-                    <span className="rounded-md bg-white/[0.08] text-[var(--color-text-muted)] px-1.5 py-0.5">
-                      {ms.rigShort[iem.rigType]}
-                    </span>
-
-                    {iem.startingMode === 'mySound' && (
-                      <span className="rounded-md bg-[var(--color-accent)]/15 text-[var(--color-accent)] px-1.5 py-0.5">
-                        {ms.header.badgeMySoundBase}
-                      </span>
-                    )}
-
-                    {sessionCount > 0 ? (
-                      <span className="inline-flex items-center gap-1 text-[var(--color-verified)]">
-                        <span
-                          className="h-1.5 w-1.5 rounded-full bg-[var(--color-verified)]"
-                          aria-hidden="true"
-                        />
-                        {sessionCount === 1
-                          ? ms.iemScreen.sessionsSingle
-                          : ms.iemScreen.sessionsMulti(sessionCount)}
-                      </span>
-                    ) : (
-                      <span className="text-[var(--color-text-muted)]">
-                        {ms.iemScreen.draftPill}
-                      </span>
-                    )}
-
-                    {layerBCount > 0 && (
-                      <span className="rounded-md bg-[var(--color-caution)]/12 text-[var(--color-caution)] px-1.5 py-0.5">
-                        {ms.iemScreen.layerBPill(layerBCount)}
-                      </span>
-                    )}
-                  </div>
-                </button>
-
-                {/* Detail Sheet Chevron Button (>= 44px touch target) */}
-                <button
-                  type="button"
-                  onClick={() => setDetailIemId(iem.id)}
-                  aria-label={`Butiran ${iem.name}`}
-                  className="w-12 shrink-0 border-l border-[var(--color-border-hairline)] flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-white/[0.04] transition"
-                >
-                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path
-                      d="M6 3.5L10.5 8L6 12.5"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </button>
-              </div>
-            );
-          })
+          </>
         )}
       </div>
 

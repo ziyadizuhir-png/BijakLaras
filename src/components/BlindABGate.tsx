@@ -82,7 +82,6 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
   });
   const [abxGuess, setAbxGuess] = useState<'A' | 'B' | null>(null);
 
-  // Preserve & restore previous routing & Smart Loop state cleanly on exit or unmount
   const prevLayerBBypassedRef = useRef<boolean>(state.layerBBypassed);
   const prevPreview10BandRef = useRef<boolean>(state.preview10Band);
   const prevLoopPresetRef = useRef<BlindABExcerptPreset>(state.activeLoopPreset);
@@ -97,7 +96,6 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
   const isActivelyAudible =
     hasTrack && state.isPlaying && state.masterVolumeNorm > 0 && state.errorMessage === null;
 
-  // Determine the auto-selected Smart Loop excerpt once for this Blind session
   const autoPresetRef = useRef<BlindABExcerptPreset>(
     resolveRecommendedBlindABLoopPreset(state.activeLoopPreset, state.layerA),
   );
@@ -127,7 +125,6 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync per-trial Slot A routing synchronously for Blind Pick
   useEffect(() => {
     if (testMode !== 'pick') return;
     const trial = trials[trialIndex];
@@ -139,7 +136,6 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
     setAuditionMs({ A: 0, B: 0 });
   }, [testMode, trialIndex, trials, applyAuditionRouting]);
 
-  // Sync per-trial Slot A routing synchronously for ABX
   useEffect(() => {
     if (testMode !== 'abx') return;
     const trial = abxTrials[abxIndex];
@@ -151,7 +147,6 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
     setAbxHeard({ A: false, B: false, X: false });
   }, [testMode, abxIndex, abxTrials, applyAuditionRouting]);
 
-  // Automatically apply the recommended excerpt and start playing immediately
   useEffect(() => {
     if (!hasTrack) return;
 
@@ -169,7 +164,6 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
     }
   }, [hasTrack, state.loopAnalyzing, selectLoopPreset, ensureMusicPlaying]);
 
-  // Accumulate active listening duration in Blind Pick mode
   useEffect(() => {
     if (testMode !== 'pick' || !isActivelyAudible || !activeSlot) return;
     let lastTs = performance.now();
@@ -189,7 +183,6 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
     return () => window.clearInterval(id);
   }, [testMode, isActivelyAudible, activeSlot]);
 
-  // Mark active ABX slot as heard once audio is actively audible on that slot
   useEffect(() => {
     if (testMode !== 'abx' || !isActivelyAudible) return;
     const timer = window.setTimeout(() => {
@@ -285,7 +278,7 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
   return (
     <div className="space-y-4">
       {/* Mode Switcher: Blind Pick (A vs B) | ABX (Audibility) */}
-      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
+      <div className="grid grid-cols-2 gap-0.5 p-[3px] rounded-[15px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
         {(
           [
             { id: 'pick' as const, label: t.blindAB.modePick },
@@ -297,10 +290,10 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
             type="button"
             aria-pressed={testMode === m.id}
             onClick={() => handleSwitchMode(m.id)}
-            className={`py-1.5 rounded-lg text-[12px] font-semibold transition ${
+            className={`min-h-[36px] rounded-[11px] text-[12px] transition ${
               testMode === m.id
-                ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
-                : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
             }`}
           >
             {m.label}
@@ -308,19 +301,19 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
         ))}
       </div>
 
-      {/* Trial Progress Dots */}
-      <div className="flex items-start justify-between">
+      {/* Trial Progress Header + Dots */}
+      <div className="flex items-start justify-between gap-2">
         <div className="space-y-1">
           <p className="text-[13px] leading-relaxed text-[var(--color-text-muted)]">
             {testMode === 'pick' ? t.blindAB.subtitle : t.blindAB.abxSubtitle}
           </p>
           {testMode === 'pick' && (
-            <p className="text-[11px] leading-snug text-[var(--color-text-muted)]/85">
+            <p className="text-[11px] leading-snug text-[var(--color-text-dim)]">
               {t.blindAB.catchTrialHint}
             </p>
           )}
         </div>
-        <div className="shrink-0 flex items-center gap-1.5 pl-3 pt-1">
+        <div className="shrink-0 flex items-center gap-1.5 pl-2 pt-1">
           {Array.from({ length: totalTrials }).map((_, idx) => (
             <span
               key={idx}
@@ -329,8 +322,8 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
                 idx < activeTrialIdx
                   ? 'bg-[var(--color-verified)]'
                   : idx === activeTrialIdx
-                    ? 'bg-[var(--color-accent)]'
-                    : 'bg-white/20'
+                    ? 'bg-[var(--color-signal)]'
+                    : 'bg-[var(--color-paper)]/18'
               }`}
             />
           ))}
@@ -338,7 +331,7 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
       </div>
 
       {layerAIsFlat && (
-        <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[12px] leading-snug text-[var(--color-caution)]">
+        <div className="rounded-2xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[12px] leading-snug text-[var(--color-caution)]">
           {t.blindAB.flatLayerANotice}
         </div>
       )}
@@ -349,27 +342,27 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
         </p>
       )}
 
-      <div className="flex items-center justify-center gap-2">
-        <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--color-text-muted)]">
+      <div className="flex items-center justify-center gap-2 flex-wrap">
+        <span className="rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-2.5 py-0.5 font-mono text-[10px] tracking-[0.08em] uppercase text-[var(--color-text-muted)]">
           {t.blindAB.trialProgress(activeTrialIdx + 1, totalTrials)}
         </span>
         {hasTrack && (
-          <span className="inline-flex items-center rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--color-text-muted)]">
+          <span className="inline-flex items-center rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--color-text-muted)]">
             {activeAutoExcerptLabel}
           </span>
         )}
       </div>
 
       {!hasTrack && (
-        <div className="rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[12px] text-[var(--color-caution)]">
+        <div className="rounded-2xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[12px] text-[var(--color-caution)]">
           {t.blindAB.noTrackWarning}
         </div>
       )}
 
       {testMode === 'pick' ? (
         <>
-          {/* Masked Equal-Styling Pilihan A & Pilihan B Audition Buttons */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Tactile Equal-Styling A & B Audition Pads */}
+          <div className="grid grid-cols-2 gap-2.5">
             {(['A', 'B'] as const).map((slot) => {
               const isListening = activeSlot === slot;
               const elapsed = auditionMs[slot];
@@ -384,25 +377,41 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
                   type="button"
                   disabled={!hasTrack}
                   onClick={() => void handleAuditionSlot(slot)}
-                  className={`relative overflow-hidden h-24 rounded-2xl border flex flex-col items-center justify-center gap-1.5 transition active:scale-[0.98] disabled:opacity-40 ${
+                  className={`relative overflow-hidden h-24 rounded-[20px] border flex flex-col items-center justify-center gap-1 transition active:scale-[0.98] disabled:opacity-35 ${
                     isListening
-                      ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-text-primary)]'
-                      : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)] hover:border-white/20'
+                      ? 'bg-[var(--color-paper)] border-[var(--color-paper)] text-[var(--color-canvas)]'
+                      : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)] hover:border-[var(--color-border-strong)]'
                   }`}
                 >
-                  <span className="text-[18px] font-semibold tracking-[-0.02em]">
-                    {slot === 'A' ? t.blindAB.optionA : t.blindAB.optionB}
+                  <span className="text-[24px] font-semibold tracking-[-0.03em] leading-none">
+                    {slot}
                   </span>
-                  <span className="text-[11px] tabular-nums text-[var(--color-text-muted)]">
-                    {isComplete ? '✓' : `${(elapsed / 1000).toFixed(1)}s / 3.0s`}
+                  <span
+                    className={`font-mono text-[10.5px] tabular-nums ${
+                      isListening ? 'text-[var(--color-canvas)]/70' : 'text-[var(--color-text-muted)]'
+                    }`}
+                  >
+                    {isListening
+                      ? isComplete
+                        ? '● ✓ 3.0s'
+                        : `● ${(elapsed / 1000).toFixed(1)}s`
+                      : isComplete
+                        ? '✓ 3.0s'
+                        : `${(elapsed / 1000).toFixed(1)}s / 3.0s`}
                   </span>
                   <span
                     aria-hidden="true"
-                    className="absolute bottom-0 left-0 right-0 h-1 bg-white/10"
+                    className={`absolute bottom-0 left-0 right-0 h-[3px] ${
+                      isListening ? 'bg-black/15' : 'bg-white/10'
+                    }`}
                   >
                     <span
                       className={`block h-full transition-[width] duration-100 ${
-                        isComplete ? 'bg-[var(--color-verified)]' : 'bg-[var(--color-accent)]'
+                        isComplete
+                          ? isListening
+                            ? 'bg-[var(--color-canvas)]/55'
+                            : 'bg-[var(--color-verified)]'
+                          : 'bg-[var(--color-signal)]'
                       }`}
                       style={{ width: `${progressPct}%` }}
                     />
@@ -412,11 +421,9 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
             })}
           </div>
 
-          {/* Separated Tentative Choice Selector (A | No Difference | B) */}
-          <div className="space-y-1.5">
-            <span className="block text-[10px] font-medium uppercase tracking-wider text-[var(--color-text-muted)] text-center">
-              {t.blindAB.pickLabel}
-            </span>
+          {/* Separated Choice Decision Card */}
+          <section className="rounded-[22px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
+            <span className="block bl-mono-label text-center">{t.blindAB.pickLabel}</span>
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
@@ -432,10 +439,10 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
                     type="button"
                     disabled={!hasTrack || !bothAuditioned}
                     onClick={() => setTentativeChoice(opt.id)}
-                    className={`h-10 rounded-xl border text-[12px] font-medium transition disabled:opacity-35 ${
+                    className={`min-h-[42px] rounded-xl border text-[12px] transition disabled:opacity-35 ${
                       isChosen
-                        ? 'bg-[var(--color-surface-1)] border-[var(--color-accent)] text-[var(--color-accent)]'
-                        : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                        ? 'bg-[var(--color-paper)] border-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                        : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
                     }`}
                   >
                     {opt.label}
@@ -443,31 +450,35 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
                 );
               })}
             </div>
-          </div>
 
-          {hasTrack && !bothAuditioned && (
-            <p className="text-center text-[12px] text-[var(--color-text-muted)]">
-              {t.blindAB.listenBothHint}
-            </p>
-          )}
+            {hasTrack && !bothAuditioned && (
+              <p className="text-center text-[11.5px] text-[var(--color-text-muted)]">
+                {t.blindAB.listenBothHint}
+              </p>
+            )}
 
-          <button
-            type="button"
-            disabled={!canConfirmPick}
-            onClick={handleConfirmPick}
-            className="w-full h-12 rounded-2xl bg-[var(--color-accent-solid)] text-white text-[15px] font-semibold disabled:opacity-35 active:scale-[0.99] transition"
-          >
-            {t.blindAB.confirmPick}
-          </button>
+            <button
+              type="button"
+              disabled={!canConfirmPick}
+              onClick={handleConfirmPick}
+              className="w-full min-h-[48px] rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] text-[14.5px] font-semibold disabled:opacity-35 active:scale-[0.98] transition"
+            >
+              {t.blindAB.confirmPick}
+            </button>
+          </section>
         </>
       ) : (
         <>
-          {/* ABX 3-Slot Audition Buttons: A (Tuned) | B (Base) | X (Hidden) */}
+          {/* ABX 3-Slot Audition Pads: A (Tuned) | B (Base) | X (Hidden) */}
           <div className="grid grid-cols-3 gap-2.5">
             {(
               [
                 { id: 'A' as const, title: 'A', sub: t.confirmSheet.modeTuned },
-                { id: 'B' as const, title: 'B', sub: hasLayer0Active ? t.confirmSheet.modeIef2025 : t.confirmSheet.modeRaw },
+                {
+                  id: 'B' as const,
+                  title: 'B',
+                  sub: hasLayer0Active ? t.confirmSheet.modeIef2025 : t.confirmSheet.modeRaw,
+                },
                 { id: 'X' as const, title: 'X', sub: '?' },
               ] as const
             ).map((slot) => {
@@ -479,14 +490,20 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
                   type="button"
                   disabled={!hasTrack}
                   onClick={() => void handleAuditionAbxSlot(slot.id)}
-                  className={`h-24 rounded-2xl border flex flex-col items-center justify-center gap-1 transition active:scale-[0.98] disabled:opacity-40 ${
+                  className={`h-24 rounded-[20px] border flex flex-col items-center justify-center gap-1 transition active:scale-[0.98] disabled:opacity-35 ${
                     isListening
-                      ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-text-primary)]'
-                      : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)] hover:border-white/20'
+                      ? 'bg-[var(--color-paper)] border-[var(--color-paper)] text-[var(--color-canvas)]'
+                      : 'bg-[var(--color-surface-1)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)] hover:border-[var(--color-border-strong)]'
                   }`}
                 >
-                  <span className="text-[20px] font-semibold">{slot.title}</span>
-                  <span className="text-[10px] text-[var(--color-text-muted)] truncate max-w-[90%]">
+                  <span className="text-[22px] font-semibold tracking-[-0.03em] leading-none">
+                    {slot.title}
+                  </span>
+                  <span
+                    className={`font-mono text-[9.5px] truncate max-w-[90%] ${
+                      isListening ? 'text-[var(--color-canvas)]/70' : 'text-[var(--color-text-muted)]'
+                    }`}
+                  >
                     {heard ? `${slot.sub} ✓` : slot.sub}
                   </span>
                 </button>
@@ -494,10 +511,8 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
             })}
           </div>
 
-          <div className="space-y-1.5">
-            <span className="block text-[10px] font-medium uppercase tracking-wider text-[var(--color-text-muted)] text-center">
-              {t.blindAB.abxGuessLabel}
-            </span>
+          <section className="rounded-[22px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
+            <span className="block bl-mono-label text-center">{t.blindAB.abxGuessLabel}</span>
             <div className="grid grid-cols-2 gap-2.5">
               {(['A', 'B'] as const).map((g) => (
                 <button
@@ -505,9 +520,9 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
                   type="button"
                   disabled={!hasTrack || !allAbxHeard}
                   onClick={() => setAbxGuess(g)}
-                  className={`h-11 rounded-xl border text-[13px] font-semibold transition disabled:opacity-35 ${
+                  className={`min-h-[42px] rounded-xl border text-[13px] font-semibold transition disabled:opacity-35 ${
                     abxGuess === g
-                      ? 'bg-[var(--color-surface-1)] border-[var(--color-accent)] text-[var(--color-accent)]'
+                      ? 'bg-[var(--color-paper)] border-[var(--color-paper)] text-[var(--color-canvas)]'
                       : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
                   }`}
                 >
@@ -515,27 +530,27 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
                 </button>
               ))}
             </div>
-          </div>
 
-          {hasTrack && !allAbxHeard && (
-            <p className="text-center text-[12px] text-[var(--color-text-muted)]">
-              {t.blindAB.abxListenAllHint}
-            </p>
-          )}
+            {hasTrack && !allAbxHeard && (
+              <p className="text-center text-[11.5px] text-[var(--color-text-muted)]">
+                {t.blindAB.abxListenAllHint}
+              </p>
+            )}
 
-          <button
-            type="button"
-            disabled={!canConfirmAbx}
-            onClick={handleConfirmAbx}
-            className="w-full h-12 rounded-2xl bg-[var(--color-accent-solid)] text-white text-[15px] font-semibold disabled:opacity-35 active:scale-[0.99] transition"
-          >
-            {t.blindAB.confirmPick}
-          </button>
+            <button
+              type="button"
+              disabled={!canConfirmAbx}
+              onClick={handleConfirmAbx}
+              className="w-full min-h-[48px] rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] text-[14.5px] font-semibold disabled:opacity-35 active:scale-[0.98] transition"
+            >
+              {t.blindAB.confirmPick}
+            </button>
+          </section>
         </>
       )}
 
       {/* Subtle Skip Action (Zero My Sound penalty) */}
-      <div className="flex justify-center pt-1">
+      <div className="flex justify-center pt-0.5">
         <button
           type="button"
           onClick={handleSkip}

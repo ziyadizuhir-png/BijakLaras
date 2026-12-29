@@ -137,6 +137,7 @@ export function IEMDetailSheet({
   return (
     <BottomSheet
       open={open}
+      eyebrow={record ? ms.rigShort[record.rigType] : undefined}
       title={record ? record.name : ms.iemScreen.detailTitle}
       closeAriaLabel={ms.iemScreen.detailCloseAria}
       onClose={handleClose}
@@ -150,14 +151,14 @@ export function IEMDetailSheet({
           )}
 
           {/* Metadata Summary */}
-          <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] divide-y divide-[var(--color-border-hairline)] text-[13px]">
-            <div className="flex items-center justify-between px-3.5 py-2.5">
+          <div className="rounded-[20px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] divide-y divide-[var(--color-border-hairline)] text-[13px]">
+            <div className="flex items-center justify-between px-4 py-2.5">
               <span className="text-[var(--color-text-muted)]">{ms.iemScreen.detailRig}</span>
-              <span className="font-medium text-[var(--color-text-primary)]">
+              <span className="font-mono text-[12px] font-medium text-[var(--color-text-primary)]">
                 {ms.rigs[record.rigType]}
               </span>
             </div>
-            <div className="flex items-center justify-between px-3.5 py-2.5">
+            <div className="flex items-center justify-between px-4 py-2.5">
               <span className="text-[var(--color-text-muted)]">
                 {ms.iemScreen.detailTargetStatus}
               </span>
@@ -165,42 +166,42 @@ export function IEMDetailSheet({
                 {targetStatusText}
               </span>
             </div>
-            <div className="flex items-center justify-between px-3.5 py-2.5">
+            <div className="flex items-center justify-between px-4 py-2.5">
               <span className="text-[var(--color-text-muted)]">
                 {ms.iemScreen.detailVolumeTrim}
               </span>
-              <span className="font-medium tabular-nums text-[var(--color-text-primary)]">
+              <span className="font-mono text-[12px] font-medium tabular-nums text-[var(--color-text-primary)]">
                 {record.listeningTrimDb <= -40
                   ? ms.iemScreen.detailVolumeMute
                   : `${record.listeningTrimDb.toFixed(1)} dB`}
               </span>
             </div>
-            <div className="flex items-center justify-between px-3.5 py-2.5">
+            <div className="flex items-center justify-between px-4 py-2.5">
               <span className="text-[var(--color-text-muted)]">{ms.iemScreen.detailLayerA}</span>
-              <span className="text-[12px] font-medium tabular-nums text-[var(--color-text-primary)]">
+              <span className="font-mono text-[11.5px] font-medium tabular-nums text-[var(--color-text-primary)]">
                 {cardLayerA.schema === 'v1_4slider'
                   ? `B ${fmtSigned(cardLayerA.bass)} · T ${fmtSigned(cardLayerA.legacyTilt ?? 0)} · V ${fmtSigned(cardLayerA.vocal)} · A ${fmtSigned(cardLayerA.legacyAir ?? 0)}`
                   : `B ${fmtSigned(cardLayerA.bass)} · V ${fmtSigned(cardLayerA.vocal)} · Tr ${fmtSigned(cardLayerA.treble)}`}
               </span>
             </div>
-            <div className="flex items-center justify-between px-3.5 py-2.5">
+            <div className="flex items-center justify-between px-4 py-2.5">
               <span className="text-[var(--color-text-muted)]">{ms.iemScreen.detailLayerB}</span>
-              <span className="font-medium tabular-nums text-[var(--color-text-primary)]">
+              <span className="font-mono text-[12px] font-medium tabular-nums text-[var(--color-text-primary)]">
                 {cardLayerB.length}/10
               </span>
             </div>
           </div>
 
-          {/* Draft vs Latest Confirmed Session PEQ Selector (only when confirmed session exists) */}
+          {/* Draft vs Latest Confirmed Session PEQ Selector */}
           {latestSession && (
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)]">
+            <div className="grid grid-cols-2 gap-0.5 p-[3px] rounded-[15px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)]">
               <button
                 type="button"
                 onClick={() => setPeqSource('draft')}
-                className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
+                className={`min-h-[36px] rounded-[11px] text-[12px] transition ${
                   peqSource === 'draft'
-                    ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
-                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                    ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                    : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
                 }`}
               >
                 {ms.iemScreen.detailPeqDraftLabel}
@@ -213,10 +214,10 @@ export function IEMDetailSheet({
                     setLocalMode(latestSession.peqSnapshot.mode);
                   }
                 }}
-                className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
+                className={`min-h-[36px] rounded-[11px] text-[12px] transition ${
                   peqSource === 'confirmed'
-                    ? 'bg-[var(--color-surface-1)] text-[var(--color-text-primary)] border border-white/[0.12]'
-                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
+                    ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                    : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
                 }`}
               >
                 {ms.iemScreen.detailPeqConfirmedLabel}
@@ -224,7 +225,7 @@ export function IEMDetailSheet({
             </div>
           )}
 
-          {/* Full Personal PEQ Card (Salin / AutoEq .txt / Wavelet 127-band .txt) */}
+          {/* Full Personal PEQ Card */}
           <PersonalPEQCard
             iemId={record.id}
             iemName={record.name}
@@ -272,7 +273,7 @@ export function IEMDetailSheet({
             <button
               type="button"
               onClick={() => void handleTuneNow()}
-              className="w-full h-11 rounded-xl bg-[var(--color-accent-solid)] text-white text-[14px] font-semibold active:scale-[0.99] transition"
+              className="w-full min-h-[48px] rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] text-[14.5px] font-semibold active:scale-[0.98] transition"
             >
               {ms.iemScreen.tuneNowButton}
             </button>
@@ -284,14 +285,14 @@ export function IEMDetailSheet({
                   handleClose();
                   onEdit(target);
                 }}
-                className="h-10 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-primary)] hover:bg-white/[0.08] transition"
+                className="min-h-[44px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12.5px] font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-3)] transition"
               >
                 {ms.iemScreen.editButton}
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmDeleteOpen((v) => !v)}
-                className="h-10 rounded-xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 text-[12px] font-medium text-[var(--color-caution)] hover:bg-[var(--color-caution)]/20 transition"
+                className="min-h-[44px] rounded-full bg-[var(--color-signal)]/12 border border-[var(--color-signal)]/30 text-[12.5px] font-medium text-[var(--color-signal)] hover:bg-[var(--color-signal)]/20 transition"
               >
                 {ms.iemScreen.deleteButton}
               </button>
@@ -300,15 +301,15 @@ export function IEMDetailSheet({
 
           {/* Inline Delete Confirmation */}
           {confirmDeleteOpen && (
-            <div className="rounded-xl bg-[var(--color-caution)]/10 border border-[var(--color-caution)]/30 p-3.5 space-y-2.5">
-              <div className="text-[13px] font-semibold text-[var(--color-caution)]">
+            <div className="rounded-[20px] bg-[var(--color-signal)]/10 border border-[var(--color-signal)]/30 p-3.5 space-y-2.5">
+              <div className="text-[13px] font-semibold text-[var(--color-signal)]">
                 {ms.iemScreen.deleteConfirmTitle}
               </div>
               <div className="space-y-2">
                 <button
                   type="button"
                   onClick={() => void handleDelete(true)}
-                  className="w-full h-10 rounded-lg bg-[var(--color-caution)] text-black text-[12px] font-semibold"
+                  className="w-full min-h-[42px] rounded-full bg-[var(--color-signal)] text-white text-[12.5px] font-semibold"
                 >
                   {ms.iemScreen.deleteCascadeSessions}
                 </button>
@@ -316,7 +317,7 @@ export function IEMDetailSheet({
                   <button
                     type="button"
                     onClick={() => void handleDelete(false)}
-                    className="w-full h-10 rounded-lg bg-[var(--color-surface-2)] text-[12px] font-medium text-[var(--color-text-primary)]"
+                    className="w-full min-h-[42px] rounded-full bg-[var(--color-surface-2)] text-[12.5px] font-medium text-[var(--color-text-primary)]"
                   >
                     {ms.iemScreen.deleteKeepSessions}
                   </button>
@@ -328,16 +329,14 @@ export function IEMDetailSheet({
           {/* Confirmed Session History */}
           <section className="space-y-2 pt-1">
             <div className="flex items-center justify-between">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-                {ms.iemScreen.sessionHistoryHeading}
-              </h2>
-              <span className="text-[11px] tabular-nums text-[var(--color-text-muted)]">
+              <h2 className="bl-mono-label">{ms.iemScreen.sessionHistoryHeading}</h2>
+              <span className="font-mono text-[11px] tabular-nums text-[var(--color-text-muted)]">
                 {sortedSessions.length}
               </span>
             </div>
 
             {sortedSessions.length === 0 ? (
-              <p className="rounded-xl bg-[var(--color-surface-2)]/60 border border-[var(--color-border-hairline)] px-3.5 py-3 text-[12px] text-[var(--color-text-muted)] text-center">
+              <p className="rounded-2xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-3.5 py-3 text-[12px] text-[var(--color-text-muted)] text-center">
                 {ms.iemScreen.sessionEmpty}
               </p>
             ) : (
@@ -352,34 +351,34 @@ export function IEMDetailSheet({
                   return (
                     <div
                       key={sess.sessionId}
-                      className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3 space-y-1.5"
+                      className="rounded-2xl bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-3 space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[12px] font-medium tabular-nums text-[var(--color-text-primary)]">
+                        <span className="font-mono text-[11.5px] font-medium tabular-nums text-[var(--color-text-primary)]">
                           {formatDate(sess.confirmedAt, locale)}
                         </span>
                         <button
                           type="button"
                           onClick={() => void deleteSessionRecord(sess.sessionId)}
-                          className="text-[11px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-caution)] transition"
+                          className="text-[11px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-signal)] transition"
                         >
                           {ms.iemScreen.deleteSessionButton}
                         </button>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-medium">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] font-medium">
                         {isUsedInMySound && (
-                          <span className="rounded-full bg-[var(--color-verified)]/15 text-[var(--color-verified)] px-2 py-0.5">
+                          <span className="rounded-full bg-[var(--color-verified)]/14 text-[var(--color-verified)] px-2 py-0.5">
                             {ms.iemScreen.usedInMySoundPill}
                           </span>
                         )}
-                        <span className="rounded-full bg-white/[0.08] text-[var(--color-text-muted)] px-2 py-0.5 tabular-nums">
+                        <span className="rounded-full bg-[var(--color-surface-2)] text-[var(--color-text-muted)] px-2 py-0.5 tabular-nums">
                           {sess.blindVerified
                             ? ms.iemScreen.blindVerifiedTag
                             : ms.iemScreen.unverifiedTag}{' '}
                           · w={sess.qualityWeight.toFixed(1)}
                         </span>
-                        <span className="rounded-full bg-white/[0.08] text-[var(--color-text-muted)] px-2 py-0.5 tabular-nums">
+                        <span className="rounded-full bg-[var(--color-surface-2)] text-[var(--color-text-muted)] px-2 py-0.5 tabular-nums">
                           {sess.consolidatedBandCount}/10 Band · {sess.consolidatedPreampDb.toFixed(1)} dB
                         </span>
                         {hasMismatch && (

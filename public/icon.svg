@@ -1,32 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <defs>
-    <linearGradient id="flatBg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#272B34" />
-      <stop offset="100%" stop-color="#1B1E24" />
-    </linearGradient>
-  </defs>
-
-  <!-- Flat Apple-style Space Graphite Squircle -->
-  <rect x="0" y="0" width="512" height="512" rx="114" fill="url(#flatBg)" />
-
-  <!-- Subtle center neutral detent axis -->
-  <rect x="253" y="118" width="6" height="276" rx="3" fill="#323743" />
-
-  <!-- Rail 1 (Bass: right of neutral) -->
-  <rect x="100" y="143" width="312" height="18" rx="9" fill="#353B48" />
-  <rect x="256" y="143" width="84" height="18" rx="9" fill="#3B99FC" />
-  <circle cx="340" cy="152" r="29" fill="#F4F6F9" />
-  <circle cx="340" cy="152" r="7" fill="#186FD4" />
-
-  <!-- Rail 2 (Vocal: left of neutral) -->
-  <rect x="100" y="247" width="312" height="18" rx="9" fill="#353B48" />
-  <rect x="172" y="247" width="84" height="18" rx="9" fill="#3B99FC" />
-  <circle cx="172" cy="256" r="29" fill="#F4F6F9" />
-  <circle cx="172" cy="256" r="7" fill="#186FD4" />
-
-  <!-- Rail 3 (Treble: slightly right of neutral) -->
-  <rect x="100" y="351" width="312" height="18" rx="9" fill="#353B48" />
-  <rect x="256" y="351" width="62" height="18" rx="9" fill="#3B99FC" />
-  <circle cx="318" cy="360" r="29" fill="#F4F6F9" />
-  <circle cx="318" cy="360" r="7" fill="#186FD4" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="116" fill="#0D0D0F"/>
+  <g stroke="#F5F3EC" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M106 206 C132 122 206 78 286 84 C378 92 436 168 424 260 C419 294 409 320 398 340"/>
+    <path d="M104 288 C134 252 146 210 166 178 C194 132 252 114 304 134 C358 154 384 214 364 282 C346 344 316 390 278 426"/>
+    <path d="M132 342 C164 306 184 264 202 220 C220 176 266 162 302 184 C334 204 338 250 318 296 C296 348 262 390 218 428"/>
+    <path d="M168 386 C198 352 222 316 242 276"/>
+  </g>
+  <circle cx="264" cy="232" r="24" fill="#FF4D3D"/>
 </svg>

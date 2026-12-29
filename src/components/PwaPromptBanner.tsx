@@ -2,7 +2,7 @@ import { usePwaStatus } from '../pwa/usePwaStatus.ts';
 import { useI18n } from '../i18n/index.tsx';
 
 /**
- * Non-intrusive floating OLED pill positioned safely above BottomNav
+ * Non-intrusive floating pill positioned safely above BottomNav
  * when a new Service Worker update is waiting (registerType: 'prompt').
  * Never forces a mid-listening reload.
  */
@@ -16,7 +16,7 @@ export function PwaPromptBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="absolute left-4 right-4 bottom-20 z-20 flex items-center justify-between gap-2.5 rounded-full bg-[var(--color-surface-2)]/95 border border-white/[0.12] pl-4 pr-2 py-2 shadow-xl backdrop-blur-xl"
+      className="absolute left-4 right-4 bottom-20 z-20 flex items-center justify-between gap-2.5 rounded-full bg-[var(--color-surface-2)]/95 border border-[var(--color-border-strong)] pl-4 pr-2 py-2 shadow-xl backdrop-blur-xl"
     >
       <span className="text-[12px] font-medium text-[var(--color-text-primary)] truncate">
         {t.pwa.updateBannerText}
@@ -25,7 +25,7 @@ export function PwaPromptBanner() {
         <button
           type="button"
           onClick={() => void updateServiceWorker()}
-          className="h-7 px-3 rounded-full bg-[var(--color-accent-solid)] text-white text-[11px] font-semibold active:scale-95 transition"
+          className="h-7 px-3 rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] text-[11px] font-semibold active:scale-95 transition"
         >
           {t.pwa.reloadButton}
         </button>
