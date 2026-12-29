@@ -86,7 +86,7 @@ describe('Layer A fixed 4-control macro engine', () => {
       'LSC:105:0.707',
       'LSC:400:0.5',
       'HSC:2500:0.5',
-      'PK:2500:1',
+      'PK:1800:0.9',
       'HSC:10000:0.707',
     ]);
   });

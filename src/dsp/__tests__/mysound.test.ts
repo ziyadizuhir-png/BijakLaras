@@ -199,7 +199,7 @@ describe('My Sound aggregation & Confidence Band engine', () => {
       sessionId: 's1',
       rigType: 'BK-5128',
       baseTarget: base,
-      layerA: { bass: 3.0, tilt: 0, vocal: 3.5, air: 4.5 },
+      layerA: { bass: 3.0, tilt: 0, vocal: 3.5, air: -4.5 },
       confirmedAt: 1,
     });
     const s2 = makeSession({
@@ -207,7 +207,7 @@ describe('My Sound aggregation & Confidence Band engine', () => {
       sessionId: 's2',
       rigType: 'BK-5128',
       baseTarget: base,
-      layerA: { bass: 3.2, tilt: 0, vocal: -2.0, air: -4.5 },
+      layerA: { bass: 3.2, tilt: 0, vocal: -3.5, air: 4.5 },
       confirmedAt: 2,
     });
     const s3 = makeSession({
@@ -215,14 +215,14 @@ describe('My Sound aggregation & Confidence Band engine', () => {
       sessionId: 's3',
       rigType: 'BK-5128',
       baseTarget: base,
-      layerA: { bass: 2.8, tilt: 0, vocal: 3.5, air: 4.5 },
+      layerA: { bass: 2.8, tilt: 0, vocal: 3.5, air: -4.5 },
       confirmedAt: 3,
     });
 
     const multi = computeMySound([s1, s2, s3], 'BK-5128', base);
     expect(multi.iemCount).toBe(3);
 
-    // Find indices nearest 40 Hz (bass), 2500 Hz (vocal), 15000 Hz (air)
+    // Find indices nearest 40 Hz (bass), 1800 Hz (vocal), 15000 Hz (air)
     const idxForHz = (hz: number) => {
       let best = 0;
       for (let i = 1; i < multi.freqs.length; i++) {
@@ -232,7 +232,7 @@ describe('My Sound aggregation & Confidence Band engine', () => {
     };
 
     const idxBass = idxForHz(40);
-    const idxVocal = idxForHz(2500);
+    const idxVocal = idxForHz(1800);
     const idxAir = idxForHz(15000);
 
     expect(multi.confidence[idxBass]).toBe('high');

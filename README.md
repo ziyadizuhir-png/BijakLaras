@@ -29,7 +29,7 @@ Kebanyakan alat EQ terus memaksa IEM anda mengikut satu graf sasaran generik ata
 Mainkan fail muzik lokal (FLAC, WAV, MP3) terus dalam aplikasi bersama **Smart Loop** (analisis FFT lokal memilih segmen bass/vokal/treble yang jelas untuk diulang lancar). Tanpa graf FR dan tanpa angka dB di skrin utama, laras hanya 4 kawalan dengan label `Rendah · Neutral · Tinggi`:
 - **Bass** (*Ringan · Neutral · Padat*) — `LSC 105 Hz`, `Q 0.707` (`-4.0` hingga `+6.0 dB`)
 - **Tona / Tilt** (*Hangat · Neutral · Terang*) — pasangan *dual-shelf tilt* seimbang (`LSC 400 Hz` & `HSC 2500 Hz`, `Q 0.5`, `±3.0 dB`)
-- **Vokal** (*Santai · Neutral · Dekat*) — `PK 2500 Hz`, `Q 1.0` (`±3.5 dB`)
+- **Vokal** (*Santai · Neutral · Dekat*) — `PK 1800 Hz`, `Q 0.9` (`±3.5 dB`) untuk kejelasan & kehadiran vokal lelaki/wanita tanpa bertindih dengan `Tona` (`2500 Hz`) atau mencipta *glare* di `4 kHz`
 - **Air** (*Lembut · Neutral · Terbuka*) — `HSC 10000 Hz`, `Q 0.707` (`±4.5 dB`) untuk ruang atas tulen tanpa menyentuh zon sibilans `5–7 kHz`
 
 **Kawalan Volume Konsisten (Enjin Sahaja):**

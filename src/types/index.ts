@@ -48,7 +48,7 @@ export interface LayerAState {
   bass: number;
   /** Dual-shelf tilt pair: LSC 400 Hz (-x) + HSC 2500 Hz (+x), Q = 0.5 (-3.0 to +3.0 dB). */
   tilt: number;
-  /** Peaking at 2500 Hz, Q = 1.0 (-3.5 to +3.5 dB). */
+  /** Peaking at 1800 Hz, Q = 0.9 (-3.5 to +3.5 dB). */
   vocal: number;
   /** High shelf at 10000 Hz, Q = 0.707 (-4.5 to +4.5 dB). */
   air: number;

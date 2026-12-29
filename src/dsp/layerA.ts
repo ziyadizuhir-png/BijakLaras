@@ -5,7 +5,7 @@
  * Controls:
  *  - bass  : LSC, Fc = 105 Hz,  Q = 0.707, range -4.0 to +6.0 dB
  *  - tilt  : Dual-shelf pair: LSC (400 Hz, Q = 0.5, -x) + HSC (2500 Hz, Q = 0.5, +x), x in [-3.0, +3.0] dB
- *  - vocal : PK,  Fc = 2500 Hz, Q = 1.0,   range -3.5 to +3.5 dB
+ *  - vocal : PK,  Fc = 1800 Hz, Q = 0.9,   range -3.5 to +3.5 dB
  *  - air   : HSC, Fc = 10000 Hz, Q = 0.707, range -4.5 to +4.5 dB
  */
 
@@ -15,7 +15,7 @@ import { cascadeMagnitudeDb, DEFAULT_SAMPLE_RATE } from './biquad.ts';
 export const LAYER_A_BOUNDS = {
   bass: { min: -4.0, max: 6.0, fc: 105, q: 0.707 },
   tilt: { min: -3.0, max: 3.0, lowFc: 400, highFc: 2500, q: 0.5 },
-  vocal: { min: -3.5, max: 3.5, fc: 2500, q: 1.0 },
+  vocal: { min: -3.5, max: 3.5, fc: 1800, q: 0.9 },
   air: { min: -4.5, max: 4.5, fc: 10000, q: 0.707 },
 } as const;
 
