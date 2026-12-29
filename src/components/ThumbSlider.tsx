@@ -6,6 +6,7 @@ export interface ThumbSliderProps {
   lowLabel: string;
   highLabel: string;
   neutralLabel?: string;
+  resetLabel?: string;
   value: number;
   min: number;
   max: number;
@@ -55,6 +56,7 @@ export function ThumbSlider({
   lowLabel,
   highLabel,
   neutralLabel = 'Neutral',
+  resetLabel = 'Reset',
   value,
   min,
   max,
@@ -130,7 +132,7 @@ export function ThumbSlider({
     }
   };
 
-  const handleLabelDoubleTap = () => {
+  const handleReset = () => {
     prevWasZeroRef.current = false;
     commitValue(0);
   };
@@ -142,14 +144,31 @@ export function ThumbSlider({
 
   return (
     <div className="min-h-[64px] flex flex-col justify-center select-none">
-      <div className="flex items-baseline justify-between mb-0.5">
+      <div className="flex items-center justify-between gap-2 mb-0.5">
+        <span className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--color-text-primary)]">
+          {label}
+        </span>
         <button
           type="button"
-          onDoubleClick={handleLabelDoubleTap}
-          aria-label={`${label} — ${neutralLabel}`}
-          className="min-h-[28px] py-0.5 text-[15px] font-semibold tracking-[-0.01em] text-[var(--color-text-primary)] text-left"
+          disabled={isNeutral}
+          onClick={handleReset}
+          aria-label={`${resetLabel} ${label}`}
+          className={`min-h-[28px] px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 text-[11px] font-medium border transition ${
+            isNeutral
+              ? 'border-[var(--color-border-hairline)] bg-[var(--color-surface-1)]/60 text-[var(--color-text-muted)]/45 cursor-default'
+              : 'border-[var(--color-accent)]/35 bg-[var(--color-accent)]/12 text-[var(--color-accent)] hover:bg-[var(--color-accent)]/20 active:scale-95'
+          }`}
         >
-          {label}
+          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M3.5 8A4.5 4.5 0 1 1 5.05 11.4M3.5 8V4.8M3.5 8H6.7"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span>{resetLabel}</span>
         </button>
       </div>
 
