@@ -1,22 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" fill="#000000" />
-  <rect x="44" y="44" width="424" height="424" rx="96" fill="#121316" stroke="#26282E" stroke-width="4" />
+  <defs>
+    <linearGradient id="flatBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#272B34" />
+      <stop offset="100%" stop-color="#1B1E24" />
+    </linearGradient>
+  </defs>
 
-  <!-- Center reference detent line -->
-  <line x1="256" y1="138" x2="256" y2="374" stroke="#2C2F36" stroke-width="4" stroke-linecap="round" />
+  <!-- Flat Apple-style Space Graphite Squircle -->
+  <rect x="0" y="0" width="512" height="512" rx="114" fill="url(#flatBg)" />
 
-  <!-- Slider Rail 1 (Bass: slightly elevated right) -->
-  <rect x="116" y="160" width="280" height="16" rx="8" fill="#2A2D34" />
-  <rect x="256" y="160" width="82" height="16" rx="8" fill="#0A84FF" />
-  <circle cx="338" cy="168" r="24" fill="#F5F5F7" />
+  <!-- Subtle center neutral detent axis -->
+  <rect x="253" y="118" width="6" height="276" rx="3" fill="#323743" />
 
-  <!-- Slider Rail 2 (Mid/Vocal: balanced center-left) -->
-  <rect x="116" y="248" width="280" height="16" rx="8" fill="#2A2D34" />
-  <rect x="190" y="248" width="66" height="16" rx="8" fill="#0A84FF" />
-  <circle cx="190" cy="256" r="24" fill="#F5F5F7" />
+  <!-- Rail 1 (Bass: right of neutral) -->
+  <rect x="100" y="143" width="312" height="18" rx="9" fill="#353B48" />
+  <rect x="256" y="143" width="84" height="18" rx="9" fill="#3B99FC" />
+  <circle cx="340" cy="152" r="29" fill="#F4F6F9" />
+  <circle cx="340" cy="152" r="7" fill="#186FD4" />
 
-  <!-- Slider Rail 3 (Air: subtle sparkle right) -->
-  <rect x="116" y="336" width="280" height="16" rx="8" fill="#2A2D34" />
-  <rect x="256" y="336" width="52" height="16" rx="8" fill="#0A84FF" />
-  <circle cx="308" cy="344" r="24" fill="#F5F5F7" />
+  <!-- Rail 2 (Vocal: left of neutral) -->
+  <rect x="100" y="247" width="312" height="18" rx="9" fill="#353B48" />
+  <rect x="172" y="247" width="84" height="18" rx="9" fill="#3B99FC" />
+  <circle cx="172" cy="256" r="29" fill="#F4F6F9" />
+  <circle cx="172" cy="256" r="7" fill="#186FD4" />
+
+  <!-- Rail 3 (Treble: slightly right of neutral) -->
+  <rect x="100" y="351" width="312" height="18" rx="9" fill="#353B48" />
+  <rect x="256" y="351" width="62" height="18" rx="9" fill="#3B99FC" />
+  <circle cx="318" cy="360" r="29" fill="#F4F6F9" />
+  <circle cx="318" cy="360" r="7" fill="#186FD4" />
 </svg>

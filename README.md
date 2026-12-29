@@ -4,7 +4,7 @@
 
 **Buka Terus (PWA):** [https://ziyadizuhir-png.github.io/BijakLaras/](https://ziyadizuhir-png.github.io/BijakLaras/)
 
-**Bijak Laras** (`v1.0.3`) ialah aplikasi web lokal (*local-first PWA*) berreka bentuk gelap OLED minimalis yang direka untuk kegunaan satu tangan pada telefon pintar. Semua pemprosesan audio RBJ biquad, analisis spektrum FFT, pengiraan AutoEQ, dan penyimpanan profil dijalankan secara lokal pada peranti tanpa menghantar fail muzik atau data ke internet.
+**Bijak Laras** (`v2.0.0`) ialah aplikasi web lokal (*local-first PWA*) berreka bentuk **Space Graphite** gelap lembut minimalis yang direka untuk kegunaan satu tangan pada telefon pintar. Semua pemprosesan audio RBJ biquad, analisis spektrum FFT, pengiraan AutoEQ, dan penyimpanan profil dijalankan secara lokal pada peranti tanpa menghantar fail muzik atau data ke internet.
 
 ---
 

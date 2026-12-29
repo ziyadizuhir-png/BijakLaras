@@ -31,7 +31,7 @@ function collectKeysAndCheckValues(
   return { keys: keys.sort(), emptyStrings };
 }
 
-describe('Bilingual i18n Parity (BM / EN) & Single Source of Truth Version (v1.0.3)', () => {
+describe('Bilingual i18n Parity (BM / EN) & Single Source of Truth Version (v2.0.0)', () => {
   it('guarantees 100% key parity between ms and en dictionaries with zero empty strings', () => {
     const msScan = collectKeysAndCheckValues(ms as unknown as Record<string, unknown>);
     const enScan = collectKeysAndCheckValues(en as unknown as Record<string, unknown>);
@@ -69,13 +69,13 @@ describe('Bilingual i18n Parity (BM / EN) & Single Source of Truth Version (v1.0
     expect(dictEn.peakDipSheet.overlapLimitWarning(-9.1, -8)).toContain('-9.1 dB');
   });
 
-  it('matches APP_VERSION to package.json (1.0.3) and contains zero legacy v1.0.0/v1.0.1/v1.0.2 strings in UI dictionaries', () => {
-    expect(pkg.version).toBe('1.0.3');
-    expect(APP_VERSION).toBe('1.0.3');
-    expect(APP_VERSION_LABEL).toBe('v1.0.3');
+  it('matches APP_VERSION to package.json (2.0.0) and contains zero legacy v1.0.x strings in UI dictionaries', () => {
+    expect(pkg.version).toBe('2.0.0');
+    expect(APP_VERSION).toBe('2.0.0');
+    expect(APP_VERSION_LABEL).toBe('v2.0.0');
 
-    expect(JSON.stringify(ms)).not.toMatch(/v?1\.0\.[012]/);
-    expect(JSON.stringify(en)).not.toMatch(/v?1\.0\.[012]/);
+    expect(JSON.stringify(ms)).not.toMatch(/v?1\.0\.[0123]/);
+    expect(JSON.stringify(en)).not.toMatch(/v?1\.0\.[0123]/);
   });
 
   it('includes concise bilingual micro-hints and Blind A/B excerpt labels', () => {
