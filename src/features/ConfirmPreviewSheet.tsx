@@ -15,7 +15,7 @@ import { PersonalPEQCard } from '../components/PersonalPEQCard.tsx';
 
 /**
  * Sahkan Bunyi flow (Blind A/B is OPTIONAL):
- *   - Opens directly to Result, Save Session, Asal / Asas JM-1 (or Asas My Sound) / Talaan compare switcher,
+ *   - Opens directly to Result, Save Session, Asal / Asas IEF 2025 (or Asas My Sound) / Talaan compare switcher,
  *     and full Hardware-Aware PersonalPEQCard (Salin / AutoEq .txt / Wavelet .txt).
  *   - Users may optionally run the Randomized 5-trial (+1 catch trial) Blind A/B Verification Test
  *     for full My Sound Verified weight (1.0), or save/export immediately without it (weight 0.5, unverified).

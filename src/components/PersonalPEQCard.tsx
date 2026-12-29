@@ -21,6 +21,7 @@ import {
   formatWaveletGraphicEQ,
   isLayerAFlat,
   MAX_PEQ_BANDS,
+  sanitizeExportConstraints,
   type RmseQualityTier,
 } from '../dsp/index.ts';
 import { copyTextToClipboard, downloadTextFile } from '../utils/fileExport.ts';
@@ -120,16 +121,27 @@ export function PersonalPEQCard({
   };
 
   const updateCustomField = (patch: Partial<ExportHardwareConstraints>) => {
-    const nextMinQ = patch.minQ ?? hardwareConstraints.minQ;
+    const rawMinGain = patch.minGain ?? hardwareConstraints.minGain;
+    const rawMaxGain = patch.maxGain ?? hardwareConstraints.maxGain;
+    const nextMinGain = Math.min(rawMinGain, rawMaxGain);
+    const nextMaxGain = Math.max(rawMinGain, rawMaxGain);
+
+    const rawMinQ = patch.minQ ?? hardwareConstraints.minQ;
     const rawMaxQ = patch.maxQ ?? hardwareConstraints.maxQ;
-    const nextMaxQ = Math.max(nextMinQ + 0.5, rawMaxQ);
-    updateConstraints({
-      ...hardwareConstraints,
-      ...patch,
-      presetId: 'custom',
-      minQ: nextMinQ,
-      maxQ: nextMaxQ,
-    });
+    const nextMinQ = Math.min(rawMinQ, Math.max(0.1, rawMaxQ - 0.1));
+    const nextMaxQ = Math.max(nextMinQ + 0.1, rawMaxQ);
+
+    updateConstraints(
+      sanitizeExportConstraints({
+        ...hardwareConstraints,
+        ...patch,
+        presetId: 'custom',
+        minGain: nextMinGain,
+        maxGain: nextMaxGain,
+        minQ: nextMinQ,
+        maxQ: nextMaxQ,
+      }),
+    );
   };
 
   const activeLayerB = useMemo(

@@ -168,7 +168,15 @@ function validateIEMRecord(raw: unknown, idx: number): IEMRecord {
   const layer0Filters = obj.layer0Filters.map((f, j) =>
     validatePEQFilter(f, `IEM[${idx}].layer0[${j}]`),
   );
-  const draftLayerA = validateLayerAState(obj.draftLayerA, `IEM[${idx}].draftLayerA`);
+  const parsedDraftA = validateLayerAState(obj.draftLayerA, `IEM[${idx}].draftLayerA`);
+  const draftLayerA =
+    parsedDraftA.schema === 'v1_4slider'
+      ? quantizeLayerA({
+          bass: parsedDraftA.bass,
+          vocal: parsedDraftA.vocal,
+          treble: (parsedDraftA.legacyTilt ?? 0) + (parsedDraftA.legacyAir ?? 0) * 0.5,
+        })
+      : parsedDraftA;
   const draftLayerB = validateLayerBFilters(obj.draftLayerB, `IEM[${idx}].draftLayerB`);
   const tunedAtLayerA =
     obj.tunedAtLayerA === null || obj.tunedAtLayerA === undefined

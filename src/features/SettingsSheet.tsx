@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import type { RigType, TargetKind } from '../types/index.ts';
 import {
   computeTargetChecksum,
@@ -29,7 +29,7 @@ function formatDateShort(ts: number, locale: 'ms' | 'en'): string {
 /**
  * Compact dark OLED Settings sheet:
  *  - Audio engine telemetry & Track Loudness Trim toggle
- *  - Active JM-1 / DF target inspection per rig (with persisted IndexedDB custom targets & checksum)
+ *  - Active IEF 2025 / DF target inspection per rig (with persisted IndexedDB custom targets & checksum)
  *  - Versioned JSON Backup & Restore (preview -> Gabung Data vs Ganti Semua)
  *  - Aplikasi & Offline (Language BM/EN, App Version, PWA install, update check, persistent storage)
  *  - Double-confirmed Reset Semua Data
@@ -63,6 +63,12 @@ export function SettingsSheet() {
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const open = state.activeSheet === 'settings';
+
+  useEffect(() => {
+    if (open) {
+      setSelectedRig(state.activeIem.rigType);
+    }
+  }, [open, state.activeIem.rigType]);
   const close = () => {
     setPendingBackup(null);
     setBackupError(null);
@@ -202,6 +208,7 @@ export function SettingsSheet() {
             <button
               type="button"
               role="switch"
+              aria-label={ms.settingsSheet.trackNormLabel}
               aria-checked={state.trackNormalizeEnabled}
               onClick={() => setTrackNormalizeEnabled(!state.trackNormalizeEnabled)}
               className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${

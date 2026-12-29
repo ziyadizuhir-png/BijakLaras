@@ -657,6 +657,7 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
           {
             ...payload.data.iems[0]!,
             startingMode: 'jm1',
+            draftLayerA: { bass: 2.0, tilt: -1.0, vocal: 0.5, air: 2.0 },
           },
         ],
         sessions: [
@@ -673,7 +674,14 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.backup.data.iems[0]!.startingMode).toBe('ief2025');
+    // Active IEM draft upgraded cleanly to Hibrid C 3-slider (no v1_4slider leak into UI)
+    expect(parsed.backup.data.iems[0]!.draftLayerA).toEqual({
+      bass: 2.0,
+      vocal: 0.5,
+      treble: 0,
+    });
     expect(parsed.backup.data.sessions[0]!.startingMode).toBe('ief2025');
+    // Confirmed session preserves v1_4slider for bit-exact historical My Sound curves
     expect(parsed.backup.data.sessions[0]!.layerA).toEqual({
       bass: 2.0,
       vocal: 0.5,

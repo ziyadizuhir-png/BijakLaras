@@ -1524,7 +1524,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         notes: input.notes.trim(),
         rawFR: serializeFRCurve(input.rawFR),
         layer0Filters: fitted.filters,
-        draftLayerA: existing ? quantizeLayerA(existing.draftLayerA) : { ...DEFAULT_LAYER_A },
+        draftLayerA: existing
+          ? normalizeActiveDraftLayerA(existing.draftLayerA)
+          : { ...DEFAULT_LAYER_A },
         draftLayerB: existing
           ? existing.draftLayerB.map((f) => ({
               ...f,

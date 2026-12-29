@@ -14,9 +14,9 @@ export interface IEMDetailSheetProps {
   onEdit: (record: IEMRecord) => void;
 }
 
-function formatDate(ts: number): string {
+function formatDate(ts: number, locale: 'ms' | 'en'): string {
   try {
-    return new Date(ts).toLocaleDateString('ms-MY', {
+    return new Date(ts).toLocaleDateString(locale === 'en' ? 'en-US' : 'ms-MY', {
       day: 'numeric',
       month: 'short',
       year: 'numeric',
@@ -54,7 +54,7 @@ export function IEMDetailSheet({
     setPreview10Band,
     setAuditionMode,
   } = useAppStore();
-  const { t: ms } = useI18n();
+  const { locale, t: ms } = useI18n();
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [peqSource, setPeqSource] = useState<'draft' | 'confirmed'>('draft');
   const [localMode, setLocalMode] = useState<ConsolidationMode>('full');
@@ -178,14 +178,15 @@ export function IEMDetailSheet({
             <div className="flex items-center justify-between px-3.5 py-2.5">
               <span className="text-[var(--color-text-muted)]">{ms.iemScreen.detailLayerA}</span>
               <span className="text-[12px] font-medium tabular-nums text-[var(--color-text-primary)]">
-                B {fmtSigned(record.draftLayerA.bass)} · V {fmtSigned(record.draftLayerA.vocal)} · Tr{' '}
-                {fmtSigned(record.draftLayerA.treble)}
+                {cardLayerA.schema === 'v1_4slider'
+                  ? `B ${fmtSigned(cardLayerA.bass)} · T ${fmtSigned(cardLayerA.legacyTilt ?? 0)} · V ${fmtSigned(cardLayerA.vocal)} · A ${fmtSigned(cardLayerA.legacyAir ?? 0)}`
+                  : `B ${fmtSigned(cardLayerA.bass)} · V ${fmtSigned(cardLayerA.vocal)} · Tr ${fmtSigned(cardLayerA.treble)}`}
               </span>
             </div>
             <div className="flex items-center justify-between px-3.5 py-2.5">
               <span className="text-[var(--color-text-muted)]">{ms.iemScreen.detailLayerB}</span>
               <span className="font-medium tabular-nums text-[var(--color-text-primary)]">
-                {record.draftLayerB.length}/10
+                {cardLayerB.length}/10
               </span>
             </div>
           </div>
@@ -355,7 +356,7 @@ export function IEMDetailSheet({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[12px] font-medium tabular-nums text-[var(--color-text-primary)]">
-                          {formatDate(sess.confirmedAt)}
+                          {formatDate(sess.confirmedAt, locale)}
                         </span>
                         <button
                           type="button"

@@ -7,7 +7,7 @@
  *     - Sweep/Peak-Dip Input Bus (hook for Phase 3) -> sweepTrimGain (-28 dBFS + bounded offset)
  *     -> preEqSum
  *     -> Dual Parallel EQ Branches (smooth ~22ms crossfade):
- *        - Branch A (Enjin Penuh / Asas JM-1 / Asal):
+ *        - Branch A (Enjin Penuh / Asas IEF 2025 / Asal):
  *            branchAPreamp -> tonalRack (Layer 0 + Layer A) -> layerBRack (Layer B, independent bypass)
  *            -> branchACrossfade
  *        - Branch B (Pratonton PEQ 10-Band):

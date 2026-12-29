@@ -139,12 +139,16 @@ export function PeakDipSheet() {
       setExpandedFilterId(null);
       setLocalSweepBounds(null);
       setPendingOverlap(null);
+      setShowDipCaution(false);
       setShowLargePeakAirHint(false);
+      setMarkerStartHz(null);
+      setMarkerTopHz(null);
+      setMarkerEndHz(null);
       return;
     }
     const shouldLock = workspaceMode === 'refine' && expandedFilter !== null;
     setRefinementHeadroomLock(shouldLock);
-  }, [open, workspaceMode, expandedFilter, setRefinementHeadroomLock]);
+  }, [open, state.activeIem.id, workspaceMode, expandedFilter, setRefinementHeadroomLock]);
 
   // Synchronize S-T-E boundary markers into Banding Jiran A -> B -> C
   useEffect(() => {

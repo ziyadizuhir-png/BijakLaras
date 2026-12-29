@@ -288,7 +288,7 @@ export function computeMusicMakeupDb(
 
 /**
  * Builds a complete, deterministic routing snapshot for every audition branch
- * (`raw`, `jm1Base`, `fullEngine`, `layerBBypass`, `preview10Band`) at the real
+ * (`raw`, `ief2025Base`, `fullEngine`, `layerBBypass`, `preview10Band`) at the real
  * AudioContext `sampleRate`.
  *
  * Notice: Master Volume and `listeningTrimDb` are intentionally absent from this

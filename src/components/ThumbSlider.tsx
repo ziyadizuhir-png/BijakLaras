@@ -13,8 +13,8 @@ export interface ThumbSliderProps {
 }
 
 /**
- * Piecewise-linear mapping so neutral `0` always sits dead-center (50%) across all 4 sliders
- * (even for asymmetric Bass: -4.0 to +6.0 dB), creating a clean vertical detent axis.
+ * Piecewise-linear mapping so neutral `0` always sits dead-center (50%) across all 3 sliders
+ * (even for asymmetric Bass: -6.0 to +5.0 dB and Treble: -5.0 to +6.0 dB), creating a clean vertical detent axis.
  */
 function valueToPercent(value: number, min: number, max: number): number {
   if (value === 0) return 50;
@@ -47,7 +47,7 @@ function triggerDetentHaptic(): void {
 }
 
 /**
- * Thumb-zone tactile OLED macro slider for the 4 fixed Layer A controls.
+ * Thumb-zone tactile OLED macro slider for the 3 fixed orthogonal Layer A controls.
  * Strictly blind-by-default: displays ZERO dB numbers or Hz/Q values.
  */
 export function ThumbSlider({

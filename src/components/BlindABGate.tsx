@@ -39,8 +39,6 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
   const {
     state,
     hasLayer0Active,
-    setAuditionMode,
-    setLayerBBypassed,
     applyAuditionRouting,
     selectLoopPreset,
     ensureMusicPlaying,
@@ -60,14 +58,11 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
     B: 0,
   });
 
-  // Preserve & restore previous Layer B bypass state cleanly on exit
+  // Preserve & restore previous routing & Smart Loop state cleanly on exit or unmount
   const prevLayerBBypassedRef = useRef<boolean>(state.layerBBypassed);
-
-  useEffect(() => {
-    return () => {
-      setLayerBBypassed(prevLayerBBypassedRef.current);
-    };
-  }, [setLayerBBypassed]);
+  const prevPreview10BandRef = useRef<boolean>(state.preview10Band);
+  const prevLoopPresetRef = useRef<BlindABExcerptPreset>(state.activeLoopPreset);
+  const restoredRef = useRef<boolean>(false);
 
   const currentTrial = trials[trialIndex];
   const totalTrials = trials.length;
@@ -82,6 +77,29 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
   );
   const autoExcerptAppliedRef = useRef(false);
   const autoPlayTriggeredRef = useRef(false);
+
+  const restoreAudioState = () => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    applyAuditionRouting({
+      auditionMode: 'tuned',
+      layerBBypassed: prevLayerBBypassedRef.current,
+      preview10Band: prevPreview10BandRef.current,
+    });
+    if (
+      autoExcerptAppliedRef.current &&
+      autoPresetRef.current !== prevLoopPresetRef.current
+    ) {
+      selectLoopPreset(prevLoopPresetRef.current, { restartFromWindowStart: false });
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      restoreAudioState();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Sync per-trial Slot A routing synchronously to the audio engine BEFORE auto-play triggers
   useEffect(() => {
@@ -163,16 +181,14 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
       setTrialIndex(trialIndex + 1);
     } else {
       const evaluation = evaluateBlindAB(updated, false);
-      setAuditionMode('tuned');
-      setLayerBBypassed(prevLayerBBypassedRef.current);
+      restoreAudioState();
       onComplete(evaluation);
     }
   };
 
   const handleSkip = () => {
     const evaluation = evaluateBlindAB(trials, true);
-    setAuditionMode('tuned');
-    setLayerBBypassed(prevLayerBBypassedRef.current);
+    restoreAudioState();
     onComplete(evaluation);
   };
 
