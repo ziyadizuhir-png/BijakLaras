@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { DEFAULT_LAYER_A } from '../dsp/index.ts';
 import {
   BLIND_AB_TRIAL_COUNT,
+  evaluateBlindAB,
   resolveBlindABSaveMetadata,
   type AuditionMode,
   type BlindABEvaluation,
@@ -13,11 +14,11 @@ import { BlindABGate } from '../components/BlindABGate.tsx';
 import { PersonalPEQCard } from '../components/PersonalPEQCard.tsx';
 
 /**
- * Two-step Sahkan Bunyi flow:
- *   Step 1: Randomized 5-trial Blind A/B Gate (music required, Layer B isolated, No Difference supported)
- *   Step 2: Reveal & Confirm Result with honest verification metadata (losing Tuned save is NEVER verified),
- *           Asal / Asas JM-1 (or Asas My Sound) / Talaan compare switcher,
- *           and full Hardware-Aware PersonalPEQCard (Salin / AutoEq .txt / Wavelet .txt).
+ * Sahkan Bunyi flow (Blind A/B is OPTIONAL):
+ *   - Opens directly to Result, Save Session, Asal / Asas JM-1 (or Asas My Sound) / Talaan compare switcher,
+ *     and full Hardware-Aware PersonalPEQCard (Salin / AutoEq .txt / Wavelet .txt).
+ *   - Users may optionally run the Randomized 5-trial (+1 catch trial) Blind A/B Verification Test
+ *     for full My Sound Verified weight (1.0), or save/export immediately without it (weight 0.5, unverified).
  */
 export function ConfirmPreviewSheet() {
   const {
@@ -36,13 +37,15 @@ export function ConfirmPreviewSheet() {
   const { t } = useI18n();
 
   const open = state.activeSheet === 'confirm';
+  const [showBlindTest, setShowBlindTest] = useState<boolean>(false);
   const [evaluation, setEvaluation] = useState<BlindABEvaluation | null>(null);
   const [saveAsNeutralChoice, setSaveAsNeutralChoice] = useState<boolean>(false);
   const [sessionSaved, setSessionSaved] = useState<boolean>(false);
 
-  // Reset to Step 1 (Blind A/B) cleanly each time the sheet opens
+  // Open directly to Result & PEQ Preview each time the sheet opens (Blind A/B is optional)
   useEffect(() => {
     if (open) {
+      setShowBlindTest(false);
       setEvaluation(null);
       setSaveAsNeutralChoice(false);
       setSessionSaved(false);
@@ -64,8 +67,9 @@ export function ConfirmPreviewSheet() {
   ];
 
   const handleSave = async (asNeutral: boolean) => {
-    if (!evaluation || !hasLoadedFR) return;
-    const resolved = resolveBlindABSaveMetadata(evaluation, asNeutral);
+    if (!hasLoadedFR) return;
+    const effectiveEval = evaluation ?? evaluateBlindAB([], true);
+    const resolved = resolveBlindABSaveMetadata(effectiveEval, asNeutral);
     const saved = await saveConfirmedSession({
       qualityWeight: resolved.qualityWeight,
       blindVerified: resolved.blindVerified,
@@ -81,21 +85,52 @@ export function ConfirmPreviewSheet() {
   return (
     <BottomSheet
       open={open}
-      title={evaluation ? t.confirmSheet.revealTitle : t.blindAB.title}
+      title={showBlindTest ? t.blindAB.title : t.confirmSheet.revealTitle}
       closeAriaLabel={t.confirmSheet.closeAria}
       onClose={close}
     >
-      {!evaluation ? (
+      {showBlindTest ? (
         <BlindABGate
           onComplete={(evalResult) => {
+            setShowBlindTest(false);
+            if (evalResult.outcome === 'skipped') {
+              return;
+            }
             setEvaluation(evalResult);
             setSaveAsNeutralChoice(evalResult.outcome === 'baseline_preferred');
           }}
         />
       ) : (
         <div className="space-y-4">
-          {/* Blind A/B Outcome Banner */}
-          {evaluation.outcome === 'tuned_preferred' && (
+          {/* Optional Blind A/B Card (shown when user hasn't run Blind A/B yet) */}
+          {!evaluation && (
+            <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-[13px] font-semibold text-[var(--color-text-primary)] truncate">
+                    {t.blindAB.optionalCardTitle}
+                  </span>
+                  <span className="shrink-0 rounded-full bg-white/[0.08] border border-[var(--color-border-hairline)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-text-muted)]">
+                    {t.blindAB.optionalBadge}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={sessionSaved}
+                  onClick={() => setShowBlindTest(true)}
+                  className="shrink-0 rounded-xl bg-[var(--color-accent)]/15 border border-[var(--color-accent)]/35 px-3 py-1.5 text-[12px] font-semibold text-[var(--color-accent)] hover:bg-[var(--color-accent)]/25 active:scale-[0.98] transition disabled:opacity-40"
+                >
+                  {t.blindAB.startOptionalButton}
+                </button>
+              </div>
+              <p className="text-[11px] leading-relaxed text-[var(--color-text-muted)]">
+                {t.blindAB.optionalCardDesc}
+              </p>
+            </div>
+          )}
+
+          {/* Blind A/B Outcome Banner (only shown if user opted to run Blind A/B) */}
+          {evaluation?.outcome === 'tuned_preferred' && (
             <div className="rounded-xl bg-[var(--color-verified)]/12 border border-[var(--color-verified)]/30 px-3.5 py-2.5 flex items-center gap-2.5 text-[12px] font-medium text-[var(--color-verified)]">
               <span className="h-2 w-2 rounded-full bg-[var(--color-verified)] shrink-0" />
               <span>
@@ -107,7 +142,7 @@ export function ConfirmPreviewSheet() {
             </div>
           )}
 
-          {evaluation.outcome === 'baseline_preferred' && (
+          {evaluation?.outcome === 'baseline_preferred' && (
             <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
               <p className="text-[12px] leading-relaxed text-[var(--color-text-primary)]">
                 {t.blindAB.outcomeBaseline(
@@ -149,18 +184,12 @@ export function ConfirmPreviewSheet() {
             </div>
           )}
 
-          {evaluation.outcome === 'inconclusive' && (
+          {evaluation?.outcome === 'inconclusive' && (
             <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 text-[12px] text-[var(--color-text-muted)]">
               {t.blindAB.outcomeInconclusive(
                 Math.max(evaluation.tunedWins, evaluation.baselineWins),
                 evaluation.totalTrials || BLIND_AB_TRIAL_COUNT,
               )}
-            </div>
-          )}
-
-          {evaluation.outcome === 'skipped' && (
-            <div className="rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 text-[12px] text-[var(--color-text-muted)]">
-              {t.blindAB.outcomeSkipped}
             </div>
           )}
 

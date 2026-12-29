@@ -51,8 +51,8 @@ Helaian **Peak & Dip** direka semula supaya tiada *scroll* ulang-alik pada skrin
 - **Hybrid + Adaptive Band Allocation (`cd-rbj-v1.2`):** Mengekalkan laluan pantas Hybrid pada 10-band biasa, dan mengaktifkan Adaptive Band Allocation secara automatik pada perkakasan kekangan (`<= 6 band` atau clamping hardware) untuk mengelakkan kebuluran tona sambil memelihara resonans penting.
 - **3 Mod & Format Eksport:** `Penuh` | `Laras Sahaja` | `Peak/Dip Sahaja` → **Salin PEQ**, **AutoEq `.txt`**, dan **Wavelet 127-band GraphicEQ `.txt`**.
 
-### 5. Ujian Buta A/B Kukuh & Pembinaan `My Sound`
-- **Blind A/B Gate:** 5 pusingan utama berimbangan & rawak (Fisher-Yates) + **1 catch trial** (EQ sama pada A & B), tempoh dengar aktif minimum **3.0 saat** per slot (hanya dikira ketika muzik aktif & tidak mute), pilihan **Tiada Beza**, pemisahan butang dengar daripada pilihan sementara & pengesahan, serta padanan kelantangan **ITU-R BS.1770-4 K-Weighting**.
+### 5. Ujian Buta A/B (Pilihan) & Pembinaan `My Sound`
+- **Blind A/B Pilihan (Bukan Wajib):** Pengguna boleh terus menyimpan sesi dan mengeksport Personal PEQ tanpa ujian buta (`pemberat 0.5`), atau memilih untuk menjalankan **Ujian Buta A/B** bagi status **Disahkan (`pemberat 1.0`)**: 5 pusingan utama berimbangan & rawak (Fisher-Yates) + **1 catch trial** (EQ sama pada A & B), potongan Smart Loop automatik, tempoh dengar aktif minimum **3.0 saat** per slot, pilihan **Tiada Beza**, serta padanan kelantangan **ITU-R BS.1770-4 K-Weighting**.
 - **Enjin Statistik `My Sound`:** Menggunakan **Huber Robust Averaging**, **Effective Sample Size ($N_{\text{eff}}$)**, **Unbiased Weighted Standard Deviation (Bessel)**, **Confidence Band**, **Circular Learning Protection**, dan deduplikasi peringkat IEM (mengasingkan `Layer B` dan `listeningTrimDb` sepenuhnya).
 
 ---

@@ -86,14 +86,19 @@ export const ms = {
     noTrackWarning:
       'Tiada lagu dimuatkan — muat naik lagu di tab Laras untuk ujian buta, atau langkau ujian.',
     startMusicButton: 'Mainkan Lagu Untuk Banding',
-    skipButton: 'Langkau ujian buta',
+    skipButton: 'Kembali tanpa ujian buta',
+    optionalBadge: 'Pilihan',
+    optionalCardTitle: 'Ujian Buta A vs B',
+    optionalCardDesc:
+      'Tidak wajib — anda boleh terus simpan atau eksport PEQ, atau jalankan ujian buta untuk status Disahkan (pemberat penuh My Sound).',
+    startOptionalButton: 'Jalankan Ujian Buta',
     outcomeTuned: (wins: number, total: number) =>
       `Talaan anda dipilih ${wins}/${total} kali — disahkan ujian buta.`,
     outcomeBaseline: (wins: number, total: number) =>
       `Rujukan asal dipilih ${wins}/${total} kali — asas neutral mungkin lebih selesa.`,
     outcomeInconclusive: (bestWins: number, total: number) =>
       `Keputusan belum konsisten (${bestWins}/${total}, perlu ${total}/${total} untuk disahkan) — disimpan tanpa status disahkan.`,
-    outcomeSkipped: 'Disimpan tanpa ujian buta · pemberat 0.5',
+    outcomeSkipped: 'Tanpa ujian buta · pemberat 0.5',
     losingTunedWarning:
       'Jika anda tetap simpan Talaan walaupun rujukan asal menang, sesi ini akan ditanda Tidak Disahkan (pemberat rendah).',
     saveNeutralButton: 'Simpan Sebagai Neutral (Layer A = 0)',

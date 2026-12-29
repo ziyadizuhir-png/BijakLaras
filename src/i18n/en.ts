@@ -88,14 +88,19 @@ export const en: AppDictionary = {
     noTrackWarning:
       'No track loaded — load a local track on the Tune tab for blind A/B, or skip the test.',
     startMusicButton: 'Play Track to Compare',
-    skipButton: 'Skip blind test',
+    skipButton: 'Back without blind test',
+    optionalBadge: 'Optional',
+    optionalCardTitle: 'Blind A vs B Test',
+    optionalCardDesc:
+      'Optional — you can save or export PEQ right away, or run a blind test for Verified status (full My Sound weight).',
+    startOptionalButton: 'Run Blind Test',
     outcomeTuned: (wins: number, total: number) =>
       `Your tuning was chosen ${wins}/${total} times — blind verified.`,
     outcomeBaseline: (wins: number, total: number) =>
       `Baseline reference was chosen ${wins}/${total} times — neutral may sound more natural.`,
     outcomeInconclusive: (bestWins: number, total: number) =>
       `Result not yet consistent (${bestWins}/${total}, requires ${total}/${total} to verify) — saved as unverified.`,
-    outcomeSkipped: 'Saved without blind test · weight 0.5',
+    outcomeSkipped: 'Without blind test · weight 0.5',
     losingTunedWarning:
       'If you still save your Tuned curve after Baseline won, this session will be marked Unverified (low weight).',
     saveNeutralButton: 'Save as Neutral (Layer A = 0)',
