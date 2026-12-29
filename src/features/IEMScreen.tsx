@@ -84,7 +84,7 @@ export function IEMScreen() {
         <button
           type="button"
           onClick={openAddNew}
-          className="h-10 px-4 rounded-full bg-[var(--color-accent)] text-white text-[13px] font-semibold active:scale-[0.97] transition shrink-0"
+          className="h-10 px-4 rounded-full bg-[var(--color-accent-solid)] text-white text-[13px] font-semibold active:scale-[0.97] transition shrink-0"
         >
           {ms.iemScreen.addButton}
         </button>
@@ -103,7 +103,7 @@ export function IEMScreen() {
             <button
               type="button"
               onClick={openAddNew}
-              className="mt-2 h-11 px-5 rounded-xl bg-[var(--color-accent)] text-white text-[14px] font-semibold active:scale-[0.98] transition"
+              className="mt-2 h-11 px-5 rounded-xl bg-[var(--color-accent-solid)] text-white text-[14px] font-semibold active:scale-[0.98] transition"
             >
               {ms.iemScreen.addButton}
             </button>

@@ -66,8 +66,8 @@ export function AppShell({ children }: AppShellProps) {
             <button
               type="button"
               onClick={toggleLocale}
-              aria-label={t.pwa.languageLabel}
-              className="h-7 px-2 rounded-full border border-[var(--color-border-hairline)] bg-[var(--color-surface-1)] text-[10px] font-semibold tracking-wide text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition"
+              aria-label={`${locale === 'ms' ? 'BM' : 'EN'} — ${t.pwa.languageLabel}`}
+              className="min-h-[36px] min-w-[40px] px-2.5 rounded-full border border-[var(--color-border-hairline)] bg-[var(--color-surface-1)] text-[10px] font-semibold tracking-wide text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition"
             >
               {locale === 'ms' ? 'BM' : 'EN'}
             </button>
@@ -76,7 +76,7 @@ export function AppShell({ children }: AppShellProps) {
               type="button"
               onClick={() => setActiveSheet('settings')}
               aria-label={t.header.settingsAria}
-              className="h-9 w-9 -mr-1.5 rounded-full flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition shrink-0"
+              className="h-10 w-10 -mr-1.5 rounded-full flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition shrink-0"
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.65" />
@@ -112,7 +112,7 @@ export function AppShell({ children }: AppShellProps) {
             <button
               type="button"
               onClick={clearError}
-              aria-label="Tutup mesej ralat"
+              aria-label={t.header.dismissErrorAria}
               className="shrink-0 opacity-80 hover:opacity-100 font-semibold"
             >
               ✕

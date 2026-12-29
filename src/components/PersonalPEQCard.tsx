@@ -351,7 +351,7 @@ export function PersonalPEQCard({
                     onClick={() => updateCustomField({ allowShelves: false })}
                     className={`px-2 py-0.5 rounded-md text-[10px] font-medium ${
                       !hardwareConstraints.allowShelves
-                        ? 'bg-[var(--color-accent)] text-white'
+                        ? 'bg-[var(--color-accent-solid)] text-white'
                         : 'text-[var(--color-text-muted)]'
                     }`}
                   >
@@ -362,7 +362,7 @@ export function PersonalPEQCard({
                     onClick={() => updateCustomField({ allowShelves: true })}
                     className={`px-2 py-0.5 rounded-md text-[10px] font-medium ${
                       hardwareConstraints.allowShelves
-                        ? 'bg-[var(--color-accent)] text-white'
+                        ? 'bg-[var(--color-accent-solid)] text-white'
                         : 'text-[var(--color-text-muted)]'
                     }`}
                   >
@@ -479,7 +479,7 @@ export function PersonalPEQCard({
             onClick={() => onPreview10BandChange(false)}
             className={`py-1.5 rounded-lg text-[12px] font-medium transition ${
               !preview10Band
-                ? 'bg-[var(--color-accent)] text-white'
+                ? 'bg-[var(--color-accent-solid)] text-white'
                 : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
             }`}
           >
@@ -490,7 +490,7 @@ export function PersonalPEQCard({
             onClick={() => onPreview10BandChange(true)}
             className={`py-1.5 rounded-lg text-[12px] font-medium transition ${
               preview10Band
-                ? 'bg-[var(--color-accent)] text-white'
+                ? 'bg-[var(--color-accent-solid)] text-white'
                 : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
             }`}
           >
@@ -616,7 +616,7 @@ export function PersonalPEQCard({
             className={`min-h-[44px] rounded-xl text-[13px] font-semibold active:scale-[0.98] transition ${
               copied
                 ? 'bg-[var(--color-verified)] text-black'
-                : 'bg-[var(--color-accent)] text-white'
+                : 'bg-[var(--color-accent-solid)] text-white'
             }`}
           >
             {copied ? t.peqCard.copiedDone : t.peqCard.copyPeq}

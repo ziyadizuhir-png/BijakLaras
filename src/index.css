@@ -8,6 +8,7 @@
   --color-text-primary: #F5F5F7;
   --color-text-muted: #8E929B;
   --color-accent: #0A84FF;
+  --color-accent-solid: #0066CC;
   --color-caution: #FF9F0A;
   --color-verified: #30D158;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif;
@@ -22,6 +23,7 @@
   --color-text-primary: #F5F5F7;
   --color-text-muted: #8E929B;
   --color-accent: #0A84FF;
+  --color-accent-solid: #0066CC;
   --color-caution: #FF9F0A;
   --color-verified: #30D158;
 }

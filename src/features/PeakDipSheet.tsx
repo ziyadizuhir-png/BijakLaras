@@ -491,7 +491,7 @@ export function PeakDipSheet() {
                     onClick={() => setSweepChannelMode(ch.id)}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
                       sweepState.channelMode === ch.id
-                        ? 'bg-[var(--color-accent)] text-white'
+                        ? 'bg-[var(--color-accent-solid)] text-white'
                         : 'text-[var(--color-text-muted)]'
                     }`}
                   >
@@ -568,7 +568,7 @@ export function PeakDipSheet() {
               className={`h-8 px-3 rounded-xl text-[12px] font-semibold transition active:scale-[0.97] ${
                 sweepState.isPlaying
                   ? 'bg-[var(--color-caution)] text-black'
-                  : 'bg-[var(--color-accent)] text-white'
+                  : 'bg-[var(--color-accent-solid)] text-white'
               }`}
             >
               {sweepState.isPlaying ? ms.peakDipSheet.stopTone : ms.peakDipSheet.playTone}
@@ -927,7 +927,7 @@ export function PeakDipSheet() {
                       }
                       setPendingOverlap(null);
                     }}
-                    className="h-9 rounded-lg bg-[var(--color-accent)] text-white text-[12px] font-semibold active:scale-[0.98] transition"
+                    className="h-9 rounded-lg bg-[var(--color-accent-solid)] text-white text-[12px] font-semibold active:scale-[0.98] transition"
                   >
                     {ms.peakDipSheet.overlapEditExisting}
                   </button>
@@ -1184,7 +1184,7 @@ export function PeakDipSheet() {
                     <button
                       type="button"
                       onClick={() => handleConfirmFilter(activeFilter)}
-                      className="w-full h-10 rounded-xl bg-[var(--color-accent)] text-white text-[13px] font-semibold active:scale-[0.98] transition"
+                      className="w-full h-10 rounded-xl bg-[var(--color-accent-solid)] text-white text-[13px] font-semibold active:scale-[0.98] transition"
                     >
                       {ms.peakDipSheet.confirmFilterButton}
                     </button>
@@ -1233,7 +1233,7 @@ export function PeakDipSheet() {
               onClick={() => void handleMusicCheck(false)}
               className={`py-2 rounded-lg text-[12px] font-medium transition ${
                 !state.layerBBypassed && !sweepState.isPlaying
-                  ? 'bg-[var(--color-accent)] text-white'
+                  ? 'bg-[var(--color-accent-solid)] text-white'
                   : 'text-[var(--color-text-muted)]'
               }`}
             >

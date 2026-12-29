@@ -403,7 +403,7 @@ export function SettingsSheet() {
                 <button
                   type="button"
                   onClick={() => void handleRestore('merge')}
-                  className="h-10 rounded-xl bg-[var(--color-accent)] text-white text-[12px] font-semibold"
+                  className="h-10 rounded-xl bg-[var(--color-accent-solid)] text-white text-[12px] font-semibold"
                 >
                   {ms.settingsSheet.restoreMergeButton}
                 </button>
@@ -452,7 +452,7 @@ export function SettingsSheet() {
                 onClick={() => setLocale('ms')}
                 className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
                   locale === 'ms'
-                    ? 'bg-[var(--color-accent)] text-white'
+                    ? 'bg-[var(--color-accent-solid)] text-white'
                     : 'text-[var(--color-text-muted)]'
                 }`}
               >
@@ -463,7 +463,7 @@ export function SettingsSheet() {
                 onClick={() => setLocale('en')}
                 className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${
                   locale === 'en'
-                    ? 'bg-[var(--color-accent)] text-white'
+                    ? 'bg-[var(--color-accent-solid)] text-white'
                     : 'text-[var(--color-text-muted)]'
                 }`}
               >
@@ -513,7 +513,7 @@ export function SettingsSheet() {
             <button
               type="button"
               onClick={() => void pwa.triggerInstall()}
-              className="flex-1 min-w-[140px] h-10 rounded-xl bg-[var(--color-accent)] text-white text-[12px] font-semibold active:scale-[0.99] transition"
+              className="flex-1 min-w-[140px] h-10 rounded-xl bg-[var(--color-accent-solid)] text-white text-[12px] font-semibold active:scale-[0.99] transition"
             >
               {ms.pwa.installButton}
             </button>

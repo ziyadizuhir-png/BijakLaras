@@ -174,7 +174,7 @@ export function ConfirmPreviewSheet() {
                 className={`w-full h-12 rounded-2xl text-[15px] font-semibold active:scale-[0.99] transition ${
                   sessionSaved
                     ? 'bg-[var(--color-verified)]/18 border border-[var(--color-verified)]/35 text-[var(--color-verified)]'
-                    : 'bg-[var(--color-accent)] text-white'
+                    : 'bg-[var(--color-accent-solid)] text-white'
                 }`}
               >
                 {sessionSaved

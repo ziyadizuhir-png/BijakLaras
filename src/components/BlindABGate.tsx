@@ -324,7 +324,7 @@ export function BlindABGate({ onComplete }: BlindABGateProps) {
         type="button"
         disabled={!canConfirm}
         onClick={handleConfirmPick}
-        className="w-full h-12 rounded-2xl bg-[var(--color-accent)] text-white text-[15px] font-semibold disabled:opacity-35 active:scale-[0.99] transition"
+        className="w-full h-12 rounded-2xl bg-[var(--color-accent-solid)] text-white text-[15px] font-semibold disabled:opacity-35 active:scale-[0.99] transition"
       >
         {t.blindAB.confirmPick}
       </button>

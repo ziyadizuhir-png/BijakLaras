@@ -237,7 +237,7 @@ export function AddEditIEMSheet({
                 onClick={() => setStartingMode('mySound')}
                 className={`py-2 rounded-lg text-[12px] font-medium tabular-nums transition ${
                   effectiveSelectedMode === 'mySound'
-                    ? 'bg-[var(--color-accent)] text-white'
+                    ? 'bg-[var(--color-accent-solid)] text-white'
                     : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
                 }`}
               >
@@ -317,7 +317,7 @@ export function AddEditIEMSheet({
           type="button"
           disabled={saving || !parsedFR}
           onClick={() => void handleSubmit()}
-          className="w-full h-12 rounded-2xl bg-[var(--color-accent)] text-white text-[15px] font-semibold disabled:opacity-40 active:scale-[0.99] transition"
+          className="w-full h-12 rounded-2xl bg-[var(--color-accent-solid)] text-white text-[15px] font-semibold disabled:opacity-40 active:scale-[0.99] transition"
         >
           {ms.iemScreen.saveIemButton}
         </button>

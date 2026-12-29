@@ -25,7 +25,7 @@ export function PwaPromptBanner() {
         <button
           type="button"
           onClick={() => void updateServiceWorker()}
-          className="h-7 px-3 rounded-full bg-[var(--color-accent)] text-white text-[11px] font-semibold active:scale-95 transition"
+          className="h-7 px-3 rounded-full bg-[var(--color-accent-solid)] text-white text-[11px] font-semibold active:scale-95 transition"
         >
           {t.pwa.reloadButton}
         </button>

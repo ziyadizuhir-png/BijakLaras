@@ -77,7 +77,7 @@ export function SlimVolumeBar({ value, onChange }: SlimVolumeBarProps) {
         type="button"
         onClick={toggleMute}
         aria-label={isMuted ? t.laras.unmuteAria : t.laras.muteAria}
-        className="h-7 w-7 flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition shrink-0"
+        className="h-9 w-9 -ml-1.5 flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition shrink-0"
       >
         {isMuted ? (
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">

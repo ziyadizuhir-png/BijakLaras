@@ -271,7 +271,7 @@ export function IEMDetailSheet({
             <button
               type="button"
               onClick={() => void handleTuneNow()}
-              className="w-full h-11 rounded-xl bg-[var(--color-accent)] text-white text-[14px] font-semibold active:scale-[0.99] transition"
+              className="w-full h-11 rounded-xl bg-[var(--color-accent-solid)] text-white text-[14px] font-semibold active:scale-[0.99] transition"
             >
               {ms.iemScreen.tuneNowButton}
             </button>

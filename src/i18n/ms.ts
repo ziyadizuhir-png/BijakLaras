@@ -20,6 +20,7 @@ export const ms = {
     badgeNeedsTarget: (rigLabel: string) => `Perlu Target ${rigLabel}`,
     badgeDirectEq: 'EQ Terus',
     settingsAria: 'Buka Tetapan',
+    dismissErrorAria: 'Tutup mesej ralat',
   },
 
   storage: {

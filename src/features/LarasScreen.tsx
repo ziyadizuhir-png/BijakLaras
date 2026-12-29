@@ -96,6 +96,7 @@ export function LarasScreen() {
       <input
         ref={fileInputRef}
         type="file"
+        aria-label={t.laras.loadTrack}
         accept="audio/*,.flac,.wav,.mp3,.m4a,.ogg"
         onChange={handleTrackFileChange}
         className="hidden"
@@ -168,7 +169,7 @@ export function LarasScreen() {
           onPointerUp={handleSeekPointerUp}
           onPointerCancel={handleSeekPointerUp}
           style={{ touchAction: 'none' }}
-          className={`h-4 flex items-center ${state.track ? 'cursor-pointer' : 'opacity-40'}`}
+          className={`h-7 flex items-center ${state.track ? 'cursor-pointer' : 'opacity-40'}`}
         >
           <div className="relative w-full h-[2.5px] rounded-full bg-white/[0.12] overflow-hidden">
             {activeWin && loopWidthPct > 0 && (
@@ -195,7 +196,7 @@ export function LarasScreen() {
               type="button"
               onClick={() => shiftActiveLoopWindow(-LOOP_SHIFT_STEP_SEC)}
               aria-label={t.laras.smartLoopShiftBackAria}
-              className="h-6 w-6 shrink-0 rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
+              className="h-8 w-8 shrink-0 rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
             >
               ‹
             </button>
@@ -208,12 +209,12 @@ export function LarasScreen() {
                 key={pill.id}
                 type="button"
                 onClick={() => selectLoopPreset(pill.id)}
-                className={`flex-1 rounded-full py-1 text-[11px] font-medium transition ${
+                className={`flex-1 rounded-full py-1.5 text-[11px] font-medium transition ${
                   isActive
                     ? 'bg-[var(--color-accent)]/15 text-[var(--color-accent)] border border-[var(--color-accent)]/35'
                     : ready
                       ? 'bg-[var(--color-surface-1)] text-[var(--color-text-muted)] border border-transparent hover:text-[var(--color-text-primary)]'
-                      : 'text-[var(--color-text-muted)]/55 border border-transparent'
+                      : 'text-[var(--color-text-muted)] border border-transparent'
                 }`}
               >
                 {pill.label}
@@ -225,7 +226,7 @@ export function LarasScreen() {
               type="button"
               onClick={() => shiftActiveLoopWindow(LOOP_SHIFT_STEP_SEC)}
               aria-label={t.laras.smartLoopShiftForwardAria}
-              className="h-6 w-6 shrink-0 rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
+              className="h-8 w-8 shrink-0 rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] active:scale-95 transition flex items-center justify-center"
             >
               ›
             </button>
@@ -275,7 +276,7 @@ export function LarasScreen() {
           <button
             type="button"
             onClick={() => setActiveSheet('confirm')}
-            className="w-full h-12 rounded-2xl bg-[var(--color-accent)] text-white text-[15px] font-semibold tracking-[-0.01em] active:scale-[0.99] transition shadow-[0_4px_20px_rgba(10,132,255,0.28)]"
+            className="w-full h-12 rounded-2xl bg-[var(--color-accent-solid)] text-white text-[15px] font-semibold tracking-[-0.01em] active:scale-[0.99] transition shadow-[0_4px_20px_rgba(10,132,255,0.28)]"
           >
             {t.laras.confirmSound}
           </button>

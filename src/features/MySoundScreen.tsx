@@ -182,7 +182,7 @@ export function MySoundScreen() {
             <button
               type="button"
               onClick={() => setActiveSheet('settings')}
-              className="mt-1 h-11 px-5 rounded-xl bg-[var(--color-accent)] text-white text-[13px] font-semibold"
+              className="mt-1 h-11 px-5 rounded-xl bg-[var(--color-accent-solid)] text-white text-[13px] font-semibold"
             >
               {t.mySoundScreen.openSettingsButton}
             </button>
@@ -198,7 +198,7 @@ export function MySoundScreen() {
             <button
               type="button"
               onClick={() => setActiveTab('laras')}
-              className="mt-1 h-11 px-5 rounded-xl bg-[var(--color-accent)] text-white text-[13px] font-semibold"
+              className="mt-1 h-11 px-5 rounded-xl bg-[var(--color-accent-solid)] text-white text-[13px] font-semibold"
             >
               {t.mySoundScreen.goToLarasButton}
             </button>
@@ -360,7 +360,7 @@ export function MySoundScreen() {
                 onClick={() =>
                   openNewIemWizard({ rigType: selectedRig, startingMode: 'mySound' })
                 }
-                className="w-full h-12 rounded-2xl bg-[var(--color-accent)] text-white text-[14px] font-semibold active:scale-[0.99] transition"
+                className="w-full h-12 rounded-2xl bg-[var(--color-accent-solid)] text-white text-[14px] font-semibold active:scale-[0.99] transition"
               >
                 {t.mySoundScreen.autoEqNewIemButton}
               </button>

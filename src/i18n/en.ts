@@ -22,6 +22,7 @@ export const en: AppDictionary = {
     badgeNeedsTarget: (rigLabel: string) => `Needs ${rigLabel} Target`,
     badgeDirectEq: 'Direct EQ',
     settingsAria: 'Open Settings',
+    dismissErrorAria: 'Dismiss error message',
   },
 
   storage: {
