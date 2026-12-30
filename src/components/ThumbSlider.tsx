@@ -1,5 +1,6 @@
 import { useCallback, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { DEFAULT_LAYER_A_DETENT, snapLayerADetent } from '../dsp/index.ts';
+import { triggerDetentHaptic } from '../native/index.ts';
 
 export interface ThumbSliderProps {
   label: string;
@@ -35,16 +36,6 @@ function percentToValue(pct: number, min: number, max: number): number {
   }
   const ratio = (clamped - 50) / 50;
   return max * ratio;
-}
-
-function triggerDetentHaptic(): void {
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(8);
-    }
-  } catch {
-    // Ignore unsupported vibration environments
-  }
 }
 
 /**

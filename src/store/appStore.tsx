@@ -111,6 +111,16 @@ import {
   type SessionRecord,
 } from '../db/index.ts';
 import { useI18n } from '../i18n/index.tsx';
+import {
+  clearNativeDatabaseMirror,
+  clearPersistedReferenceTrack,
+  loadPersistedReferenceTrack,
+  mirrorDatabaseToNativeStorage,
+  persistReferenceTrack,
+  recoverDatabaseFromNativeMirrorIfEmpty,
+  setNativeKeepAwake,
+  updatePersistedReferenceLoopWindows,
+} from '../native/index.ts';
 
 export type AppTab = 'laras' | 'iem' | 'mysound';
 export type LoopPreset = 'full' | 'bass' | 'vocal' | 'treble';
@@ -1000,6 +1010,16 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     return gen.subscribe((next) => setSweepState(next));
   }, []);
 
+  // Keep Android screen awake during active Peak & Dip sweeps so tones never drop mid-test
+  useEffect(() => {
+    void setNativeKeepAwake(sweepState.isPlaying);
+    return () => {
+      if (sweepState.isPlaying) {
+        void setNativeKeepAwake(false);
+      }
+    };
+  }, [sweepState.isPlaying]);
+
   const showToast = useCallback((message: string) => {
     dispatch({ type: 'SET_TOAST', message });
     if (toastTimerRef.current !== null) {
@@ -1064,6 +1084,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const hydrateFromDb = useCallback(async () => {
     try {
       const db = getDefaultDatabase();
+      // If Android WebView evicted IndexedDB, silently recover from Directory.Data mirror first
+      await recoverDatabaseFromNativeMirrorIfEmpty(db);
+
       const [iems, sessions, customTargets, activeIemId, trackNorm, sweepOffset, mySoundRig] =
         await Promise.all([
           listIEMs(db),
@@ -1189,6 +1212,41 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void hydrateFromDb();
   }, [hydrateFromDb]);
+
+  // Restore last imported reference track & Smart Loop windows on Capacitor Android
+  useEffect(() => {
+    let cancelled = false;
+    void loadPersistedReferenceTrack().then(async (saved) => {
+      if (cancelled || !saved) return;
+      const engine = engineRef.current;
+      if (!engine || engine.getAudioBuffer()) return;
+      const seq = ++trackLoadSeqRef.current;
+      try {
+        const meta = await engine.loadAudioFile(saved.file);
+        if (cancelled || !meta || seq !== trackLoadSeqRef.current) return;
+        dispatch({ type: 'SET_TRACK', track: meta });
+        dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
+        if (saved.loopWindows) {
+          dispatch({ type: 'SET_LOOP_WINDOWS', windows: saved.loopWindows, analyzing: false });
+        } else {
+          const buffer = engine.getAudioBuffer();
+          if (buffer) {
+            const analysis = await analyzeAudioBufferSmartLoops(buffer, meta.name);
+            if (cancelled || seq !== trackLoadSeqRef.current) return;
+            dispatch({ type: 'SET_LOOP_WINDOWS', windows: analysis.windows, analyzing: false });
+            void updatePersistedReferenceLoopWindows(meta.name, analysis.windows);
+          } else {
+            dispatch({ type: 'SET_LOOP_WINDOWS', windows: null, analyzing: false });
+          }
+        }
+      } catch {
+        // Non-fatal: user can re-import a reference track anytime
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const activeTargetRef = useMemo(
     () => getTargetReferenceForRig(state.targetRegistry, state.activeIem.rigType),
@@ -1665,6 +1723,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
 
       showToast(existing ? t.storeToasts.iemUpdated(record.name) : t.storeToasts.iemAdded(record.name));
+      void mirrorDatabaseToNativeStorage();
       return record;
     },
     [
@@ -1725,6 +1784,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
 
       showToast(t.storeToasts.iemDeleted);
+      void mirrorDatabaseToNativeStorage();
     },
     [
       flushPendingWrites,
@@ -1747,6 +1807,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       dispatch({ type: 'REMOVE_SESSION_LOCAL', sessionId });
       showToast(t.storeToasts.sessionDeleted);
+      void mirrorDatabaseToNativeStorage();
     },
     [showToast, reportStorageError, t],
   );
@@ -1821,6 +1882,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           refitted,
         });
         showToast(t.storeToasts.targetSaved(rigType, cleanName));
+        void mirrorDatabaseToNativeStorage();
       } catch (err) {
         const msg = err instanceof Error ? err.message : t.storeToasts.targetReadError;
         dispatch({ type: 'SET_ERROR', message: msg });
@@ -1883,6 +1945,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           refitted,
         });
         showToast(t.storeToasts.targetRestored(rigType));
+        void mirrorDatabaseToNativeStorage();
       } catch (err) {
         reportStorageError('pemulihan target lalai', err);
       }
@@ -1902,11 +1965,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SET_TRACK', track: meta });
       dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
 
+      // Persist reference track silently on Capacitor Android (no-op on Web/PWA)
+      const persistPromise = persistReferenceTrack(file, null);
+
       const buffer = engine.getAudioBuffer();
       if (buffer) {
         const analysis = await analyzeAudioBufferSmartLoops(buffer, meta.name);
         if (seq !== trackLoadSeqRef.current) return;
         dispatch({ type: 'SET_LOOP_WINDOWS', windows: analysis.windows, analyzing: false });
+        void persistPromise.then((saved) => {
+          if (saved) {
+            void updatePersistedReferenceLoopWindows(meta.name, analysis.windows);
+          }
+        });
       } else {
         dispatch({ type: 'SET_LOOP_WINDOWS', windows: null, analyzing: false });
       }
@@ -1999,6 +2070,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SET_LOOP_WINDOWS', windows: nextWindows, analyzing: false });
       engine.setLoopWindow(shifted.startSec, shifted.endSec);
       dispatch({ type: 'SET_CURRENT_TIME', sec: engine.getCurrentTimeSec() });
+      void updatePersistedReferenceLoopWindows(state.track.name, nextWindows);
     },
     [state.track, state.loopWindows, state.activeLoopPreset],
   );
@@ -2295,6 +2367,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'ADD_SESSION_LOCAL', session: record, resetLayerA: saveAsNeutral });
       const nextCount = state.sessions.length + 1;
       showToast(t.confirmSheet.savedToast(nextCount));
+      void mirrorDatabaseToNativeStorage();
       return record;
     },
     [
@@ -2338,6 +2411,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_PLAYING', isPlaying: false });
         const summary = await restoreBackup(getDefaultDatabase(), backup, mode);
         await hydrateFromDb();
+        void mirrorDatabaseToNativeStorage();
         showToast(t.settingsSheet.restoreSuccessToast(mode, summary.iemCount, summary.sessionCount));
         return summary;
       } catch (err) {
@@ -2358,6 +2432,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SET_PLAYING', isPlaying: false });
       clearSmartLoopCache();
       await resetAllData(getDefaultDatabase());
+      await clearNativeDatabaseMirror();
+      await clearPersistedReferenceTrack();
       await hydrateFromDb();
       showToast(t.settingsSheet.resetDoneToast);
     } catch (err) {

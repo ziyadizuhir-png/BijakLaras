@@ -5,17 +5,23 @@ import { VitePWA } from 'vite-plugin-pwa';
 import pkg from './package.json' with { type: 'json' };
 
 const appVersion = pkg.version;
+const isAndroidBuild = process.env.BUILD_TARGET === 'android';
 
 export default defineConfig({
-  // GitHub Pages project site: https://ziyadizuhir-png.github.io/BijakLaras/
-  base: '/BijakLaras/',
+  // Dual build:
+  //  - Default (GitHub Pages PWA): https://ziyadizuhir-png.github.io/BijakLaras/
+  //  - Android Capacitor APK (BUILD_TARGET=android): relative './' assets inside local WebView
+  base: isAndroidBuild ? './' : '/BijakLaras/',
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
+    __IS_ANDROID_BUILD__: JSON.stringify(isAndroidBuild),
   },
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
+      // Keep virtual:pwa-register/react resolvable on Android while skipping SW generation/registration
+      disable: isAndroidBuild,
       registerType: 'prompt',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
@@ -28,8 +34,8 @@ export default defineConfig({
         scope: './',
         display: 'standalone',
         orientation: 'portrait',
-        theme_color: '#0E0F12',
-        background_color: '#0E0F12',
+        theme_color: '#141416',
+        background_color: '#141416',
         icons: [
           {
             src: 'pwa-192x192.png',

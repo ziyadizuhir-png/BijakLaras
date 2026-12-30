@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { I18nProvider } from './i18n/index.tsx';
 import { AppStoreProvider, useAppStore } from './store/appStore.tsx';
 import { PwaStatusProvider } from './pwa/usePwaStatus.ts';
@@ -9,9 +10,39 @@ import { MySoundScreen } from './features/MySoundScreen.tsx';
 import { ConfirmPreviewSheet } from './features/ConfirmPreviewSheet.tsx';
 import { PeakDipSheet } from './features/PeakDipSheet.tsx';
 import { SettingsSheet } from './features/SettingsSheet.tsx';
+import {
+  configureNativeStatusBar,
+  mirrorDatabaseToNativeStorage,
+  registerNativeLifecycle,
+} from './native/index.ts';
 
 function BijakLarasContent() {
-  const { state } = useAppStore();
+  const { state, setActiveSheet, setActiveTab, stopSweep, flushPendingWrites } = useAppStore();
+  const navRef = useRef({ activeSheet: state.activeSheet, activeTab: state.activeTab });
+  navRef.current = { activeSheet: state.activeSheet, activeTab: state.activeTab };
+
+  useEffect(() => {
+    void configureNativeStatusBar();
+    return registerNativeLifecycle({
+      onBackButton: () => {
+        if (navRef.current.activeSheet !== 'none') {
+          setActiveSheet('none');
+          return true;
+        }
+        if (navRef.current.activeTab !== 'laras') {
+          setActiveTab('laras');
+          return true;
+        }
+        return false;
+      },
+      onAppBackground: () => {
+        stopSweep();
+        void flushPendingWrites().finally(() => {
+          void mirrorDatabaseToNativeStorage();
+        });
+      },
+    });
+  }, [setActiveSheet, setActiveTab, stopSweep, flushPendingWrites]);
 
   // Fast matte-obsidian hydration gate (zero white flash while IndexedDB hydrates)
   if (!state.isHydrated) {

@@ -25,6 +25,7 @@ import { SETTING_KEYS } from './repositories.ts';
 import { computeTargetChecksum } from './targetHash.ts';
 import { quantizeLayerA } from '../dsp/layerA.ts';
 import { quantizeBaseDb } from '../dsp/layerB.ts';
+import { isNativePlatform, shareTextFileNatively } from '../native/platform.ts';
 import { APP_VERSION } from '../version.ts';
 
 export const BACKUP_APP_ID = 'bijak-laras' as const;
@@ -116,7 +117,8 @@ export async function exportBackupPayload(
 }
 
 /**
- * Triggers a local browser download of `bijak-laras-backup-YYYY-MM-DD.json`.
+ * Triggers a local browser download of `bijak-laras-backup-YYYY-MM-DD.json` on Web/PWA,
+ * or opens the Android native Share Sheet when running inside Capacitor.
  */
 export function downloadBackupJson(backup: BijakLarasBackup): void {
   const d = new Date(backup.exportedAt);
@@ -126,6 +128,20 @@ export function downloadBackupJson(backup: BijakLarasBackup): void {
   const filename = `bijak-laras-backup-${yyyy}-${mm}-${dd}.json`;
 
   const json = JSON.stringify(backup, null, 2);
+
+  if (isNativePlatform()) {
+    void shareTextFileNatively(filename, json, 'Bijak Laras Backup').then((handled) => {
+      if (!handled) {
+        triggerBrowserBackupDownload(filename, json);
+      }
+    });
+    return;
+  }
+
+  triggerBrowserBackupDownload(filename, json);
+}
+
+function triggerBrowserBackupDownload(filename: string, json: string): void {
   const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
 

@@ -8,7 +8,13 @@
 
 import type { FilterType, FRCurve, PEQFilter } from '../types/index.ts';
 import { biquadCoeffs, DEFAULT_SAMPLE_RATE } from './biquad.ts';
-import { roundTo1Decimal, smoothLogGaussian } from './grid.ts';
+import {
+  computeBandMedian,
+  DEFAULT_MIDBAND_MAX_HZ,
+  DEFAULT_MIDBAND_MIN_HZ,
+  roundTo1Decimal,
+  smoothLogGaussian,
+} from './grid.ts';
 
 export const DEFAULT_LAYER0_MAX_FILTERS = 8;
 export const AUTOEQ_FULL_FIT_MAX_HZ = 5000;
@@ -25,10 +31,14 @@ export const AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB = 1.0;
 export const AUTOEQ_DIP_PROMINENCE_WEIGHT = 4.0;
 export const AUTOEQ_DIP_PROMINENCE_HALF_BINS = 12; // 12 bins on 48-PPO grid = 1/4 octave
 
+export type AutoEQAlignmentMode = 'midband_median' | '1khz';
+
 export interface AutoEQOptions {
   maxFilters?: number;
   sampleRate?: number;
   idPrefix?: string;
+  /** Error-curve alignment before PEQ fitting (default: 'midband_median' over 200–3,000 Hz). */
+  alignmentMode?: AutoEQAlignmentMode;
 }
 
 export interface BandBounds {
@@ -896,6 +906,7 @@ export function fitAutoEQ(
   const maxFilters = options.maxFilters ?? DEFAULT_LAYER0_MAX_FILTERS;
   const sampleRate = options.sampleRate ?? DEFAULT_SAMPLE_RATE;
   const idPrefix = options.idPrefix ?? 'layer0';
+  const alignmentMode = options.alignmentMode ?? 'midband_median';
 
   // Effective measured coverage range (intersection of rawFR and targetFR measured bounds)
   const gridMinHz = freqs[0] ?? 20;
@@ -942,6 +953,21 @@ export function fitAutoEQ(
 
   if (firstCoveredIdx < 0 || lastCoveredIdx < 0) {
     return [];
+  }
+
+  // Midband Median (200–3,000 Hz) alignment removes constant-level bias caused by 1 kHz
+  // crossover dips/peaks without being pulled by heavy V-shape bass shelves (preserving headroom).
+  if (alignmentMode === 'midband_median') {
+    const alignMinHz = Math.max(covMinHz, DEFAULT_MIDBAND_MIN_HZ);
+    const alignMaxHz = Math.min(covMaxHz, DEFAULT_MIDBAND_MAX_HZ);
+    if (alignMaxHz > alignMinHz) {
+      const medianOffsetDb = computeBandMedian(freqs, rawError, alignMinHz, alignMaxHz);
+      if (Math.abs(medianOffsetDb) > 1e-12) {
+        for (let i = 0; i < n; i++) {
+          rawError[i] = (rawError[i] ?? 0) - medianOffsetDb;
+        }
+      }
+    }
   }
 
   const smoothingInput = new Float64Array(rawError);

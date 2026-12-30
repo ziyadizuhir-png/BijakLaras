@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Bijak Laras</string>
+    <string name="title_activity_main">Bijak Laras</string>
+    <string name="package_name">my.bijaklaras.app</string>
+    <string name="custom_url_scheme">my.bijaklaras.app</string>
+</resources>

@@ -149,6 +149,47 @@ export function normalizeAtFrequency(
   return out;
 }
 
+export const DEFAULT_MIDBAND_MIN_HZ = 200;
+export const DEFAULT_MIDBAND_MAX_HZ = 3000;
+
+/**
+ * Computes the median of `values` across frequency bins within `[minHz, maxHz]`.
+ * Used for outlier-resistant Midband Median FR alignment (200–3,000 Hz), which is immune
+ * to both 1 kHz crossover dips/peaks and heavy V-shape bass shelves.
+ * Returns 0 if fewer than `minBins` finite points fall inside the band.
+ */
+export function computeBandMedian(
+  freqs: ArrayLike<number>,
+  values: ArrayLike<number>,
+  minHz: number = DEFAULT_MIDBAND_MIN_HZ,
+  maxHz: number = DEFAULT_MIDBAND_MAX_HZ,
+  minBins: number = 3,
+): number {
+  const n = Math.min(freqs.length, values.length);
+  const sample: number[] = [];
+  const eps = 1e-6;
+
+  for (let i = 0; i < n; i++) {
+    const f = freqs[i] ?? 0;
+    const v = values[i] ?? NaN;
+    if (f >= minHz - eps && f <= maxHz + eps && Number.isFinite(v)) {
+      sample.push(v);
+    }
+  }
+
+  if (sample.length < minBins) {
+    return 0;
+  }
+
+  sample.sort((a, b) => a - b);
+  const mid = sample.length >>> 1;
+  const med =
+    sample.length % 2 === 1
+      ? sample[mid]!
+      : 0.5 * (sample[mid - 1]! + sample[mid]!);
+  return Object.is(med, -0) ? 0 : med;
+}
+
 /**
  * Applies Gaussian smoothing in the log2(f) domain.
  * octaveWidth specifies the Full Width at Half Maximum (FWHM) in octaves.

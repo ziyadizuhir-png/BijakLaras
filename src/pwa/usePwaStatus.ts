@@ -12,6 +12,7 @@ import {
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useAppStore } from '../store/appStore.tsx';
 import { useI18n } from '../i18n/index.tsx';
+import { isNativePlatform } from '../native/index.ts';
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -38,6 +39,7 @@ export interface PwaStatusValue {
 const PwaStatusContext = createContext<PwaStatusValue | null>(null);
 
 function detectStandalone(): boolean {
+  if (isNativePlatform()) return true;
   if (typeof window === 'undefined') return false;
   const mqStandalone = window.matchMedia?.('(display-mode: standalone)').matches ?? false;
   const nav = window.navigator as Navigator & { standalone?: boolean };

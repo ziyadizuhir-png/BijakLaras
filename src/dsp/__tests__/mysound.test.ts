@@ -4,6 +4,7 @@ import {
   buildBaseTarget,
   computeDampenedTarget,
   computeMySound,
+  computeMySoundLOOCV,
   computeRobustWeightedMean,
   computeUnbiasedWeightedStdDev,
   computeWeightedMedian,
@@ -436,5 +437,59 @@ describe('My Sound aggregation & Confidence Band engine', () => {
     // At 20 Hz, deltas are ≈ +2.0 and -2.0 dB -> unbiased stdDev should be ~2.8 dB (> 2.5 dB, not biased 2.0 dB)
     expect(res.stdDev[0]!).toBeGreaterThan(2.5);
     expect(res.stdDev[0]!).toBeCloseTo(Math.SQRT2 * 2.0, 0);
+  });
+
+  it('Phase 0: normalizes legacy positive qualityWeight (0.25/0.5) to 1.0 so old sessions are never penalized after Blind A/B decoupling', () => {
+    const base = makeBaseTarget('BK-5128');
+    const sessions = [1, 2, 3, 4, 5].map((idx) =>
+      makeSession({
+        iemId: `iem-leg-${idx}`,
+        sessionId: `s-leg-${idx}`,
+        rigType: 'BK-5128',
+        baseTarget: base,
+        layerA: { ...DEFAULT_LAYER_A, bass: 2.0 },
+        // First two sessions carry legacy pre-P1 skipped Blind A/B weights
+        qualityWeight: idx <= 2 ? 0.25 : 1.0,
+        confirmedAt: 1000 + idx,
+      }),
+    );
+
+    const res = computeMySound(sessions, 'BK-5128', base);
+    expect(res.iemCount).toBe(5);
+    expect(res.effectiveSampleSize).toBeCloseTo(5.0, 6);
+    expect(res.verifiedIemCount).toBe(5);
+    expect(res.profileStatus).toBe('high_confidence');
+  });
+
+  it('Phase 0: computeMySoundLOOCV reports accurate cross-IEM prediction RMSE and flags single-IEM fit outliers', () => {
+    const base = makeBaseTarget('BK-5128');
+    const consistent = [1, 2, 3, 4].map((idx) =>
+      makeSession({
+        iemId: `iem-cv-${idx}`,
+        sessionId: `s-cv-${idx}`,
+        rigType: 'BK-5128',
+        baseTarget: base,
+        layerA: { bass: 2.5 + (idx % 2) * 0.2, vocal: -0.5, treble: 0.5 },
+        confirmedAt: 100 + idx,
+      }),
+    );
+    const badSealOutlier = makeSession({
+      iemId: 'iem-bad-seal',
+      sessionId: 's-bad-seal',
+      rigType: 'BK-5128',
+      baseTarget: base,
+      layerA: { bass: -5.5, vocal: 3.0, treble: -4.0 },
+      confirmedAt: 200,
+    });
+
+    const loocv = computeMySoundLOOCV([...consistent, badSealOutlier], 'BK-5128', base);
+    expect(loocv.foldCount).toBe(5);
+    expect(loocv.outlierIemId).toBe('iem-bad-seal');
+    expect(loocv.maxRmseDb).toBeGreaterThan(2.5);
+    const nonOutlierFolds = loocv.folds.filter((f) => f.iemId !== 'iem-bad-seal');
+    for (const fold of nonOutlierFolds) {
+      expect(fold.predictionRmseDb).toBeLessThan(1.3);
+      expect(fold.predictionRmseDb).toBeLessThan(loocv.maxRmseDb * 0.5);
+    }
   });
 });

@@ -291,12 +291,13 @@ export function computeEffectiveSessionContribution(session: IEMSessionSnapshot)
   countsAsIndependentVerified: boolean;
   dampenedForCircularity: boolean;
 } {
-  const baseWeight =
-    Number.isFinite(session.qualityWeight) && session.qualityWeight > 0
-      ? session.qualityWeight
-      : 0;
+  // Decoupled from legacy Blind A/B quality penalties:
+  // Any explicitly excluded session (qualityWeight <= 0 or non-finite) stays excluded,
+  // while every valid confirmed session (including legacy 0.25 / 0.5 sessions) starts at 1.0.
+  const hasPositiveWeight =
+    Number.isFinite(session.qualityWeight) && session.qualityWeight > 0;
 
-  if (baseWeight <= 0) {
+  if (!hasPositiveWeight) {
     return {
       effectiveWeight: 0,
       countsAsIndependentVerified: false,
@@ -304,13 +305,15 @@ export function computeEffectiveSessionContribution(session: IEMSessionSnapshot)
     };
   }
 
+  const baseWeight = 1.0;
+
   const isMySoundSeeded =
     session.startingMode === 'mySound' || session.startingMode === 'my_sound';
 
   if (!isMySoundSeeded) {
     return {
       effectiveWeight: baseWeight,
-      countsAsIndependentVerified: baseWeight >= 0.9,
+      countsAsIndependentVerified: true,
       dampenedForCircularity: false,
     };
   }
@@ -329,7 +332,7 @@ export function computeEffectiveSessionContribution(session: IEMSessionSnapshot)
 
   return {
     effectiveWeight: baseWeight,
-    countsAsIndependentVerified: baseWeight >= 0.9,
+    countsAsIndependentVerified: true,
     dampenedForCircularity: false,
   };
 }
@@ -559,3 +562,97 @@ export function computeDampenedTarget(mySoundResult: MySoundResult): FRCurve {
     extrapolatedHigh: false,
   };
 }
+
+export interface MySoundLOOCVFold {
+  iemId: string;
+  predictionRmseDb: number;
+}
+
+export interface MySoundLOOCVResult {
+  foldCount: number;
+  meanRmseDb: number;
+  maxRmseDb: number;
+  outlierIemId: string | null;
+  folds: MySoundLOOCVFold[];
+}
+
+/**
+ * Lightweight Leave-One-Out Cross-Validation (LOOCV) diagnostic for My Sound (20–5,000 Hz).
+ * Measures how reliably the dampened My Sound built from N-1 IEMs predicts the held-out Nth IEM,
+ * surfacing single-IEM fit/seal outliers without altering My Sound aggregation.
+ */
+export function computeMySoundLOOCV(
+  sessions: readonly IEMSessionSnapshot[],
+  rigType: RigType,
+  baseTarget: FRCurve,
+  sampleRate: number = DEFAULT_SAMPLE_RATE,
+  options: ComputeMySoundOptions = {},
+): MySoundLOOCVResult {
+  const includeLegacyJm1 = options.includeLegacyJm1 ?? false;
+  const deduped = deduplicateSessionsByIEM(sessions, rigType).filter(
+    (s) =>
+      (includeLegacyJm1 || !isLegacyJm1Session(s)) &&
+      computeEffectiveSessionContribution(s).effectiveWeight > 0,
+  );
+
+  if (deduped.length < 3) {
+    return {
+      foldCount: 0,
+      meanRmseDb: 0,
+      maxRmseDb: 0,
+      outlierIemId: null,
+      folds: [],
+    };
+  }
+
+  const freqs = baseTarget.freqs;
+  const n = freqs.length;
+  const folds: MySoundLOOCVFold[] = [];
+  let sumRmse = 0;
+  let maxRmse = 0;
+  let maxIemId: string | null = null;
+
+  for (let i = 0; i < deduped.length; i++) {
+    const heldOut = deduped[i]!;
+    const train = deduped.filter((_, idx) => idx !== i);
+    const trained = computeMySound(train, rigType, baseTarget, sampleRate, options);
+    const predicted = computeDampenedTarget(trained);
+
+    let actualSpl = computeEffectiveFR(
+      heldOut.rawFR,
+      heldOut.layer0Filters,
+      heldOut.layerA,
+      sampleRate,
+    );
+    if (heldOut.rawFR.freqs.length !== n) {
+      actualSpl = interpolateLogLinear(heldOut.rawFR.freqs, actualSpl, freqs).spl;
+      actualSpl = normalizeAtFrequency(freqs, actualSpl, DEFAULT_REF_HZ);
+    }
+
+    let sse = 0;
+    let count = 0;
+    for (let k = 0; k < n; k++) {
+      if ((freqs[k] ?? 0) <= 5000) {
+        const d = (predicted.spl[k] ?? 0) - (actualSpl[k] ?? 0);
+        sse += d * d;
+        count++;
+      }
+    }
+    const rmse = count > 0 ? Math.sqrt(sse / count) : 0;
+    folds.push({ iemId: heldOut.iemId, predictionRmseDb: rmse });
+    sumRmse += rmse;
+    if (rmse > maxRmse) {
+      maxRmse = rmse;
+      maxIemId = heldOut.iemId;
+    }
+  }
+
+  return {
+    foldCount: folds.length,
+    meanRmseDb: sumRmse / folds.length,
+    maxRmseDb: maxRmse,
+    outlierIemId: maxRmse > 1.5 ? maxIemId : null,
+    folds,
+  };
+}
+

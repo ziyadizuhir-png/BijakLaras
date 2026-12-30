@@ -217,13 +217,19 @@ describe('Layer 0 AutoEQ solver with 5 kHz HpTF restraint against real JM-1 base
     }
 
     const eqResp = cascadeMagnitudeDb(filters, freqs);
+    const fittedSplRaw = new Float64Array(freqs.length);
+    for (let i = 0; i < freqs.length; i++) {
+      fittedSplRaw[i] = rawFR.spl[i]! + eqResp[i]!;
+    }
+    const fittedSplNorm = normalizeAtFrequency(freqs, fittedSplRaw, 1000);
+
     let sseBefore = 0;
     let sseAfter = 0;
     let countLow = 0;
     for (let i = 0; i < freqs.length; i++) {
       if (freqs[i]! <= 5000) {
         const errBefore = target.spl[i]! - rawFR.spl[i]!;
-        const errAfter = target.spl[i]! - (rawFR.spl[i]! + eqResp[i]!);
+        const errAfter = target.spl[i]! - fittedSplNorm[i]!;
         sseBefore += errBefore * errBefore;
         sseAfter += errAfter * errAfter;
         countLow++;
@@ -345,14 +351,62 @@ describe('Layer 0 AutoEQ solver with 5 kHz HpTF restraint against real JM-1 base
       }
     }
     const boostAtDip = interpolateLogLinear(freqs, resp, new Float64Array([1800])).spl[0]!;
-    expect(boostAtDip).toBeLessThan(4.5);
+    const baseAt1k = interpolateLogLinear(freqs, resp, new Float64Array([1000])).spl[0]!;
+    expect(boostAtDip - baseAt1k).toBeLessThan(4.5);
 
     // Normal broad tonal fitting (140 Hz bass bloat) must still be corrected accurately!
+    const fittedNorm = normalizeAtFrequency(
+      freqs,
+      Float64Array.from(freqs, (_, i) => rawWithDip.spl[i]! + resp[i]!),
+      1000,
+    );
     const errAt60HzAfter = Math.abs(
-      interpolateLogLinear(freqs, rawWithDip.spl, new Float64Array([60])).spl[0]! +
-        interpolateLogLinear(freqs, resp, new Float64Array([60])).spl[0]!,
+      interpolateLogLinear(freqs, fittedNorm, new Float64Array([60])).spl[0]!,
     );
     expect(errAt60HzAfter).toBeLessThan(0.8);
+  });
+
+  it('Phase 0: Midband Median (200–3,000 Hz) alignment beats 1 kHz anchor on 1 kHz crossover peak IEMs', () => {
+    const reg = createDefaultTargetRegistry();
+    const target = resolveBaseTarget(getTargetReferenceForRig(reg, 'BK-5128'));
+    const freqs = target.freqs;
+
+    // Multi-BA IEM with a +3.5 dB narrow crossover peak right at 1 kHz
+    const dev = cascadeMagnitudeDb(
+      [
+        { id: 'ba1', enabled: true, type: 'PK', fc: 1000, gain: 3.5, q: 2.5 },
+        { id: 'ba2', enabled: true, type: 'LSC', fc: 90, gain: -2.0, q: 0.7 },
+      ],
+      freqs,
+    );
+    const rawSpl = new Float64Array(freqs.length);
+    for (let i = 0; i < freqs.length; i++) rawSpl[i] = target.spl[i]! + dev[i]!;
+
+    const rawFR: FRCurve = {
+      freqs,
+      spl: normalizeAtFrequency(freqs, rawSpl, 1000),
+      ppo: 48,
+      rigType: 'BK-5128',
+      sourceName: 'Multi-BA 1kHz Peak',
+      normalizedAtHz: 1000,
+      extrapolatedLow: false,
+      extrapolatedHigh: false,
+    };
+
+    const filtersMedian = fitAutoEQ(rawFR, target, { alignmentMode: 'midband_median' });
+    const filters1k = fitAutoEQ(rawFR, target, { alignmentMode: '1khz' });
+
+    const respMedian = cascadeMagnitudeDb(filtersMedian, freqs);
+    const resp1k = cascadeMagnitudeDb(filters1k, freqs);
+
+    // Midband Median avoids boosting the entire spectrum +3.5 dB -> strictly less peak positive EQ gain (better headroom!)
+    let maxPosMedian = 0;
+    let maxPos1k = 0;
+    for (let i = 0; i < freqs.length; i++) {
+      if (respMedian[i]! > maxPosMedian) maxPosMedian = respMedian[i]!;
+      if (resp1k[i]! > maxPos1k) maxPos1k = resp1k[i]!;
+    }
+    expect(maxPosMedian).toBeLessThan(maxPos1k - 1.5);
   });
 
   it('enforces the combined +-2.5 dB HpTF cap across all frequencies > 5,500 Hz', () => {

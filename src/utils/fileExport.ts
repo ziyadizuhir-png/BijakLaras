@@ -40,11 +40,27 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
+import { isNativePlatform, shareTextFileNatively } from '../native/index.ts';
+
 /**
- * Triggers a local UTF-8 text file download and revokes the Blob URL asynchronously
- * (1000 ms delay prevents premature revocation on iOS Safari).
+ * Triggers a local UTF-8 text file download on Web/PWA, or opens the native Android
+ * Share Sheet (for direct handoff to Wavelet / Poweramp EQ / Qudelix / Drive) when running
+ * inside Capacitor Android.
  */
 export function downloadTextFile(filename: string, content: string): void {
+  if (isNativePlatform()) {
+    void shareTextFileNatively(filename, content, filename).then((handled) => {
+      if (!handled) {
+        triggerBrowserTextDownload(filename, content);
+      }
+    });
+    return;
+  }
+
+  triggerBrowserTextDownload(filename, content);
+}
+
+function triggerBrowserTextDownload(filename: string, content: string): void {
   if (typeof document === 'undefined' || typeof URL === 'undefined') {
     return;
   }
