@@ -1,63 +1,77 @@
-name: Beta 5.1 package validation only
+name: Sign and publish Bijak Laras Beta 5.1
 on:
   push:
     branches: [build/smart-loop-beta51]
 permissions:
   contents: read
+  actions: read
 env:
-  BIJAK_VERSION_NAME: '1.7'
-  BIJAK_VERSION_CODE: '100022'
-  BIJAK_BETA: '5.1'
-  SOURCE: 26d736a46fffbd09c4e4391e255c61f788f25be2
   APK: BijakLaras-v1.7-beta.5.1.apk
+  GH_REPO: ${{ github.repository }}
+  TAG: android-v1.7-beta.5.1
 jobs:
-  beta:
+  sign:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.SOURCE }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - run: npm ci
-      - run: npm run typecheck && npm test && npm run cap:sync
-      - name: Isolate beta storage and launcher on the runner
-        run: |
-          sed -i 's/versionName displayVersion/versionName "1.7-beta.5.1"/' android/app/build.gradle
-          sed -i 's/applicationId "my.bijaklaras.app"/applicationId "my.bijaklaras.app.beta"/' android/app/build.gradle
-          sed -i 's/>Bijak Laras</>Bijak Laras Beta 5.1</g; s/>my.bijaklaras.app</>my.bijaklaras.app.beta</g' android/app/src/main/res/values/strings.xml
-          sed -i 's/android:name=".MainActivity"/android:name="my.bijaklaras.app.MainActivity"/' android/app/src/main/AndroidManifest.xml
-      - name: Verify isolated package with throwaway CI key before final signing
-        shell: bash
+      - name: Fetch only the validated Beta 5.1 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/beta.jks"
-          trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
-          export ANDROID_KEY_ALIAS=beta
-          export ANDROID_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
-          export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
-          echo "::add-mask::$ANDROID_KEYSTORE_PASSWORD"
-          keytool -genkeypair -keystore "$ANDROID_KEYSTORE_PATH" -storetype JKS -alias beta -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Bijak Laras Beta 5.1" -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEY_PASSWORD
-          fp="$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -alias beta -storepass:env ANDROID_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)"
-          (cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon)
-          cp android/app/build/outputs/apk/release/app-release.apk "$APK"
-          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          "$tools/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/sign.txt"
-          grep -iF "certificate SHA-256 digest: $fp" "$RUNNER_TEMP/sign.txt"
-          "$tools/aapt" dump badging "$APK" > "$RUNNER_TEMP/pkg.txt"
+          gh run download 52752222433 --repo "$GH_REPO" --name staging-only-do-not-install
+          echo "6da40c8310042c837676fd81e1f51038ee795a854d4c878fe14b081f6f325e89  staging-only.apk" | sha256sum -c -
+          sdk="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          echo "SDK_TOOLS=$sdk" >> "$GITHUB_ENV"
+          "$sdk/aapt" dump badging staging-only.apk > "$RUNNER_TEMP/before.txt"
+          grep -F "package: name='my.bijaklaras.app.beta' versionCode='100022' versionName='1.7-beta.5.1'" "$RUNNER_TEMP/before.txt"
+      - name: Sign isolated beta with pinned certificate
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          EXPECTED_SHA: ${{ vars.ANDROID_SIGNING_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ks="$(mktemp "$RUNNER_TEMP/beta.XXXXXX")"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ks"
+          fp="$(keytool -exportcert -keystore "$ks" -storetype JKS -storepass:env STORE_PASS -alias "$KEY_ALIAS" | sha256sum | cut -d' ' -f1)"
+          [[ "$fp" == "$EXPECTED_SHA" ]]
+          "$SDK_TOOLS/apksigner" sign --ks "$ks" --ks-type JKS --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out "$APK" staging-only.apk
+      - name: Verify release signer and isolated package
+        env:
+          EXPECTED_SHA: ${{ vars.ANDROID_SIGNING_SHA256 }}
+        run: |
+          set -euo pipefail
+          "$SDK_TOOLS/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/sign.txt"
+          grep -iF "Signer #1 certificate SHA-256 digest: $EXPECTED_SHA" "$RUNNER_TEMP/sign.txt"
+          "$SDK_TOOLS/aapt" dump badging "$APK" > "$RUNNER_TEMP/pkg.txt"
           grep -F "package: name='my.bijaklaras.app.beta' versionCode='100022' versionName='1.7-beta.5.1'" "$RUNNER_TEMP/pkg.txt"
           grep -F "application-label:'Bijak Laras Beta 5.1'" "$RUNNER_TEMP/pkg.txt"
           grep -F "launchable-activity: name='my.bijaklaras.app.MainActivity'" "$RUNNER_TEMP/pkg.txt"
-          mv "$APK" staging-only.apk
-          sha256sum staging-only.apk | tee staging-only.apk.sha256
+          sha256sum "$APK" | tee "$APK.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: staging-only-do-not-install
-          path: staging-only.apk*
+          name: signed-beta51
+          path: BijakLaras-v1.7-beta.5.1.apk*
           retention-days: 7
+  publish:
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-beta51
+      - name: Publish prerelease and confirm both assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c "$APK.sha256"
+          gh release create "$TAG" "$APK" "$APK.sha256" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Bijak Laras v1.7 Beta 5.1' --notes 'My Sound now averages matching peak cuts across distinct IEMs before smoothing. PR #2 source 26d736a46fffbd09c4e4391e255c61f788f25be2. New persistent beta package my.bijaklaras.app.beta signed with the official certificate. Install alongside Beta 5 and import your backup once. Keep this package and certificate for subsequent beta upgrades.'
+          gh release view "$TAG" --json assets --jq '.assets[].browserDownloadUrl' | tee links.txt
+          grep -F "/$TAG/$APK" links.txt
