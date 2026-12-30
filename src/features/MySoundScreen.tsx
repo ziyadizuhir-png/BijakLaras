@@ -38,7 +38,7 @@ function profileStatusPillClass(status: MySoundProfileStatus): string {
 
 /**
  * Rig-Isolated Tab 3: My Sound v2 Dashboard (Soundprint Quiet Precision).
- * Strictly isolates BK-5128 / IEC-711 / OTHER, excludes Layer B & listeningTrimDb,
+ * Isolates rigs, includes only recurring peak cuts in preference, excludes listeningTrimDb,
  * deduplicates per unique iemId (latest confirmedAt), computes N_eff, flags target checksum
  * mismatches, and launches New IEM AutoEQ toward dampened My Sound or exports the target (.txt).
  */
@@ -142,7 +142,7 @@ export function MySoundScreen() {
       targetChecksum: targetChecksum ?? undefined,
       exportedAt: Date.now(),
     });
-    downloadTextFile(buildMySoundTargetFilename(selectedRig), '# My Sound · Smooth · Beta 5\n' + content);
+    downloadTextFile(buildMySoundTargetFilename(selectedRig), '# My Sound · Smooth · Beta 5.1\n' + content);
     showToast(t.mySoundScreen.exportTargetToast);
   };
 
@@ -414,11 +414,13 @@ export function MySoundScreen() {
             {!!targets?.patterns.length && <details className="rounded-2xl bg-[var(--color-surface-1)] px-4 text-sm">
               <summary className="py-3 cursor-pointer">Personal Resonance · {targets.patterns.length}</summary>
               {targets.patterns.map(p=><div key={p.kind+p.low} className="flex justify-between py-1">
-                <span className="capitalize">{p.kind} · {Math.round(p.low)}–{Math.round(p.high)} Hz</span><span>{p.count} IEM</span>
+                <span className="capitalize">{p.kind} · {Math.round(p.low)}–{Math.round(p.high)} Hz
+                  {p.applied && <span className="block text-xs text-[var(--color-verified)]">{locale==='ms' ? 'Termasuk dalam My Sound' : 'Included in My Sound'}</span>}
+                </span><span>{p.count} IEM</span>
               </div>)}
               <p className="pb-4 pt-2 text-xs text-[var(--color-text-muted)]">{locale==='ms'
-                ? 'Pola berulang sahaja. Semak semula selepas memasang IEM. Tiada filter dipindahkan.'
-                : 'Recurring pattern only. Recheck after reseating. No filters transferred.'}</p>
+                ? 'My Sound mengambil purata potongan peak berulang. Dip hanya dipaparkan. Semak semula selepas memasang IEM.'
+                : 'My Sound averages recurring peak cuts. Dips are shown for reference only. Recheck after reseating.'}</p>
             </details>}
             {/* Actions: AutoEQ New IEM toward My Sound + Optional Export Target (.txt) */}
             <section className="space-y-2 pt-0.5">

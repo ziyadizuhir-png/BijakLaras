@@ -12,7 +12,7 @@ if (androidVersionName && !/^\d+\.\d+$/.test(androidVersionName)) {
 // Keep semantic appVersion for backups/diagnostics; version label omits patch zero.
 const beta = process.env.BIJAK_BETA;
 const appVersion = androidVersionName
-  ? androidVersionName + '.0' + (beta && /^\d+$/.test(beta) ? '-beta.' + beta : '')
+  ? androidVersionName + '.0' + (beta && /^\d+(?:\.\d+)?$/.test(beta) ? '-beta.' + beta : '')
   : pkg.version;
 
 export default defineConfig({

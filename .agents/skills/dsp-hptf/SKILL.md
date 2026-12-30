@@ -10,3 +10,4 @@ Read src/dsp/{grid,parser,biquad,autoeq,layerA,layerB,consolidator,mysound,newIe
 - Verify preview / graph / export use the same cascade; exclude monitoring gain and Layer B from transferable preference. Keep rig and reference identity in confidence statistics.
 - Use current constants, not previous app versions. For a DSP research-only request, provide evidence and metrics without altering production algorithms.
 - Beta 5: test neutral Layer A against a non-flat residual, 1 kHz anchoring, coverage, and resonance grouping without filter transfer.
+- Beta 5.1: personalTargets includes repeated active peak cuts across two or more distinct IEMs within 1/6 octave before smoothing. Keep dips and individual filters local. Check refits for overlap.

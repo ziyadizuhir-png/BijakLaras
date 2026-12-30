@@ -3,7 +3,7 @@
  * circular-learning guard, and honest Confidence Band engine.
  *
  * STRICT RULES:
- *  - Excludes Layer B (Peak & Dip) filters completely.
+ *  - Realized excludes Layer B. personalTargets adds recurring cuts to preference only.
  *  - Excludes `listeningTrimDb` / Master Volume completely.
  *  - Isolates aggregation strictly by `rigType` (BK-5128 vs IEC-711 vs OTHER).
  *  - Deduplicates per unique `iemId` (keeping only the latest `confirmedAt` session).
@@ -731,6 +731,7 @@ export function personalTargets(
   rig: RigType,
   base: FRCurve,
   sr: number,
+  localFilters: readonly PEQFilter[] = [],
 ) {
   const realized = computeMySound(sessions, rig, base, sr);
   const valid = deduplicateSessionsByIEM(sessions, rig).filter(
@@ -759,15 +760,18 @@ export function personalTargets(
   const covered = Array.from(freqs, (f) =>
     valid.some((s) => f >= (s.rawFR.minMeasuredHz ?? 20) && f <= (s.rawFR.maxMeasuredHz ?? 20000)),
   );
-  const raw = { ...realized, meanDelta: preference.meanDelta, mySound: preference.mySound };
-  const meanDelta = smoothPreference(freqs, raw.meanDelta, covered);
-  const smooth = { ...raw, meanDelta, mySound: base.spl.map((v, i) => v + meanDelta[i]!) };
+  const sharedCut = new Float64Array(freqs.length);
   // Keep measured spread and existing confidence gates even when sliders agree.
   const marks = valid
     .flatMap((s) =>
       s.layerB
-        .filter((b) => b.enabled)
+        .filter((b) => b.enabled && (b.kind === 'dip' || b.gain < 0)
+          && b.fc >= (s.rawFR.minMeasuredHz ?? 20) && b.fc <= (s.rawFR.maxMeasuredHz ?? 20000))
         .map((b) => ({
+          filter: b,
+          weight: computeEffectiveSessionContribution(s).effectiveWeight,
+          min: s.rawFR.minMeasuredHz ?? 20,
+          max: s.rawFR.maxMeasuredHz ?? 20000,
           id: s.iemId,
           kind: b.kind,
           fc: b.fc,
@@ -786,9 +790,41 @@ export function personalTargets(
         i++;
         continue;
       }
-      patterns.push({ kind, low, high: band[j - 1]!.fc, count });
+      const high = band[j - 1]!.fc;
+      const overlaps = localFilters.some(f => f.enabled && f.gain < 0 &&
+        f.fc >= low / 2 ** (1/6) && f.fc <= high * 2 ** (1/6));
+      const group = band.slice(i,j);
+      const commonLow = Math.max(...group.map(m => m.min));
+      const commonHigh = Math.min(...group.map(m => m.max));
+      const applied = kind === 'peak' && !overlaps && low >= commonLow && high <= commonHigh;
+      if (applied) {
+        // Average each IEM's responses first. Repeated marks cannot amplify its vote.
+        const votes = new Map<string, typeof group>();
+        for (const mark of group) {
+          const vote = votes.get(mark.id) ?? [];
+          vote.push(mark);
+          votes.set(mark.id, vote);
+        }
+        const responses = Array.from(votes.values(), vote => ({
+          weight: vote[0]!.weight,
+          db: cascadeMagnitudeDb(vote.map(m => m.filter), freqs, sr).map(v => v/vote.length),
+        }));
+        const weights = responses.map(r => r.weight);
+        freqs.forEach((f,k) => {
+          if (f < commonLow || f > commonHigh) return;
+          const cut = computeRobustWeightedMean(responses.map(r => r.db[k]!), weights);
+          // Use the deeper envelope where adjacent groups overlap, never stack cuts.
+          sharedCut[k] = Math.min(sharedCut[k]!,cut);
+        });
+      }
+      patterns.push({ kind, low, high, count, applied });
       i = j;
     }
   }
+  const normalizedCut = normalizeAtFrequency(freqs, sharedCut);
+  const delta = preference.meanDelta.map((v,i) => covered[i] ? v + normalizedCut[i]! : 0);
+  const raw = { ...realized, meanDelta: delta, mySound: base.spl.map((v,i) => v + delta[i]!) };
+  const meanDelta = smoothPreference(freqs, delta, covered);
+  const smooth = { ...raw, meanDelta, mySound: base.spl.map((v,i) => v + meanDelta[i]!) };
   return { raw, smooth, realized, patterns };
 }

@@ -512,7 +512,7 @@ describe('transferable preference', () => {
     expect(Math.max(...t.realized.meanDelta)).toBeGreaterThan(7);
     expect(Math.max(...t.smooth.meanDelta.map(Math.abs))).toBeLessThan(1e-8);
   });
-  it('groups repeated local cuts by independent IEM without transferring them', () => {
+  it('averages matching peak cuts once across IEMs before smoothing', () => {
     const a = { ...session, layerB: [createLayerBFilter('peak', 6300, 0, { gain: -3, q: 10 })] };
     const b = {
       ...session,
@@ -521,11 +521,31 @@ describe('transferable preference', () => {
     };
     expect(personalTargets([a, a], 'BK-5128', base, 48000).patterns).toHaveLength(0);
     const t = personalTargets([a, b], 'BK-5128', base, 48000);
-    expect(t.patterns).toEqual([{ low: 6300, high: 6400, kind: 'peak', count: 2 }]);
-    expect(Math.max(...t.smooth.meanDelta.map(Math.abs))).toBeLessThan(1e-8);
+    expect(t.patterns).toEqual([{ low: 6300, high: 6400, kind: 'peak', count: 2, applied: true }]);
+    expect(Math.min(...t.raw.meanDelta)).toBeLessThan(-3);
+    expect(Math.min(...t.raw.meanDelta)).toBeGreaterThan(-3.51);
+    expect(Math.min(...t.smooth.meanDelta)).toBeLessThan(-1);
+    expect(Math.min(...t.realized.meanDelta)).toBeCloseTo(0);
+    const refit = personalTargets([a,b], 'BK-5128', base, 48000, a.layerB);
+    expect(Math.min(...refit.smooth.meanDelta)).toBeCloseTo(0);
+    const twice = {...a, layerB:[...a.layerB,...a.layerB]};
+    expect(personalTargets([twice,b], 'BK-5128', base, 48000).raw.meanDelta).toEqual(t.raw.meanDelta);
     expect(
       personalTargets([a, b], 'IEC-711', makeBaseTarget('IEC-711'), 48000).patterns,
     ).toHaveLength(0);
+  });
+  it('excludes separated, disabled and unsupported peaks and leaves dips local', () => {
+    const make = (id:string, fc:number, kind:'peak'|'dip'='peak', enabled=true) => ({
+      ...session, iemId:id, layerB:[{...createLayerBFilter(kind,fc,0,{gain:kind==='peak'?-4:2,q:8}), enabled}],
+    });
+    const a=make('a',6200);
+    for(const b of [make('b',7400),make('b',6400,'peak',false),
+      {...make('b',6400),rawFR:{...base,maxMeasuredHz:5000}}, {...make('b',6400),qualityWeight:0}]) {
+      expect(personalTargets([a,b],'BK-5128',base,48000).patterns).toHaveLength(0);
+    }
+    const dip=personalTargets([make('a',6200,'dip'),make('b',6300,'dip')],'BK-5128',base,48000);
+    expect(dip.patterns[0]?.applied).toBe(false);
+    expect(Math.max(...dip.smooth.meanDelta.map(Math.abs))).toBeLessThan(1e-8);
   });
   it('attenuates a narrow spike and preserves the reference and coverage limit', () => {
     const x = base.freqs.map((_, i) => (i === 400 ? 8 : 0));

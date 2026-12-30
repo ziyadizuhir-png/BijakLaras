@@ -304,6 +304,7 @@ function computeRigMySoundInfo(
   targetRegistry: TargetRegistry,
   rigType: RigType,
   sampleRate: number,
+  localFilters: readonly PEQFilter[] = [],
 ): RigMySoundInfo {
   const targetRef = getTargetReferenceForRig(targetRegistry, rigType);
   if (targetRef.isPlaceholder) {
@@ -314,7 +315,7 @@ function computeRigMySoundInfo(
   const rigSessions = sessions
     .filter((s) => s.rigType === rigType)
     .map(toIEMSessionSnapshot);
-  const result = personalTargets(rigSessions, rigType, baseTarget, sampleRate).smooth;
+  const result = personalTargets(rigSessions, rigType, baseTarget, sampleRate, localFilters).smooth;
   return { result, targetRef, checksum };
 }
 
@@ -1188,7 +1189,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         if (selected.targetChecksum !== currentChecksum) {
           const rigMySound =
             effectiveStartMode === 'mySound'
-              ? computeRigMySoundInfo(sessions, targetRegistry, selected.rigType, sr).result
+              ? computeRigMySoundInfo(sessions, targetRegistry, selected.rigType, sr, selected.draftLayerB).result
               : null;
           const fitted = computeLayer0ForFR(rawFR, targetRef, sr, {
             startingMode: effectiveStartMode,
@@ -1679,7 +1680,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         const startMode = record.startingMode ?? 'ief2025';
         const rigMySound =
           startMode === 'mySound'
-            ? computeRigMySoundInfo(state.sessions, state.targetRegistry, record.rigType, sr).result
+            ? computeRigMySoundInfo(state.sessions, state.targetRegistry, record.rigType, sr, record.draftLayerB).result
             : null;
         const fitted = computeLayer0ForFR(rawFR, targetRef, sr, {
           startingMode: startMode,
@@ -1738,7 +1739,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         input.startingMode ?? existing?.startingMode ?? 'ief2025';
       const rigMySound =
         requestedStartMode === 'mySound'
-          ? computeRigMySoundInfo(state.sessions, state.targetRegistry, input.rigType, sr).result
+          ? computeRigMySoundInfo(state.sessions, state.targetRegistry, input.rigType, sr, existing?.draftLayerB).result
           : null;
       const fitted = computeLayer0ForFR(input.rawFR, targetRef, sr, {
         startingMode: requestedStartMode,
@@ -1944,7 +1945,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           const startMode = state.activeIem.startingMode;
           const rigMySound =
             startMode === 'mySound'
-              ? computeRigMySoundInfo(state.sessions, nextRegistry, rigType, sr).result
+              ? computeRigMySoundInfo(state.sessions, nextRegistry, rigType, sr, state.layerB).result
               : null;
           const fitted = computeLayer0ForFR(state.activeIem.rawFR, newTargetRef, sr, {
             startingMode: startMode,
@@ -1981,7 +1982,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_ERROR', message: msg });
       }
     },
-    [state.customTargetRecords, state.sessions, state.activeIem, showToast, t],
+    [state.customTargetRecords, state.sessions, state.activeIem, state.layerB, showToast, t],
   );
 
   const removeCustomTarget = useCallback(
@@ -2007,7 +2008,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           const startMode = state.activeIem.startingMode;
           const rigMySound =
             startMode === 'mySound'
-              ? computeRigMySoundInfo(state.sessions, nextRegistry, rigType, sr).result
+              ? computeRigMySoundInfo(state.sessions, nextRegistry, rigType, sr, state.layerB).result
               : null;
           const fitted = computeLayer0ForFR(state.activeIem.rawFR, newTargetRef, sr, {
             startingMode: startMode,
@@ -2043,7 +2044,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         reportStorageError('pemulihan target lalai', err);
       }
     },
-    [state.customTargetRecords, state.sessions, state.activeIem, showToast, reportStorageError, t],
+    [state.customTargetRecords, state.sessions, state.activeIem, state.layerB, showToast, reportStorageError, t],
   );
 
   // Session-only playlist. Keep File handles and prepared clips, never a bank
