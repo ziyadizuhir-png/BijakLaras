@@ -1,0 +1,63 @@
+name: Beta 5.1 package validation only
+on:
+  push:
+    branches: [build/smart-loop-beta51]
+permissions:
+  contents: read
+env:
+  BIJAK_VERSION_NAME: '1.7'
+  BIJAK_VERSION_CODE: '100022'
+  BIJAK_BETA: '5.1'
+  SOURCE: 26d736a46fffbd09c4e4391e255c61f788f25be2
+  APK: BijakLaras-v1.7-beta.5.1.apk
+jobs:
+  beta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run typecheck && npm test && npm run cap:sync
+      - name: Isolate beta storage and launcher on the runner
+        run: |
+          sed -i 's/versionName displayVersion/versionName "1.7-beta.5.1"/' android/app/build.gradle
+          sed -i 's/applicationId "my.bijaklaras.app"/applicationId "my.bijaklaras.app.beta"/' android/app/build.gradle
+          sed -i 's/>Bijak Laras</>Bijak Laras Beta 5.1</g; s/>my.bijaklaras.app</>my.bijaklaras.app.beta</g' android/app/src/main/res/values/strings.xml
+          sed -i 's/android:name=".MainActivity"/android:name="my.bijaklaras.app.MainActivity"/' android/app/src/main/AndroidManifest.xml
+      - name: Verify isolated package with throwaway CI key before final signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/beta.jks"
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+          export ANDROID_KEY_ALIAS=beta
+          export ANDROID_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+          export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          echo "::add-mask::$ANDROID_KEYSTORE_PASSWORD"
+          keytool -genkeypair -keystore "$ANDROID_KEYSTORE_PATH" -storetype JKS -alias beta -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Bijak Laras Beta 5.1" -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEY_PASSWORD
+          fp="$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -alias beta -storepass:env ANDROID_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+          (cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon)
+          cp android/app/build/outputs/apk/release/app-release.apk "$APK"
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/sign.txt"
+          grep -iF "certificate SHA-256 digest: $fp" "$RUNNER_TEMP/sign.txt"
+          "$tools/aapt" dump badging "$APK" > "$RUNNER_TEMP/pkg.txt"
+          grep -F "package: name='my.bijaklaras.app.beta' versionCode='100022' versionName='1.7-beta.5.1'" "$RUNNER_TEMP/pkg.txt"
+          grep -F "application-label:'Bijak Laras Beta 5.1'" "$RUNNER_TEMP/pkg.txt"
+          grep -F "launchable-activity: name='my.bijaklaras.app.MainActivity'" "$RUNNER_TEMP/pkg.txt"
+          mv "$APK" staging-only.apk
+          sha256sum staging-only.apk | tee staging-only.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staging-only-do-not-install
+          path: staging-only.apk*
+          retention-days: 7
