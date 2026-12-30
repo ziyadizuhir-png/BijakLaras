@@ -12,6 +12,7 @@ import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import java.util.List;
 
@@ -51,7 +52,6 @@ public class AudioGuardPlugin extends Plugin {
 
         registerNoisyReceiver(context);
         registerDeviceCallback();
-        initFocusListener();
     }
 
     private void registerNoisyReceiver(Context context) {
@@ -89,11 +89,13 @@ public class AudioGuardPlugin extends Plugin {
         deviceCallbackRegistered = true;
     }
 
-    private void initFocusListener() {
+    private void initFocusListener(final int requestId) {
         focusChangeListener = focusChange -> {
+            Log.d("AudioGuard", "id=" + requestId + " change=" + focusChange);
             if (focusChange == AudioManager.AUDIOFOCUS_LOSS
                     || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
                 JSObject payload = new JSObject();
+                payload.put("requestId", requestId);
                 payload.put("focusChange", focusChange);
                 payload.put("permanent", focusChange == AudioManager.AUDIOFOCUS_LOSS);
                 notifyListeners("audioFocusLost", payload);
@@ -194,12 +196,14 @@ public class AudioGuardPlugin extends Plugin {
     @PluginMethod
     public void requestAudioFocus(PluginCall call) {
         JSObject result = new JSObject();
-        if (audioManager == null || focusChangeListener == null) {
+        if (audioManager == null) {
             result.put("granted", false);
             call.resolve(result);
             return;
         }
 
+        final int requestId = call.getInt("requestId", 0);
+        initFocusListener(requestId);
         int status;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             AudioAttributes attrs = new AudioAttributes.Builder()
@@ -221,12 +225,14 @@ public class AudioGuardPlugin extends Plugin {
             );
         }
 
+        Log.d("AudioGuard", "id=" + requestId + " request=" + status);
         result.put("granted", status == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
         call.resolve(result);
     }
 
     @PluginMethod
     public void abandonAudioFocus(PluginCall call) {
+        Log.d("AudioGuard", "abandon");
         if (audioManager != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 if (focusRequest != null) {

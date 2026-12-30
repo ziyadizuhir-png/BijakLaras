@@ -16,9 +16,15 @@ export interface NativeAudioRouteInfo {
   isBluetooth: boolean;
 }
 
+interface FocusLoss {
+  requestId: number;
+  focusChange: number;
+  permanent: boolean;
+}
+
 interface AudioGuardPluginInterface {
   getAudioRoute(): Promise<NativeAudioRouteInfo>;
-  requestAudioFocus(): Promise<{ granted: boolean }>;
+  requestAudioFocus(options: { requestId: number }): Promise<{ granted: boolean }>;
   abandonAudioFocus(): Promise<void>;
   addListener(
     eventName: 'audioBecomingNoisy',
@@ -30,7 +36,7 @@ interface AudioGuardPluginInterface {
   ): Promise<PluginListenerHandle>;
   addListener(
     eventName: 'audioFocusLost',
-    listenerFunc: (event: { focusChange: number; permanent: boolean }) => void,
+    listenerFunc: (event: FocusLoss) => void,
   ): Promise<PluginListenerHandle>;
 }
 
@@ -49,18 +55,29 @@ export async function getNativeAudioRoute(): Promise<NativeAudioRouteInfo | null
   }
 }
 
-export async function requestNativeAudioFocus(): Promise<boolean> {
-  if (!isAndroidNative()) return true;
-  try {
-    const res = await AudioGuard.requestAudioFocus();
-    return Boolean(res?.granted);
-  } catch {
-    return true;
-  }
+// One request per uninterrupted playback session. Invalidate synchronously
+// before releasing, since the bridge may still have old callbacks in flight.
+let nextRequestId = 0;
+let active: { id: number; result: Promise<boolean> } | null = null;
+
+export function requestNativeAudioFocus(): Promise<boolean> {
+  if (!isAndroidNative()) return Promise.resolve(true);
+  if (active) return active.result;
+  const id = ++nextRequestId;
+  const result = AudioGuard.requestAudioFocus({ requestId: id })
+    .then(({ granted }) => active?.id === id && granted === true)
+    .catch(() => false)
+    .then((granted) => {
+      if (!granted && active?.id === id) active = null;
+      return granted && active?.id === id;
+    });
+  active = { id, result };
+  return result;
 }
 
 export async function abandonNativeAudioFocus(): Promise<void> {
   if (!isAndroidNative()) return;
+  active = null;
   try {
     await AudioGuard.abandonAudioFocus();
   } catch {
@@ -70,7 +87,7 @@ export async function abandonNativeAudioFocus(): Promise<void> {
 
 export interface AudioGuardListeners {
   onBecomingNoisy: () => void;
-  onAudioFocusLost: () => void;
+  onAudioFocusLost: (event: FocusLoss) => void;
   onRouteChanged: (route: NativeAudioRouteInfo) => void;
 }
 
@@ -101,8 +118,10 @@ export function subscribeNativeAudioGuard(listeners: AudioGuardListeners): () =>
     })
     .catch(() => {});
 
-  void AudioGuard.addListener('audioFocusLost', () => {
-    if (!disposed) listeners.onAudioFocusLost();
+  void AudioGuard.addListener('audioFocusLost', (event) => {
+    if (disposed || !active || event.requestId !== active.id) return;
+    active = null;
+    listeners.onAudioFocusLost(event);
   })
     .then((h) => {
       if (disposed) void h.remove();

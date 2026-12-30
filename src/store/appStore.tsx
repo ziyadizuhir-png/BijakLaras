@@ -1075,8 +1075,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       onBecomingNoisy: () => {
         handleInterruption(toastCopyRef.current.audioUnpluggedToast);
       },
-      onAudioFocusLost: () => {
-        handleInterruption(toastCopyRef.current.audioFocusLostToast);
+      onAudioFocusLost: (event) => {
+        handleInterruption(event.permanent ? toastCopyRef.current.audioFocusLostToast : toastCopyRef.current.audioFocusTransientToast);
       },
     });
   }, [showToast]);
@@ -1489,6 +1489,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     engine.setExternalPlaybackListener((isPlaying, currentTimeSec) => {
       if (isPlaying) {
         sweepGenRef.current?.stop();
+      } else if (!sweepPlayingRef.current) {
+        void abandonNativeAudioFocus();
       }
       dispatch({ type: 'SET_PLAYING', isPlaying });
       dispatch({ type: 'SET_CURRENT_TIME', sec: currentTimeSec });
@@ -2060,7 +2062,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const granted = await requestNativeAudioFocus();
       if (!granted || focusSeq !== playbackFocusSeqRef.current) {
         if (!granted && focusSeq === playbackFocusSeqRef.current) {
-          showToast(toastCopyRef.current.audioFocusLostToast);
+          showToast(toastCopyRef.current.audioFocusDeniedToast);
         }
         return;
       }
@@ -2073,6 +2075,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
     }
   }, [state.track, showToast]);
+
+  // OS media controls must pass through the same focus gate as the Play button.
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.externalPlayRequest = () => {
+      if (sweepPlayingRef.current) return;
+      void ensureMusicPlaying().catch(() => {
+        void abandonNativeAudioFocus();
+        dispatch({ type: 'SET_ERROR', message: t.storeToasts.audioPlayError });
+      });
+    };
+    return () => { engine.externalPlayRequest = null; };
+  }, [ensureMusicPlaying, t]);
 
   const togglePlayPause = useCallback(async () => {
     const engine = engineRef.current;
@@ -2092,7 +2108,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         const granted = await requestNativeAudioFocus();
         if (!granted || focusSeq !== playbackFocusSeqRef.current) {
           if (!granted && focusSeq === playbackFocusSeqRef.current) {
-            showToast(toastCopyRef.current.audioFocusLostToast);
+            showToast(toastCopyRef.current.audioFocusDeniedToast);
           }
           dispatch({ type: 'SET_PLAYING', isPlaying: false });
           dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
@@ -2194,7 +2210,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'SET_PLAYING', isPlaying: false });
           dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
           if (!granted && focusSeq === playbackFocusSeqRef.current) {
-            showToast(toastCopyRef.current.audioFocusLostToast);
+            showToast(toastCopyRef.current.audioFocusDeniedToast);
           }
           return;
         }

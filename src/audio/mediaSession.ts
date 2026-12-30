@@ -13,7 +13,10 @@
  * Concept inspired by modernGraphTool's MediaSessionBridge (MIT License).
  */
 
+import { Capacitor } from '@capacitor/core';
+
 export interface MediaSessionHandlers {
+  currentPosition?: () => number;
   play: () => void;
   pause: () => void;
   stop?: () => void;
@@ -92,6 +95,9 @@ function resolveAppArtwork(): MediaImage[] {
 }
 
 export class MediaSessionBridge {
+  // Native AudioGuard owns Android focus. A second, silent HTML player
+  // can compete for it in WebView. Keep the anchor on browsers and iOS.
+  private readonly nativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
   private readonly handlers: MediaSessionHandlers;
   private anchor: HTMLAudioElement | null = null;
   private anchorUrl: string | null = null;
@@ -116,7 +122,7 @@ export class MediaSessionBridge {
    * Notifies OS that playback has started. Call inside user gesture when possible.
    */
   public playing(): void {
-    if (typeof navigator !== 'undefined') {
+    if (!this.nativeAndroid && typeof navigator !== 'undefined') {
       const audioSession = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
       if (audioSession) {
         try {
@@ -246,7 +252,7 @@ export class MediaSessionBridge {
       timeline
         ? (details) => {
             if (!this.currentTimeline) return;
-            const base = this.anchor ? this.anchor.currentTime : this.currentTimeline.position;
+            const base = this.anchor?.currentTime ?? this.handlers.currentPosition?.() ?? this.currentTimeline.position;
             this.handlers.seekTo(
               clamp(base - (details.seekOffset ?? 10), 0, this.currentTimeline.duration),
             );
@@ -259,7 +265,7 @@ export class MediaSessionBridge {
       timeline
         ? (details) => {
             if (!this.currentTimeline) return;
-            const base = this.anchor ? this.anchor.currentTime : this.currentTimeline.position;
+            const base = this.anchor?.currentTime ?? this.handlers.currentPosition?.() ?? this.currentTimeline.position;
             this.handlers.seekTo(
               clamp(base + (details.seekOffset ?? 10), 0, this.currentTimeline.duration),
             );
@@ -335,7 +341,7 @@ export class MediaSessionBridge {
   };
 
   private ensureAnchor(): HTMLAudioElement | null {
-    if (typeof Audio === 'undefined') {
+    if (this.nativeAndroid || typeof Audio === 'undefined') {
       return null;
     }
     if (!this.anchor) {

@@ -523,6 +523,8 @@ export const en: AppDictionary = {
     sweepStartError: 'Failed to start sweep tone.',
     layerBAddError: 'Failed to add Peak & Dip filter.',
     audioUnpluggedToast: 'Audio paused — headphones/DAC unplugged.',
-    audioFocusLostToast: 'Audio paused — another app took audio focus.',
+    audioFocusLostToast: 'Playback interrupted.',
+    audioFocusTransientToast: 'Audio briefly interrupted. Tap Play to resume.',
+    audioFocusDeniedToast: 'Audio unavailable. Try again.',
   },
 };

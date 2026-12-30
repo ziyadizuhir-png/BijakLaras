@@ -302,11 +302,14 @@ export class BijakLarasAudioEngine {
   private externalPlaybackListener: ((isPlaying: boolean, currentTimeSec: number) => void) | null =
     null;
   private readonly mediaSession: MediaSessionBridge;
+  public externalPlayRequest: (() => void) | null = null;
 
   constructor() {
     this.mediaSession = new MediaSessionBridge({
+      currentPosition: () => this.getCurrentTimeSec(),
       play: () => {
         if (!this.audioBuffer || this.isPlaying) return;
+        if (this.externalPlayRequest) return this.externalPlayRequest();
         void this.play().then(() => {
           this.externalPlaybackListener?.(this.isPlaying, this.getCurrentTimeSec());
         });
