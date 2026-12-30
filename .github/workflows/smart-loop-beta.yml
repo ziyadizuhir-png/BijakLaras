@@ -47,7 +47,7 @@ jobs:
           set -euo pipefail
           "$SDK_TOOLS/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/sign.txt"
           grep -iF 'certificate SHA-256 digest:' "$RUNNER_TEMP/sign.txt"
-          fp="$(sed -nE 's/^(Signer #[0-9]+|V[0-9]+ Signer):? certificate SHA-256 digest: ([[:xdigit:]]+)$/\2/p' "$RUNNER_TEMP/sign.txt" | tr '[:upper:]' '[:lower:]' | sort -u)"
+          fp="$(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer):? certificate SHA-256 digest: ([[:xdigit:]]+)$/\2/p' "$RUNNER_TEMP/sign.txt" | tr '[:upper:]' '[:lower:]' | sort -u)"
           [[ "$fp" == "$EXPECTED_SHA" ]]
           "$SDK_TOOLS/aapt" dump badging "$APK" > "$RUNNER_TEMP/pkg.txt"
           grep -F "package: name='my.bijaklaras.app.beta' versionCode='100022' versionName='1.7-beta.5.1'" "$RUNNER_TEMP/pkg.txt"
