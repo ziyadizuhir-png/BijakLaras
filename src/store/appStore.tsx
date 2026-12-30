@@ -991,6 +991,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const sweepGenRef = useRef<BijakLarasSweepGenerator | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const trackLoadSeqRef = useRef<number>(0);
+  const playbackFocusSeqRef = useRef<number>(0);
 
   // Debounced IndexedDB persistence refs (draft vs isolated listeningTrimDb)
   const draftDirtyRef = useRef<boolean>(false);
@@ -1052,6 +1053,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   // and keep the subtle Android-only audio route pill synchronized (no-op on Web/PWA).
   useEffect(() => {
     const handleInterruption = (toastMessage: string) => {
+      playbackFocusSeqRef.current++;
       const engine = engineRef.current;
       const wasActive = sweepPlayingRef.current || Boolean(engine?.getStatus().isPlaying);
       sweepGenRef.current?.stop();
@@ -1535,6 +1537,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [flushPendingWrites]);
 
   const stopSweep = useCallback(() => {
+    playbackFocusSeqRef.current++;
     sweepGenRef.current?.stop();
     if (!engineRef.current?.getStatus().isPlaying) {
       void abandonNativeAudioFocus();
@@ -1542,6 +1545,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const pauseMusic = useCallback(() => {
+    playbackFocusSeqRef.current++;
     const engine = engineRef.current;
     if (!engine) return;
     engine.pause();
@@ -1560,6 +1564,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_SWEEP_OFFSET_DB', offsetDb: 0 });
       }
       if (state.activeSheet === 'peakDip' && sheet !== 'peakDip') {
+        playbackFocusSeqRef.current++;
         sweepGenRef.current?.stop();
         if (engineRef.current) {
           engineRef.current.setRefinementHeadroomLock(false);
@@ -1611,6 +1616,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   // Flush outgoing IEM draft, stop sweep, load incoming IEM's FR + Layer 0/A/B + listeningTrimDb
   const selectIem = useCallback(
     async (iemId: string, goToLaras = false) => {
+      playbackFocusSeqRef.current++;
       try {
         await flushPendingWrites();
       } catch {
@@ -1618,6 +1624,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       sweepGenRef.current?.stop();
       engineRef.current?.pause();
+      void abandonNativeAudioFocus();
       engineRef.current?.setRefinementHeadroomLock(false);
       engineRef.current?.releaseTunedSweepLock(false);
       dispatch({ type: 'SET_PLAYING', isPlaying: false });
@@ -2049,12 +2056,23 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     if (!engine || !state.track) return;
     sweepGenRef.current?.stop();
     if (!engine.getStatus().isPlaying) {
-      void requestNativeAudioFocus();
+      const focusSeq = ++playbackFocusSeqRef.current;
+      const granted = await requestNativeAudioFocus();
+      if (!granted || focusSeq !== playbackFocusSeqRef.current) {
+        if (!granted && focusSeq === playbackFocusSeqRef.current) {
+          showToast(toastCopyRef.current.audioFocusLostToast);
+        }
+        return;
+      }
       await engine.play();
+      if (focusSeq !== playbackFocusSeqRef.current) {
+        engine.pause();
+        return;
+      }
       dispatch({ type: 'SET_PLAYING', isPlaying: true });
       dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
     }
-  }, [state.track]);
+  }, [state.track, showToast]);
 
   const togglePlayPause = useCallback(async () => {
     const engine = engineRef.current;
@@ -2062,6 +2080,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     try {
       dispatch({ type: 'SET_ERROR', message: null });
       if (state.isPlaying) {
+        playbackFocusSeqRef.current++;
         engine.pause();
         if (!sweepPlayingRef.current) {
           void abandonNativeAudioFocus();
@@ -2069,8 +2088,21 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_PLAYING', isPlaying: false });
       } else {
         sweepGenRef.current?.stop();
-        void requestNativeAudioFocus();
+        const focusSeq = ++playbackFocusSeqRef.current;
+        const granted = await requestNativeAudioFocus();
+        if (!granted || focusSeq !== playbackFocusSeqRef.current) {
+          if (!granted && focusSeq === playbackFocusSeqRef.current) {
+            showToast(toastCopyRef.current.audioFocusLostToast);
+          }
+          dispatch({ type: 'SET_PLAYING', isPlaying: false });
+          dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
+          return;
+        }
         await engine.play();
+        if (focusSeq !== playbackFocusSeqRef.current) {
+          engine.pause();
+          return;
+        }
         dispatch({ type: 'SET_PLAYING', isPlaying: true });
       }
       dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
@@ -2078,7 +2110,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const msg = err instanceof Error ? err.message : t.storeToasts.audioPlayError;
       dispatch({ type: 'SET_ERROR', message: msg });
     }
-  }, [state.isPlaying, state.track, t]);
+  }, [state.isPlaying, state.track, showToast, t]);
 
   const seekTrack = useCallback((sec: number) => {
     const engine = engineRef.current;
@@ -2151,8 +2183,26 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           engine.pause();
           dispatch({ type: 'SET_PLAYING', isPlaying: false });
         }
-        void requestNativeAudioFocus();
+        const focusSeq = ++playbackFocusSeqRef.current;
+        const granted = await requestNativeAudioFocus();
+        if (!granted || focusSeq !== playbackFocusSeqRef.current) {
+          engine.releaseTunedSweepLock(true);
+          engine.updateRouting({ auditionMode: prevAuditionMode });
+          engine.setRefinementHeadroomLock(prevHeadroomLocked);
+          dispatch({ type: 'RELEASE_SWEEP_LOCK' });
+          dispatch({ type: 'SET_AUDITION_MODE', mode: prevAuditionMode });
+          dispatch({ type: 'SET_PLAYING', isPlaying: false });
+          dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
+          if (!granted && focusSeq === playbackFocusSeqRef.current) {
+            showToast(toastCopyRef.current.audioFocusLostToast);
+          }
+          return;
+        }
         await gen.start(fcHz, toneMode);
+        if (focusSeq !== playbackFocusSeqRef.current) {
+          gen.stop();
+          return;
+        }
         dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
       } catch (err) {
         gen.stop();
@@ -2168,7 +2218,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_ERROR', message: msg });
       }
     },
-    [state.isPlaying, state.auditionMode, t],
+    [state.isPlaying, state.auditionMode, showToast, t],
   );
 
   const setSweepFrequency = useCallback((fcHz: number) => {
@@ -2468,9 +2518,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const applyBackupRestore = useCallback(
     async (backup: BijakLarasBackup, mode: RestoreMode) => {
       try {
+        playbackFocusSeqRef.current++;
         await flushPendingWrites();
         sweepGenRef.current?.stop();
         engineRef.current?.pause();
+        void abandonNativeAudioFocus();
         engineRef.current?.setRefinementHeadroomLock(false);
         engineRef.current?.releaseTunedSweepLock(false);
         dispatch({ type: 'SET_PLAYING', isPlaying: false });
@@ -2489,9 +2541,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const resetAllAppData = useCallback(async () => {
     try {
+      playbackFocusSeqRef.current++;
       await flushPendingWrites();
       sweepGenRef.current?.stop();
       engineRef.current?.pause();
+      void abandonNativeAudioFocus();
       engineRef.current?.setRefinementHeadroomLock(false);
       engineRef.current?.releaseTunedSweepLock(false);
       dispatch({ type: 'SET_PLAYING', isPlaying: false });

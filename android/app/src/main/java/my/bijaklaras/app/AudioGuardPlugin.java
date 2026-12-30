@@ -13,6 +13,8 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 
+import java.util.List;
+
 import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSObject;
@@ -109,7 +111,20 @@ public class AudioGuardPlugin extends Plugin {
             return out;
         }
 
-        AudioDeviceInfo[] outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+        AudioDeviceInfo[] outputs = null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            AudioAttributes mediaAttrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build();
+            List<AudioDeviceInfo> activeOutputs = audioManager.getAudioDevicesForAttributes(mediaAttrs);
+            if (activeOutputs != null && !activeOutputs.isEmpty()) {
+                outputs = activeOutputs.toArray(new AudioDeviceInfo[0]);
+            }
+        }
+        if (outputs == null) {
+            outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+        }
         AudioDeviceInfo usb = null;
         AudioDeviceInfo wired = null;
         AudioDeviceInfo bluetooth = null;

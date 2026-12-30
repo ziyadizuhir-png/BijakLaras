@@ -113,6 +113,8 @@ export function PersonalPEQCard({
   const handleSelectPreset = (nextPreset: ExportPresetId) => {
     if (nextPreset === 'standard10') {
       updateConstraints(EXPORT_HARDWARE_PRESETS.standard10);
+    } else if (nextPreset === 'protocolMicro8') {
+      updateConstraints(EXPORT_HARDWARE_PRESETS.protocolMicro8);
     } else if (nextPreset === 'tws5pk') {
       updateConstraints(EXPORT_HARDWARE_PRESETS.tws5pk);
     } else {
@@ -268,6 +270,7 @@ export function PersonalPEQCard({
 
   const hardwarePresets: Array<{ id: ExportPresetId; label: string }> = [
     { id: 'standard10', label: t.peqCard.presetStandard10 },
+    { id: 'protocolMicro8', label: t.peqCard.presetProtocolMicro8 },
     { id: 'tws5pk', label: t.peqCard.presetTws5Pk },
     { id: 'custom', label: t.peqCard.presetCustom },
   ];
@@ -321,14 +324,14 @@ export function PersonalPEQCard({
       {!compact && (
         <div className="space-y-2">
           <span className="block bl-mono-label">{t.peqCard.hardwareProfileLabel}</span>
-          <div className="grid grid-cols-3 gap-0.5 p-[3px] rounded-[14px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
+          <div className="grid grid-cols-2 gap-0.5 p-[3px] rounded-[14px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
             {hardwarePresets.map((p) => (
               <button
                 key={p.id}
                 type="button"
                 aria-pressed={presetId === p.id}
                 onClick={() => handleSelectPreset(p.id)}
-                className={`min-h-[34px] px-1 rounded-[10px] text-[10.5px] leading-tight transition ${
+                className={`min-h-[34px] px-2 rounded-[10px] text-[10.5px] leading-tight transition ${
                   presetId === p.id
                     ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
                     : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
@@ -388,6 +391,38 @@ export function PersonalPEQCard({
                     }`}
                   >
                     {t.peqCard.customPkShelf}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--color-text-muted)]">
+                  {t.peqCard.customPreampStepLabel}
+                </span>
+                <div className="inline-flex p-0.5 rounded-[10px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
+                  <button
+                    type="button"
+                    aria-pressed={(hardwareConstraints.preampStepDb ?? 0.1) < 0.9}
+                    onClick={() => updateCustomField({ preampStepDb: 0.1 })}
+                    className={`px-2 py-1 rounded-md text-[10px] transition ${
+                      (hardwareConstraints.preampStepDb ?? 0.1) < 0.9
+                        ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                        : 'text-[var(--color-text-muted)]'
+                    }`}
+                  >
+                    {t.peqCard.customPreamp01}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={(hardwareConstraints.preampStepDb ?? 0.1) >= 0.9}
+                    onClick={() => updateCustomField({ preampStepDb: 1.0 })}
+                    className={`px-2 py-1 rounded-md text-[10px] transition ${
+                      (hardwareConstraints.preampStepDb ?? 0.1) >= 0.9
+                        ? 'bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold'
+                        : 'text-[var(--color-text-muted)]'
+                    }`}
+                  >
+                    {t.peqCard.customPreamp10}
                   </button>
                 </div>
               </div>

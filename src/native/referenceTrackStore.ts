@@ -9,13 +9,16 @@
  * Completely dormant on Web/PWA (`isNativePlatform() === false`).
  */
 
+import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import type { SmartLoopWindows } from '../audio/index.ts';
 import { isNativePlatform } from './platform.ts';
 
 const REF_DIR = 'reference_track';
 const REF_META_PATH = `${REF_DIR}/meta.json`;
-const MAX_PERSIST_BYTES = 80 * 1024 * 1024; // 80 MB safety cap for WebView Base64 bridge
+const MAX_PERSIST_BYTES = 80 * 1024 * 1024; // 80 MB safety cap for local reference track storage
+// Exact multiple of 3 bytes (~1.5 MB) so each chunk encodes cleanly to Base64 without huge RAM spikes
+const WRITE_CHUNK_BYTES = 3 * 512 * 1024;
 
 export interface PersistedReferenceTrackMeta {
   name: string;
@@ -26,20 +29,20 @@ export interface PersistedReferenceTrackMeta {
   loopWindows: SmartLoopWindows | null;
 }
 
-function fileToBase64(file: File): Promise<string> {
+function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : '';
       const commaIdx = result.indexOf(',');
       if (commaIdx < 0) {
-        reject(new Error('Invalid Data URL while encoding reference track.'));
+        reject(new Error('Invalid Data URL while encoding reference track chunk.'));
         return;
       }
       resolve(result.slice(commaIdx + 1));
     };
-    reader.onerror = () => reject(reader.error ?? new Error('Failed reading audio file.'));
-    reader.readAsDataURL(file);
+    reader.onerror = () => reject(reader.error ?? new Error('Failed reading audio file chunk.'));
+    reader.readAsDataURL(blob);
   });
 }
 
@@ -50,6 +53,7 @@ function sanitizeExt(filename: string): string {
 
 /**
  * Persists an imported reference audio File into `Directory.Data/reference_track/`.
+ * Writes in bounded 1.5 MB chunks so large FLAC/WAV tracks never trigger WebView OOM spikes.
  * Returns `true` if saved cleanly, or `false` on web/PWA or if file exceeds safety limit.
  */
 export async function persistReferenceTrack(
@@ -59,19 +63,33 @@ export async function persistReferenceTrack(
   if (!isNativePlatform()) return false;
   if (file.size <= 0 || file.size > MAX_PERSIST_BYTES) return false;
 
-  try {
-    // Clean up any previous track file with a different extension
-    const prevMeta = await readReferenceTrackMeta();
-    const ext = sanitizeExt(file.name);
-    const filePath = `${REF_DIR}/active_track.${ext}`;
+  const ext = sanitizeExt(file.name);
+  const filePath = `${REF_DIR}/active_track.${ext}`;
+  let wrotePartial = false;
 
-    const base64 = await fileToBase64(file);
-    await Filesystem.writeFile({
-      path: filePath,
-      data: base64,
-      directory: Directory.Data,
-      recursive: true,
-    });
+  try {
+    // Clean up any previous track file with a different extension after the new write succeeds
+    const prevMeta = await readReferenceTrackMeta();
+
+    for (let offset = 0; offset < file.size; offset += WRITE_CHUNK_BYTES) {
+      const end = Math.min(file.size, offset + WRITE_CHUNK_BYTES);
+      const chunkBase64 = await blobToBase64(file.slice(offset, end));
+      if (offset === 0) {
+        await Filesystem.writeFile({
+          path: filePath,
+          data: chunkBase64,
+          directory: Directory.Data,
+          recursive: true,
+        });
+        wrotePartial = true;
+      } else {
+        await Filesystem.appendFile({
+          path: filePath,
+          data: chunkBase64,
+          directory: Directory.Data,
+        });
+      }
+    }
 
     if (prevMeta && prevMeta.filePath !== filePath) {
       await Filesystem.deleteFile({
@@ -98,6 +116,12 @@ export async function persistReferenceTrack(
     });
     return true;
   } catch {
+    if (wrotePartial) {
+      await Filesystem.deleteFile({
+        path: filePath,
+        directory: Directory.Data,
+      }).catch(() => {});
+    }
     return false;
   }
 }
@@ -161,6 +185,8 @@ async function readReferenceTrackMeta(): Promise<PersistedReferenceTrackMeta | n
 
 /**
  * Loads the persisted reference audio track (and saved Smart Loop windows) from native storage.
+ * Uses zero-Base64 streaming via `Filesystem.getUri()` + `Capacitor.convertFileSrc()` first,
+ * falling back to `Filesystem.readFile()` only if local URI fetch is unavailable.
  * Returns `null` on Web/PWA or if no track has been imported yet.
  */
 export async function loadPersistedReferenceTrack(): Promise<{
@@ -172,17 +198,37 @@ export async function loadPersistedReferenceTrack(): Promise<{
     const meta = await readReferenceTrackMeta();
     if (!meta) return null;
 
-    const audioRes = await Filesystem.readFile({
-      path: meta.filePath,
-      directory: Directory.Data,
-    });
-    if (typeof audioRes.data !== 'string' || audioRes.data.length === 0) {
-      return null;
+    let blob: Blob | null = null;
+    try {
+      const uriResult = await Filesystem.getUri({
+        path: meta.filePath,
+        directory: Directory.Data,
+      });
+      if (uriResult?.uri) {
+        const convertedUrl = Capacitor.convertFileSrc(uriResult.uri);
+        const response = await fetch(convertedUrl);
+        if (response.ok) {
+          blob = await response.blob();
+        }
+      }
+    } catch {
+      blob = null;
     }
 
-    // Native C++ base64 decode via fetch(data:...) avoids JS memory spikes on large FLAC files
-    const dataUrl = `data:${meta.mimeType};base64,${audioRes.data}`;
-    const blob = await fetch(dataUrl).then((r) => r.blob());
+    if (!blob || blob.size === 0) {
+      const audioRes = await Filesystem.readFile({
+        path: meta.filePath,
+        directory: Directory.Data,
+      });
+      if (typeof audioRes.data !== 'string' || audioRes.data.length === 0) {
+        return null;
+      }
+      const dataUrl = `data:${meta.mimeType};base64,${audioRes.data}`;
+      blob = await fetch(dataUrl).then((r) => r.blob());
+    }
+
+    if (!blob) return null;
+
     const file = new File([blob], meta.name, {
       type: meta.mimeType,
       lastModified: meta.savedAt,

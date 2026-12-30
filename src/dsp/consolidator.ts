@@ -78,6 +78,17 @@ export const EXPORT_HARDWARE_PRESETS: Record<
     maxGain: 10.0,
     minQ: 0.35,
     maxQ: 10.0,
+    preampStepDb: 0.1,
+  },
+  protocolMicro8: {
+    presetId: 'protocolMicro8',
+    maxBands: 8,
+    allowShelves: true,
+    minGain: -10.0,
+    maxGain: 10.0,
+    minQ: 0.1,
+    maxQ: 10.0,
+    preampStepDb: 1.0,
   },
   tws5pk: {
     presetId: 'tws5pk',
@@ -87,6 +98,7 @@ export const EXPORT_HARDWARE_PRESETS: Record<
     maxGain: 12.0,
     minQ: 0.5,
     maxQ: 8.0,
+    preampStepDb: 0.1,
   },
 };
 
@@ -116,7 +128,11 @@ export function sanitizeExportConstraints(
     return DEFAULT_EXPORT_CONSTRAINTS;
   }
   const presetId: ExportPresetId =
-    input.presetId === 'tws5pk' || input.presetId === 'custom' ? input.presetId : 'standard10';
+    input.presetId === 'protocolMicro8' ||
+    input.presetId === 'tws5pk' ||
+    input.presetId === 'custom'
+      ? input.presetId
+      : 'standard10';
   const maxBands = Number.isFinite(input.maxBands)
     ? Math.max(1, Math.min(MAX_PEQ_BANDS, Math.round(input.maxBands!)))
     : MAX_PEQ_BANDS;
@@ -129,6 +145,13 @@ export function sanitizeExportConstraints(
   const rawMaxQ = Number.isFinite(input.maxQ) ? input.maxQ! : 10.0;
   const minQ = Math.max(0.1, Math.min(4.0, rawMinQ));
   const maxQ = Math.max(minQ + 0.5, Math.min(18.0, rawMaxQ));
+  const rawPreampStep =
+    Number.isFinite(input.preampStepDb) && input.preampStepDb! > 0
+      ? input.preampStepDb!
+      : presetId === 'protocolMicro8'
+        ? 1.0
+        : 0.1;
+  const preampStepDb = Math.max(0.1, Math.min(2.0, Math.round(rawPreampStep * 10) / 10));
 
   return {
     presetId,
@@ -138,6 +161,7 @@ export function sanitizeExportConstraints(
     maxGain,
     minQ,
     maxQ,
+    preampStepDb,
   };
 }
 
@@ -192,7 +216,7 @@ export function buildConsolidationSignature(input: ConsolidatePEQInput): string 
   const la = input.layerA;
   const gridSig = getFreqGridSignature(input.freqs);
   const c = sanitizeExportConstraints(input.constraints);
-  const constraintSig = `${c.presetId}:${c.maxBands}:${c.allowShelves ? 1 : 0}:${c.minGain}:${c.maxGain}:${c.minQ}:${c.maxQ}`;
+  const constraintSig = `${c.presetId}:${c.maxBands}:${c.allowShelves ? 1 : 0}:${c.minGain}:${c.maxGain}:${c.minQ}:${c.maxQ}:${c.preampStepDb ?? 0.1}`;
   const layerASig =
     la.schema === 'v1_4slider'
       ? `A:v1:${la.bass},${la.legacyTilt ?? 0},${la.vocal},${la.legacyAir ?? 0}`
@@ -781,7 +805,7 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
     freqs,
     sampleRate,
     DEFAULT_PREAMP_MARGIN_DB,
-    0.1,
+    constraints.preampStepDb ?? 0.1,
     consolidatedResp,
   );
   const headroomWarning = preampDb < HEADROOM_WARNING_THRESHOLD_DB;

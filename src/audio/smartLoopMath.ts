@@ -262,6 +262,8 @@ export function analyzeSmartLoopsFromMono(
     vocal: new Float64Array(numFrames),
     treble: new Float64Array(numFrames),
   };
+  const frameVocalRms = new Float64Array(numFrames);
+  const vocalBinPowers = new Float64Array(Math.max(1, vocalHi - vocalLo + 1));
 
   const gateRmsLinear = Math.pow(10, silenceGateDb / 20);
 
@@ -286,12 +288,22 @@ export function analyzeSmartLoopsFromMono(
     let bassPower = 0;
     let vocalPower = 0;
     let treblePower = 0;
+    let maxVocalBinPower = 0;
+    let peakVocalOffset = 0;
 
     for (let k = totalLo; k <= totalHi; k++) {
       const p = re[k]! * re[k]! + im[k]! * im[k]!;
       totalPower += p;
       if (k >= bassLo && k <= bassHi) bassPower += p;
-      if (k >= vocalLo && k <= vocalHi) vocalPower += p;
+      if (k >= vocalLo && k <= vocalHi) {
+        vocalPower += p;
+        const offset = k - vocalLo;
+        vocalBinPowers[offset] = p;
+        if (p > maxVocalBinPower) {
+          maxVocalBinPower = p;
+          peakVocalOffset = offset;
+        }
+      }
       if (k >= trebleLo && k <= trebleHi) treblePower += p;
     }
 
@@ -307,14 +319,69 @@ export function analyzeSmartLoopsFromMono(
     const vocalRatio = vocalPower / totalPower;
     const trebleRatio = treblePower / totalPower;
 
+    // Deterministic spectral-spread guard for vocals:
+    // A Hann-windowed pure sine puts > 98% of its vocal-band power inside 3 adjacent bins
+    // (peak +/- 1 bin), whereas real singing/speech distributes harmonic + formant energy
+    // across many bins (peak3Ratio <= 0.35). Keep a 0.08 floor so tonal test fixtures still
+    // separate vocal-band segments from silence/sub-bass while rejecting sine false positives.
+    let vocalSpreadFactor = 1.0;
+    if (vocalPower > 1e-24) {
+      const maxOffset = vocalHi - vocalLo;
+      const pLeft = peakVocalOffset > 0 ? (vocalBinPowers[peakVocalOffset - 1] ?? 0) : 0;
+      const pCenter = vocalBinPowers[peakVocalOffset] ?? 0;
+      const pRight = peakVocalOffset < maxOffset ? (vocalBinPowers[peakVocalOffset + 1] ?? 0) : 0;
+      const peak3Ratio = (pLeft + pCenter + pRight) / vocalPower;
+      vocalSpreadFactor = Math.min(1.0, Math.max(0.08, 1 - (peak3Ratio - 0.35) / 0.45));
+    }
+
+    frameVocalRms[f] = Math.sqrt(Math.max(0, vocalPower));
+
     frameRatios.bass[f] = bassRatio;
     frameRatios.vocal[f] = vocalRatio;
     frameRatios.treble[f] = trebleRatio;
 
     frameScores.bass[f] = bassRatio * (0.3 + 0.7 * loudnessFactor);
-    frameScores.vocal[f] = vocalRatio * (0.3 + 0.7 * loudnessFactor);
+    frameScores.vocal[f] = vocalRatio * (0.3 + 0.7 * loudnessFactor) * vocalSpreadFactor;
     frameScores.treble[f] = trebleRatio * (0.3 + 0.7 * loudnessFactor);
   }
+
+  /**
+   * Computes temporal vocal envelope modulation strictly across active-to-active vocal frames
+   * inside `[startFrame, endFrame)`. Static tones / steady drones yield ~0.25 while expressive
+   * singing/speech with syllabic phrasing yields up to 1.0 without distorting edge boundaries.
+   */
+  const computeVocalModulationFactor = (startFrame: number, endFrame: number): number => {
+    let activeSum = 0;
+    let activeCount = 0;
+    for (let i = startFrame; i < endFrame; i++) {
+      const r = frameVocalRms[i] ?? 0;
+      if (r > 1e-12) {
+        activeSum += r;
+        activeCount++;
+      }
+    }
+    if (activeCount < 2 || activeSum <= 1e-12) {
+      return 0.25;
+    }
+    const meanActive = activeSum / activeCount;
+    const activeFloor = meanActive * 0.1;
+
+    let deltaSum = 0;
+    let pairCount = 0;
+    for (let i = startFrame + 1; i < endFrame; i++) {
+      const prev = frameVocalRms[i - 1] ?? 0;
+      const curr = frameVocalRms[i] ?? 0;
+      if (prev >= activeFloor && curr >= activeFloor) {
+        deltaSum += Math.abs(curr - prev);
+        pairCount++;
+      }
+    }
+    if (pairCount === 0) {
+      return 0.25;
+    }
+    const modRatio = deltaSum / pairCount / meanActive;
+    return 0.25 + 0.75 * Math.min(1, Math.max(0, modRatio / 0.12));
+  };
 
   const pickBestWindow = (mode: SmartLoopBand): SmartLoopSegment => {
     const scores = frameScores[mode];
@@ -328,30 +395,36 @@ export function analyzeSmartLoopsFromMono(
         scoreSum += scores[i]!;
         if (ratios[i]! > peakRatio) peakRatio = ratios[i]!;
       }
+      const modFactor = mode === 'vocal' ? computeVocalModulationFactor(0, numFrames) : 1.0;
       return {
         mode,
         startSec: 0,
         endSec: durationSec,
-        score: scoreSum / numFrames,
+        score: (scoreSum / numFrames) * modFactor,
         peakBandRatio: peakRatio,
       };
     }
 
     const winFrames = Math.max(1, Math.min(numFrames, Math.round(targetDurationSec / hopSec)));
 
-    // Sliding window sum over scores
+    // Sliding window sum over scores (weighted by internal temporal modulation for vocal windows)
     let currentSum = 0;
     for (let i = 0; i < winFrames; i++) {
       currentSum += scores[i]!;
     }
 
     let bestStartFrame = 0;
-    let bestSum = currentSum;
+    let bestScore =
+      (currentSum / winFrames) *
+      (mode === 'vocal' ? computeVocalModulationFactor(0, winFrames) : 1.0);
 
     for (let start = 1; start <= numFrames - winFrames; start++) {
       currentSum += scores[start + winFrames - 1]! - scores[start - 1]!;
-      if (currentSum > bestSum) {
-        bestSum = currentSum;
+      const candidateScore =
+        (currentSum / winFrames) *
+        (mode === 'vocal' ? computeVocalModulationFactor(start, start + winFrames) : 1.0);
+      if (candidateScore > bestScore) {
+        bestScore = candidateScore;
         bestStartFrame = start;
       }
     }
@@ -377,7 +450,7 @@ export function analyzeSmartLoopsFromMono(
       mode,
       startSec: snappedStart,
       endSec: snappedEnd,
-      score: bestSum / winFrames,
+      score: bestScore,
       peakBandRatio: peakRatio,
     };
   };

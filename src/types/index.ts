@@ -114,7 +114,7 @@ export interface TargetModifier {
   bassShelfQ: number;
 }
 
-export type ExportPresetId = 'standard10' | 'tws5pk' | 'custom';
+export type ExportPresetId = 'standard10' | 'protocolMicro8' | 'tws5pk' | 'custom';
 
 export interface ExportHardwareConstraints {
   presetId: ExportPresetId;
@@ -130,6 +130,8 @@ export interface ExportHardwareConstraints {
   minQ: number;
   /** Maximum Q factor (e.g. 10.0). */
   maxQ: number;
+  /** Preamp rounding step in dB (default 0.1; 1.0 for whole-dB hardware like CrinEar Protocol Micro). */
+  preampStepDb?: number;
 }
 
 export interface ConsolidationResult {

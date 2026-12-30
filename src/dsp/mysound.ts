@@ -367,6 +367,9 @@ export function computeMySound(
 
   const deltas: Float64Array[] = [];
   const weights: number[] = [];
+  const minMeasuredHzList: number[] = [];
+  const maxMeasuredHzList: number[] = [];
+  const isVerifiedList: boolean[] = [];
   let weightSum = 0;
   let weightSqSum = 0;
   let verifiedIemCount = 0;
@@ -402,8 +405,16 @@ export function computeMySound(
       delta[i] = (effectiveSpl[i] ?? 0) - (baseSpl[i] ?? 0);
     }
 
+    const rawMinHz = session.rawFR.minMeasuredHz;
+    const rawMaxHz = session.rawFR.maxMeasuredHz;
+    const minHz = Number.isFinite(rawMinHz) && rawMinHz! > 0 ? rawMinHz! : 20;
+    const maxHz = Number.isFinite(rawMaxHz) && rawMaxHz! > minHz ? rawMaxHz! : 20000;
+
     deltas.push(delta);
     weights.push(contrib.effectiveWeight);
+    minMeasuredHzList.push(minHz);
+    maxMeasuredHzList.push(maxHz);
+    isVerifiedList.push(contrib.countsAsIndependentVerified);
     weightSum += contrib.effectiveWeight;
     weightSqSum += contrib.effectiveWeight * contrib.effectiveWeight;
     if (contrib.countsAsIndependentVerified) {
@@ -432,49 +443,80 @@ export function computeMySound(
   }
 
   const effectiveSampleSize = weightSqSum > 1e-12 ? (weightSum * weightSum) / weightSqSum : 0;
-  const binValues = new Float64Array(validIemCount);
+  const covValues = new Float64Array(validIemCount);
+  const covWeights = new Float64Array(validIemCount);
+  const freqEps = 1e-6;
 
   let highBandPoints = 0;
   for (let i = 0; i < n; i++) {
-    let weightedSum = 0;
+    const f = freqs[i] ?? 0;
+    let covCount = 0;
+    let covWSum = 0;
+    let covWSqSum = 0;
+    let covWeightedValSum = 0;
+    let covVerifiedCount = 0;
+
     for (let s = 0; s < validIemCount; s++) {
+      if (f < minMeasuredHzList[s]! - freqEps || f > maxMeasuredHzList[s]! + freqEps) {
+        continue;
+      }
       const val = deltas[s]![i] ?? 0;
-      binValues[s] = val;
-      weightedSum += (weights[s] ?? 0) * val;
+      const w = weights[s] ?? 0;
+      covValues[covCount] = val;
+      covWeights[covCount] = w;
+      covCount++;
+      covWSum += w;
+      covWSqSum += w * w;
+      covWeightedValSum += w * val;
+      if (isVerifiedList[s]) {
+        covVerifiedCount++;
+      }
     }
 
+    // Outside all measured FR coverage: report neutral 0 dB delta and honest 'low' confidence
+    if (covCount === 0 || covWSum <= 1e-12) {
+      meanDelta[i] = 0;
+      stdDev[i] = 0;
+      confidence[i] = 'low';
+      continue;
+    }
+
+    const covNEff = covWSqSum > 1e-12 ? (covWSum * covWSum) / covWSqSum : 0;
+    const activeValues = covValues.subarray(0, covCount);
+    const activeWeights = covWeights.subarray(0, covCount);
+
     // Robust Huber IRLS location estimate resists single-IEM outliers while remaining smooth
-    const robustCenter = computeRobustWeightedMean(binValues, weights, ROBUST_HUBER_DELTA_DB);
+    const robustCenter = computeRobustWeightedMean(activeValues, activeWeights, ROBUST_HUBER_DELTA_DB);
     meanDelta[i] = robustCenter;
 
     // Keep honest spread (unbiased Bessel-corrected weighted sample std dev) so small-N
     // profiles (N = 2..4) do not underestimate genuine uncertainty in the Confidence Band.
-    const sampleMean = weightedSum / weightSum;
+    const sampleMean = covWeightedValSum / covWSum;
     let weightedVarSum = 0;
-    for (let s = 0; s < validIemCount; s++) {
-      const w = weights[s] ?? 0;
-      const diff = (binValues[s] ?? 0) - sampleMean;
+    for (let k = 0; k < covCount; k++) {
+      const w = activeWeights[k] ?? 0;
+      const diff = (activeValues[k] ?? 0) - sampleMean;
       weightedVarSum += w * diff * diff;
     }
-    const biasedVar = weightedVarSum / weightSum;
+    const biasedVar = weightedVarSum / covWSum;
     const unbiasedVar =
-      effectiveSampleSize > 1 + 1e-9
-        ? (effectiveSampleSize / (effectiveSampleSize - 1)) * biasedVar
+      covNEff > 1 + 1e-9
+        ? (covNEff / (covNEff - 1)) * biasedVar
         : 0;
     const sigma = Math.sqrt(Math.max(0, unbiasedVar));
     stdDev[i] = sigma;
 
     if (
-      effectiveSampleSize >= CONFIDENCE_HIGH_MIN_NEFF &&
-      weightSum >= CONFIDENCE_HIGH_MIN_WEIGHT &&
-      verifiedIemCount >= CONFIDENCE_HIGH_MIN_VERIFIED &&
+      covNEff >= CONFIDENCE_HIGH_MIN_NEFF &&
+      covWSum >= CONFIDENCE_HIGH_MIN_WEIGHT &&
+      covVerifiedCount >= CONFIDENCE_HIGH_MIN_VERIFIED &&
       sigma <= CONFIDENCE_HIGH_MAX_SIGMA_DB
     ) {
       confidence[i] = 'high';
       highBandPoints++;
     } else if (
-      effectiveSampleSize >= CONFIDENCE_MEDIUM_MIN_NEFF &&
-      weightSum >= CONFIDENCE_MEDIUM_MIN_WEIGHT &&
+      covNEff >= CONFIDENCE_MEDIUM_MIN_NEFF &&
+      covWSum >= CONFIDENCE_MEDIUM_MIN_WEIGHT &&
       sigma <= CONFIDENCE_MEDIUM_MAX_SIGMA_DB
     ) {
       confidence[i] = 'medium';
