@@ -5,8 +5,8 @@ The following reference acoustic data and DSP design inspirations carry separate
 
 ## 1. In-Ear Fidelity — IEF Preference 2025 Target Curves
 - **Files:**
-  - `src/data/targets/ief2025_5128.ts` (B&K 5128 DF + IEF Preference 2025 adjustments)
-  - `src/data/targets/ief2025_711.ts` (IEC 60318-4 / 711 IEF Preference 2025 target)
+  - `src/dsp/targets/ief-preference-2025-5128.txt` (B&K 5128 DF + IEF Preference 2025 adjustments)
+  - `src/dsp/targets/ief-preference-2025-711.txt` (IEC 60318-4 / 711 IEF Preference 2025 target)
 - **Source:** In-Ear Fidelity / Hangout.Audio (`crinacle`, graph.hangout.audio).
 - **Notice:** These published frequency-response target curves are included purely as non-commercial reference acoustic targets for personal IEM tuning. They are **not** redistributed under the MIT License; all rights to the In-Ear Fidelity name and published target specifications remain with their respective owners.
 

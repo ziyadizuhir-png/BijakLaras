@@ -252,7 +252,7 @@ export class MediaSessionBridge {
       timeline
         ? (details) => {
             if (!this.currentTimeline) return;
-            const base = this.anchor?.currentTime ?? this.handlers.currentPosition?.() ?? this.currentTimeline.position;
+            const base = this.handlers.currentPosition?.() ?? this.anchor?.currentTime ?? this.currentTimeline.position;
             this.handlers.seekTo(
               clamp(base - (details.seekOffset ?? 10), 0, this.currentTimeline.duration),
             );
@@ -265,7 +265,7 @@ export class MediaSessionBridge {
       timeline
         ? (details) => {
             if (!this.currentTimeline) return;
-            const base = this.anchor?.currentTime ?? this.handlers.currentPosition?.() ?? this.currentTimeline.position;
+            const base = this.handlers.currentPosition?.() ?? this.anchor?.currentTime ?? this.currentTimeline.position;
             this.handlers.seekTo(
               clamp(base + (details.seekOffset ?? 10), 0, this.currentTimeline.duration),
             );

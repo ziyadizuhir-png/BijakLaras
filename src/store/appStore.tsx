@@ -948,6 +948,7 @@ export interface AppStoreContextValue {
     auditionMode: AuditionMode;
     layerBBypassed: boolean;
     preview10Band: boolean;
+    loudnessMatchMode?: LoudnessMatchMode;
   }) => void;
   setConsolidationMode: (mode: ConsolidationMode) => void;
   setExportConstraints: (constraints: ExportHardwareConstraints) => void;
@@ -2316,11 +2317,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const applyAuditionRouting = useCallback(
-    (routing: { auditionMode: AuditionMode; layerBBypassed: boolean; preview10Band: boolean }) => {
+    (routing: {
+      auditionMode: AuditionMode;
+      layerBBypassed: boolean;
+      preview10Band: boolean;
+      loudnessMatchMode?: LoudnessMatchMode;
+    }) => {
       engineRef.current?.updateRouting(routing);
       dispatch({ type: 'SET_PREVIEW_10_BAND', enabled: routing.preview10Band });
       dispatch({ type: 'SET_LAYER_B_BYPASSED', bypassed: routing.layerBBypassed });
       dispatch({ type: 'SET_AUDITION_MODE', mode: routing.auditionMode });
+      if (routing.loudnessMatchMode !== undefined) {
+        dispatch({ type: 'SET_LOUDNESS_MATCH_MODE', mode: routing.loudnessMatchMode });
+      }
     },
     [],
   );

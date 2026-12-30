@@ -14,7 +14,7 @@
  */
 
 import type { LayerAState } from '../types/index.ts';
-import type { AuditionMode } from './math.ts';
+import type { AuditionMode, LoudnessMatchMode } from './math.ts';
 
 export type BlindTestMode = 'pick' | 'abx';
 export type BlindABExcerptPreset = 'full' | 'bass' | 'vocal' | 'treble';
@@ -83,6 +83,45 @@ export interface BlindABSlotRouting {
   /** Strictly true during Blind A/B & ABX taste tests so Layer B never skews tonal preference. */
   layerBBypassed: true;
   preview10Band: false;
+  /** Never let an unmatched level reveal which slot is playing. */
+  loudnessMatchMode: 'auto';
+}
+
+type BlindAuditionRestoreRouting = {
+  auditionMode: 'tuned';
+  layerBBypassed: boolean;
+  preview10Band: boolean;
+  loudnessMatchMode: LoudnessMatchMode;
+};
+
+/**
+ * One temporary audition scope, shared by Blind Pick and ABX. Snapshot only the
+ * settings we override; manualMatchDb is never changed. Restore is idempotent
+ * and start can re-arm after React StrictMode's setup/cleanup replay.
+ */
+export function createBlindAuditionScope(
+  initial: Pick<BlindAuditionRestoreRouting, 'layerBBypassed' | 'preview10Band' | 'loudnessMatchMode'>,
+  apply: (routing: BlindABSlotRouting | BlindAuditionRestoreRouting) => void,
+) {
+  const restoreRouting: BlindAuditionRestoreRouting = {
+    auditionMode: 'tuned',
+    layerBBypassed: initial.layerBBypassed,
+    preview10Band: initial.preview10Band,
+    loudnessMatchMode: initial.loudnessMatchMode,
+  };
+  let active = false;
+  return {
+    start() { active = true; },
+    audition(routing: BlindABSlotRouting) {
+      if (active) apply(routing);
+    },
+    restore(): boolean {
+      if (!active) return false;
+      active = false;
+      apply(restoreRouting);
+      return true;
+    },
+  };
 }
 
 export interface BlindABConfirmGuardInput {
@@ -252,6 +291,7 @@ export function getBlindABSlotRouting(trial: BlindABTrial, slot: BlindABSlot): B
     auditionMode: getTrialSlotAuditionMode(trial, slot),
     layerBBypassed: true,
     preview10Band: false,
+    loudnessMatchMode: 'auto',
   };
 }
 
@@ -497,6 +537,7 @@ export function getABXSlotRouting(trial: BlindABXTrial, slot: ABXSlot): BlindABS
     auditionMode: role === 'tuned' ? 'tuned' : trial.baselineMode,
     layerBBypassed: true,
     preview10Band: false,
+    loudnessMatchMode: 'auto',
   };
 }
 

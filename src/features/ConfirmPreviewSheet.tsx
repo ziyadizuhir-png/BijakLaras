@@ -50,8 +50,8 @@ export function ConfirmPreviewSheet() {
   const [sessionSaved, setSessionSaved] = useState<boolean>(false);
 
   useEffect(() => {
+    setShowBlindTest(false);
     if (open) {
-      setShowBlindTest(false);
       setEvaluation(null);
       setAbxEvaluation(null);
       setSaveAsNeutralChoice(false);

@@ -6,6 +6,7 @@ import {
   BLIND_ABX_TRIAL_COUNT,
   canConfirmBlindABTrial,
   createBlindABSession,
+  createBlindAuditionScope,
   createBlindABXSession,
   evaluateBlindAB,
   evaluateBlindABX,
@@ -82,10 +83,8 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
   });
   const [abxGuess, setAbxGuess] = useState<'A' | 'B' | null>(null);
 
-  const prevLayerBBypassedRef = useRef<boolean>(state.layerBBypassed);
-  const prevPreview10BandRef = useRef<boolean>(state.preview10Band);
+  const [auditionScope] = useState(() => createBlindAuditionScope(state, applyAuditionRouting));
   const prevLoopPresetRef = useRef<BlindABExcerptPreset>(state.activeLoopPreset);
-  const restoredRef = useRef<boolean>(false);
 
   const currentTrial = trials[trialIndex];
   const currentAbxTrial = abxTrials[abxIndex];
@@ -103,13 +102,7 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
   const autoPlayTriggeredRef = useRef(false);
 
   const restoreAudioState = () => {
-    if (restoredRef.current) return;
-    restoredRef.current = true;
-    applyAuditionRouting({
-      auditionMode: 'tuned',
-      layerBBypassed: prevLayerBBypassedRef.current,
-      preview10Band: prevPreview10BandRef.current,
-    });
+    if (!auditionScope.restore()) return;
     if (
       autoExcerptAppliedRef.current &&
       autoPresetRef.current !== prevLoopPresetRef.current
@@ -119,6 +112,8 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
   };
 
   useEffect(() => {
+    auditionScope.start();
+    autoExcerptAppliedRef.current = false;
     return () => {
       restoreAudioState();
     };
@@ -130,22 +125,22 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
     const trial = trials[trialIndex];
     if (!trial) return;
     const routing = getBlindABSlotRouting(trial, 'A');
-    applyAuditionRouting(routing);
+    auditionScope.audition(routing);
     setActiveSlot('A');
     setTentativeChoice(null);
     setAuditionMs({ A: 0, B: 0 });
-  }, [testMode, trialIndex, trials, applyAuditionRouting]);
+  }, [testMode, trialIndex, trials, auditionScope]);
 
   useEffect(() => {
     if (testMode !== 'abx') return;
     const trial = abxTrials[abxIndex];
     if (!trial) return;
     const routing = getABXSlotRouting(trial, 'A');
-    applyAuditionRouting(routing);
+    auditionScope.audition(routing);
     setActiveAbxSlot('A');
     setAbxGuess(null);
     setAbxHeard({ A: false, B: false, X: false });
-  }, [testMode, abxIndex, abxTrials, applyAuditionRouting]);
+  }, [testMode, abxIndex, abxTrials, auditionScope]);
 
   useEffect(() => {
     if (!hasTrack) return;
@@ -201,7 +196,7 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
     if (!currentTrial || !hasTrack) return;
     pulseBlindSwitchTransition();
     const routing = getBlindABSlotRouting(currentTrial, slot);
-    applyAuditionRouting(routing);
+    auditionScope.audition(routing);
     setActiveSlot(slot);
     await ensureMusicPlaying();
   };
@@ -210,7 +205,7 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
     if (!currentAbxTrial || !hasTrack) return;
     pulseBlindSwitchTransition();
     const routing = getABXSlotRouting(currentAbxTrial, slot);
-    applyAuditionRouting(routing);
+    auditionScope.audition(routing);
     setActiveAbxSlot(slot);
     await ensureMusicPlaying();
   };
