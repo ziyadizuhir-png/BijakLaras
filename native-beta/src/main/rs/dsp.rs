@@ -74,3 +74,14 @@ fn body_gain_and_bypass() {
         }
     }
 }
+
+#[test]
+fn matches_typescript_rbj() {
+    for line in include_str!("../../../tests/coefficients.csv").lines() {
+        let v: Vec<f64> = line.split(',').map(|s| s.parse().unwrap()).collect();
+        let actual = coeff(v[1] as usize, v[2], v[0]);
+        for (a,b) in actual.iter().zip(&v[3..]) {
+            assert!((a-b).abs() < 1e-12, "coefficient mismatch: {line}");
+        }
+    }
+}

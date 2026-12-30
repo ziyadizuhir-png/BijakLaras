@@ -17,8 +17,7 @@ jobs:
           java-version: '21'
       - name: Test DSP
         run: |
-          rustc --edition=2021 --test native-beta/src/main/rs/dsp.rs -o /tmp/eq-test
-          /tmp/eq-test
+          bash native-beta/tests/check.sh
       - name: Build standalone APK
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android
