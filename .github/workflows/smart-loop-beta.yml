@@ -1,0 +1,76 @@
+name: Smart Loop PR 2 beta
+on:
+  push:
+    branches: [build/smart-loop-beta4]
+permissions:
+  contents: read
+env:
+  BIJAK_VERSION_NAME: '1.7'
+  BIJAK_VERSION_CODE: '100020'
+  SOURCE: f86ec81304e1c1531402832c418074ff74e7fdbb
+  APK: BijakLaras-v1.7-beta.4.apk
+jobs:
+  beta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run typecheck && npm test && npm run cap:sync
+      - name: Isolate beta storage and launcher on the runner
+        run: |
+          sed -i 's/applicationId "my.bijaklaras.app"/applicationId "my.bijaklaras.app.beta4"/' android/app/build.gradle
+          sed -i 's/>Bijak Laras</>Bijak Laras Beta 4</g; s/>my.bijaklaras.app</>my.bijaklaras.app.beta4</g' android/app/src/main/res/values/strings.xml
+          sed -i 's/android:name=".MainActivity"/android:name="my.bijaklaras.app.MainActivity"/' android/app/src/main/AndroidManifest.xml
+      - name: Sign with a fresh beta-only key and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/beta.jks"
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+          export ANDROID_KEY_ALIAS=beta
+          export ANDROID_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+          export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          echo "::add-mask::$ANDROID_KEYSTORE_PASSWORD"
+          keytool -genkeypair -keystore "$ANDROID_KEYSTORE_PATH" -storetype JKS -alias beta -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Bijak Laras Beta 4" -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEY_PASSWORD
+          fp="$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -alias beta -storepass:env ANDROID_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+          (cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon)
+          cp android/app/build/outputs/apk/release/app-release.apk "$APK"
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/sign.txt"
+          grep -iF "certificate SHA-256 digest: $fp" "$RUNNER_TEMP/sign.txt"
+          "$tools/aapt" dump badging "$APK" > "$RUNNER_TEMP/pkg.txt"
+          grep -F "package: name='my.bijaklaras.app.beta4' versionCode='100020' versionName='1.7'" "$RUNNER_TEMP/pkg.txt"
+          grep -F "application-label:'Bijak Laras Beta 4'" "$RUNNER_TEMP/pkg.txt"
+          grep -F "launchable-activity: name='my.bijaklaras.app.MainActivity'" "$RUNNER_TEMP/pkg.txt"
+          sha256sum "$APK" | tee "$APK.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smart-loop-beta
+          path: BijakLaras-v1.7-beta.4.apk*
+          retention-days: 7
+  prerelease:
+    needs: beta
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: smart-loop-beta
+      - name: Publish only the isolated beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c "$APK.sha256"
+          gh release create android-v1.7-beta.4 "$APK" "$APK.sha256" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Bijak Laras v1.7 Beta 4' --notes "B slider icon, precomputed Smart Loop excerpts, spectra and loaded track list from PR #2 ($SOURCE). Separate package my.bijaklaras.app.beta4 with a one-off beta key. Install alongside the stable app and earlier betas. Backup beta profiles before removing or replacing this beta. Built and verified in CI. Physical device testing pending."
