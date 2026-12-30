@@ -48,11 +48,11 @@ Helaian **Peak & Dip** direka untuk kegunaan satu tangan tanpa *scroll* ulang-al
 - **Pratonton & Eksport Selari:** Audio pratonton, preamp, metrik ralat (`RMSE`, `Weighted RMSE`, `Max Error`, `Local Resonance Error`), dan fail eksport sentiasa menggunakan hasil konsolidasi serta had perkakasan yang sama.
 - **Profil Perkakasan Fleksibel (Disimpan Automatik):**
   - **`Standard 10-Band`** — 10 band `PK + Shelf` (sesuai untuk AutoEq, Wavelet, Poweramp, dan Moondrop Pudding 10-band).
-  - **`Protocol Micro 8`** — 8 band `PK + Shelf`, `-10..+10 dB`, `Q 0.1–10`, dengan **preamp integer 1 dB** (dibundarkan ke bawah secara selamat) sedia untuk USB DAC **CrinEar Protocol Micro** melalui perkongsian terus ke aplikasi **Contour** di Android.
+  - **`Protocol Micro 8`** — 8 band `PK + Shelf`, `-10..+10 dB`, `Q 0.1–10`, dengan **preamp integer 1 dB** (dibundarkan ke bawah secara selamat) sedia untuk USB DAC **CrinEar Protocol Micro** melalui import fail dalam **Contour** di Android.
   - **`TWS 5-Band PK`** — 5 band `PK Sahaja` dengan Adaptive Band Allocation automatik.
   - **`Tersuai`** — kawalan berasingan bagi bilangan band (`1–10`), `PK Sahaja` vs `PK + Shelf`, **Langkah Preamp (`0.1 dB` / `1 dB DAC`)**, Gain Minimum/Maksimum berasingan, serta Q Minimum/Maksimum berasingan.
 - **Hybrid + Adaptive Band Allocation (`cd-rbj-v1.2`) & Kuantisasi Perkakasan:** Mengekalkan laluan pantas Hybrid pada 8–10 band, mengaktifkan Adaptive Band Allocation secara automatik pada perkakasan kekangan (`<= 6 band`), dan menyokong kuantisasi langkah perkakasan (`quantizePEQForHardware`).
-- **3 Mod & 4 Cara Eksport:** `Penuh` | `Laras` | `Peak/Dip` → **Salin PEQ**, **AutoEq `.txt`** *(serasi terus dengan Android Share Sheet ke Contour / AutoEq)*, **Wavelet 127-band GraphicEQ `.txt`**, dan **Poweramp Equalizer `.json`**.
+- **3 Mod & 4 Cara Eksport:** `Penuh` | `Laras` | `Peak/Dip` → **Salin PEQ**, **AutoEq `.txt`**, **Wavelet 127-band GraphicEQ `.txt`**, dan **Poweramp Equalizer `.json`**.
 
 ### 5. Ujian Buta A/B (Pilihan) & Enjin Statistik `My Sound`
 - **Blind A/B Bebas Penalti (Bukan Wajib):** Ujian buta A/B berfungsi sebagai pengesahan pendengaran pilihan tanpa mengenakan penalti pemberat terhadap sesi biasa. Menyokong 5 pusingan berimbangan & rawak + **1 catch trial**, potongan Smart Loop automatik, tempoh dengar minimum **3.0 saat** per slot, pilihan **Tiada Beza**, serta padanan kelantangan `Auto` (K-Weighting) diwajibkan sepanjang Blind A/B dan ABX. Tetapan pengguna (`Auto` / `Off` / `Manual`) dipulihkan selepas selesai, langkau atau tutup sheet; trim manual dikekalkan.
@@ -62,7 +62,7 @@ Helaian **Peak & Dip** direka untuk kegunaan satu tangan tanpa *scroll* ulang-al
 Apabila dibina sebagai aplikasi Android (tanpa menjejaskan Web/PWA):
 - **Android `AudioGuard` (API 33+ Active Route & Focus Guard):** Plugin natif Bijak Laras (`ACTION_AUDIO_BECOMING_NOISY`, `AudioDeviceCallback`, `AudioManager.getAudioDevicesForAttributes(USAGE_MEDIA)` pada Android 13+, dan `AudioFocusRequest` dengan *sequence guard*) yang menghalang main balik/sweep jika fokus ditolak, menghentikan nada *sweep* serta menjeda muzik apabila DAC/kabel tercabut, dan melaporkan laluan output yang dikesan (`USB DAC` / `3.5mm Wired` / `Bluetooth` / `Speaker`).
 - **Trek Rujukan Kekal Tanpa Lonjakan RAM:** Penulisan bercebisan `1.5 MB` dan pembacaan melalui `Capacitor.convertFileSrc()` (tanpa membina satu rentetan Base64 penuh semasa bacaan) untuk fail FLAC/WAV besar, bersama cermin pemulihan automatik (`Directory.Data`) bagi pangkalan data IEM & sesi.
-- **Integrasi Sistem:** `KeepAwake` semasa *sweep* aktif, maklum balas **Haptics** lembut, `StatusBar` gelap Space Graphite, dan **Android Share Sheet** untuk eksport terus ke **Contour** / Wavelet / Poweramp.
+- **Integrasi Sistem:** `KeepAwake` semasa *sweep* aktif, maklum balas **Haptics** lembut, `StatusBar` gelap Space Graphite, dan eksport terus ke **Downloads/BijakLaras** pada Android 10 ke atas. Android terdahulu menggunakan pemilih lokasi simpan. PWA menggunakan muat turun pelayar.
 
 ---
 

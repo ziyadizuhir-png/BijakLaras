@@ -1,3 +1,5 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
 /**
  * Browser clipboard & text file download helpers with mobile/iOS Safari fallbacks.
  */
@@ -40,43 +42,42 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-import { isNativePlatform, shareTextFileNatively } from '../native/index.ts';
+type Status = 'downloads' | 'saved' | 'cancelled' | 'browser' | 'failed';
+const exportsBridge = registerPlugin<{
+  save(options: { filename: string; content: string }): Promise<{ status: 'downloads' | 'saved' | 'cancelled' }>;
+}>('ExportFiles');
 
-/**
- * Triggers a local UTF-8 text file download on Web/PWA, or opens the native Android
- * Share Sheet (for direct handoff to Wavelet / Poweramp EQ / Qudelix / Drive) when running
- * inside Capacitor Android.
- */
-export function downloadTextFile(filename: string, content: string): void {
-  if (isNativePlatform()) {
-    void shareTextFileNatively(filename, content, filename).then((handled) => {
-      if (!handled) {
-        triggerBrowserTextDownload(filename, content);
-      }
-    });
-    return;
+export function exportMessage(status: Status, locale: string): string {
+  const en = locale === 'en';
+  switch (status) {
+    case 'downloads': return en ? 'Saved to Downloads/BijakLaras' : 'Disimpan dalam Downloads/BijakLaras';
+    case 'saved': return en ? 'File saved.' : 'Fail disimpan.';
+    case 'browser': return en ? 'Download started.' : 'Muat turun dimulakan.';
+    case 'cancelled': return en ? 'Export cancelled.' : 'Eksport dibatalkan.';
+    default: return en ? 'Could not save file. Check storage.' : 'Gagal menyimpan fail. Semak storan.';
   }
-
-  triggerBrowserTextDownload(filename, content);
 }
 
-function triggerBrowserTextDownload(filename: string, content: string): void {
-  if (typeof document === 'undefined' || typeof URL === 'undefined') {
-    return;
+export async function downloadTextFile(filename: string, content: string): Promise<Status> {
+  try {
+    if (Capacitor.getPlatform() === 'android') {
+      return (await exportsBridge.save({ filename, content })).status;
+    }
+    const type = filename.endsWith('.json') ? 'application/json' : 'text/plain;charset=utf-8';
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const link = document.createElement('a');
+    try {
+      link.href = url;
+      link.download = filename;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      return 'browser';
+    } finally {
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  } catch {
+    return 'failed';
   }
-
-  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-
-  window.setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 1000);
 }

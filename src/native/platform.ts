@@ -10,9 +10,7 @@ import { recordDiagnostic } from '../diagnostics/log.ts';
 
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
-import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
-import { Share } from '@capacitor/share';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { KeepAwake } from '@capacitor-community/keep-awake';
 
@@ -83,42 +81,6 @@ export async function setNativeKeepAwake(enabled: boolean): Promise<void> {
     }
   } catch {
     // Ignore KeepAwake failures gracefully
-  }
-}
-
-/**
- * Shares a UTF-8 text file (PEQ .txt, Wavelet GraphicEQ, or Backup .json) via the
- * Android native Share Sheet by writing it to Capacitor Cache and invoking `@capacitor/share`.
- * Returns `true` if handled natively; returns `false` on web/PWA so browser download runs instead.
- */
-export async function shareTextFileNatively(
-  filename: string,
-  content: string,
-  title?: string,
-): Promise<boolean> {
-  if (!isNativePlatform()) return false;
-  try {
-    const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const path = `exports/${safeName}`;
-    await Filesystem.writeFile({
-      path,
-      data: content,
-      directory: Directory.Cache,
-      encoding: Encoding.UTF8,
-      recursive: true,
-    });
-    const { uri } = await Filesystem.getUri({
-      path,
-      directory: Directory.Cache,
-    });
-    await Share.share({
-      title: title ?? safeName,
-      url: uri,
-      dialogTitle: title ?? safeName,
-    });
-    return true;
-  } catch {
-    return false;
   }
 }
 

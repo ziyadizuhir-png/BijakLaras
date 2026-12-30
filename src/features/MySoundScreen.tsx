@@ -12,7 +12,7 @@ import {
 import { computeTargetChecksum, toIEMSessionSnapshot } from '../db/index.ts';
 import { useAppStore } from '../store/appStore.tsx';
 import { useI18n } from '../i18n/index.tsx';
-import { downloadTextFile } from '../utils/fileExport.ts';
+import { downloadTextFile, exportMessage } from '../utils/fileExport.ts';
 import { LogFRCanvas } from '../components/LogFRCanvas.tsx';
 import type { FRChartViewMode } from '../components/logFrMath.ts';
 import { SoundprintAppIcon, SoundprintAura } from '../components/SoundprintMark.tsx';
@@ -135,15 +135,15 @@ export function MySoundScreen() {
     state.engineStatus.sampleRate,
   ]);
 
-  const handleExportMySoundTarget = () => {
+  const handleExportMySoundTarget = async () => {
     if (!targets || targetRef.isPlaceholder) return;
     const content = buildMySoundTargetTxt(targets.smooth, {
       targetName: targetRef.name,
       targetChecksum: targetChecksum ?? undefined,
       exportedAt: Date.now(),
     });
-    downloadTextFile(buildMySoundTargetFilename(selectedRig), '# My Sound · Smooth · Beta 5.1\n' + content);
-    showToast(t.mySoundScreen.exportTargetToast);
+    const status = await downloadTextFile(buildMySoundTargetFilename(selectedRig), '# My Sound · Smooth\n' + content);
+    showToast(exportMessage(status, locale));
   };
 
   const auraDeltas = useMemo(() => {

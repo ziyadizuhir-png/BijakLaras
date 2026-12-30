@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useI18n } from '../i18n/index.tsx';
-import { isNativePlatform, shareTextFileNatively } from '../native/platform.ts';
+import { downloadTextFile, exportMessage } from '../utils/fileExport.ts';
 import { clearDiagnosticLog, getDiagnosticReport } from './log.ts';
 
 type Snapshot = Parameters<typeof getDiagnosticReport>[0];
@@ -22,16 +22,7 @@ export function DiagnosticPanel({ open, snapshot }: { open: boolean; snapshot: S
     try {
       const filename = 'bijak-laras-bug-log-' + Date.now() + '.json';
       const json = content();
-      if (isNativePlatform()) {
-        // Only share on explicit user interaction.
-        const shared = await shareTextFileNatively(filename, json, 'Bijak Laras · Bug log');
-        if (!shared) setMessage(en ? 'Sharing unavailable. Try Copy log.' : 'Kongsi gagal. Cuba Salin log.');
-      } else {
-        const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-        const a = document.createElement('a');
-        a.href = url; a.download = filename; a.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
+      setMessage(exportMessage(await downloadTextFile(filename, json), locale));
     } catch {
       setMessage(en ? 'Could not export. Try Copy log.' : 'Eksport gagal. Cuba Salin log.');
     } finally {

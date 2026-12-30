@@ -1,3 +1,4 @@
+import { exportMessage } from '../utils/fileExport.ts';
 import { prepareTrack, prepareClip, type PreparedTrack } from '../audio/preparedTrack.ts';
 import { rankTracks, scanTracks, type ListeningSet } from '../audio/rankedLoops.ts';
 import { errorKind, recordDiagnostic } from '../diagnostics/log.ts';
@@ -992,7 +993,7 @@ export interface AppStoreContextValue {
 const AppStoreContext = createContext<AppStoreContextValue | null>(null);
 
 export function AppStoreProvider({ children }: { children: ReactNode }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [state, dispatch] = useReducer(reducer, initialState);
   const [sweepState, setSweepState] = useState<SweepGeneratorState>(INITIAL_SWEEP_STATE);
   const [newIemWizardPreset, setNewIemWizardPreset] = useState<NewIemWizardPreset | null>(null);
@@ -2676,13 +2677,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     try {
       await flushPendingWrites();
       const backup = await exportBackupPayload(getDefaultDatabase());
-      downloadBackupJson(backup);
-      showToast(t.storeToasts.backupDownloaded);
+      showToast(exportMessage(await downloadBackupJson(backup), locale));
     } catch (err) {
       reportStorageError('eksport backup JSON', err);
-      throw err;
     }
-  }, [flushPendingWrites, showToast, reportStorageError, t]);
+  }, [flushPendingWrites, showToast, reportStorageError, locale]);
 
   const applyBackupRestore = useCallback(
     async (backup: BijakLarasBackup, mode: RestoreMode) => {
