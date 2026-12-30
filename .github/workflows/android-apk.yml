@@ -19,8 +19,6 @@ jobs:
     # PRs use a disposable key, never the permanent signing secrets.
     if: github.ref == 'refs/heads/test/permanent-android-signing'
     runs-on: ubuntu-latest
-    env:
-      ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/bijak-laras-release.jks
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,7 +34,9 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Set monotonic version code
-        run: echo "BIJAK_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+        run: |
+          echo "BIJAK_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/bijak-laras-release.jks" >> "$GITHUB_ENV"
 
       - run: npm ci
       - run: npm run typecheck
@@ -64,7 +64,7 @@ jobs:
           echo "ANDROID_SIGNING_SHA256=$fp" >> "$GITHUB_ENV"
 
       - name: Load permanent signing credentials (main only)
-        if: false
+        if: ${{ false }}
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -120,7 +120,7 @@ jobs:
         run: rm -f "$ANDROID_KEYSTORE_PATH"
 
       - name: Upload permanent-signed APK
-        if: false
+        if: ${{ false }}
         uses: actions/upload-artifact@v4
         with:
           name: BijakLaras-release-${{ env.BIJAK_VERSION_CODE }}
