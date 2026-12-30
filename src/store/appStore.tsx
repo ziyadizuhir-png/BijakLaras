@@ -32,7 +32,7 @@ import type {
 } from '../types/index.ts';
 import {
   buildStartingLayer0,
-  clampLayerBFilter,
+  editLayerBFilter,
   computeBaseResponseAcrossBand,
   computeBaseResponseAtFc,
   personalTargets,
@@ -695,10 +695,7 @@ function reducer(state: AppState, action: Action): AppState {
       // stale snapshots stay intact until explicit confirmation (`MARK_LAYER_B_REVIEWED`).
       const nextLayerB = state.layerB.map((f) => {
         if (f.id !== action.id) return f;
-        return clampLayerBFilter({
-          ...f,
-          ...action.patch,
-        });
+        return editLayerBFilter(f, action.patch);
       });
       return {
         ...state,
@@ -2284,16 +2281,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         return;
       }
       const restart = options?.restartFromWindowStart === true;
+      const whole = preset === 'full' && (!listeningSet || listeningSet.whole);
+      const win = whole ? { startSec: 0, endSec: null } : state.loopWindows?.[preset];
+      if (!win || !engine.setLoopWindow(win.startSec, win.endSec, restart)) return;
       dispatch({ type: 'SET_LOOP_PRESET', preset });
-      if (preset === 'full' && (!listeningSet || listeningSet.whole)) {
-        engine.setLoopWindow(0, null, restart);
-        return;
-      }
-      const win = state.loopWindows?.[preset];
-      if (win) {
-        engine.setLoopWindow(win.startSec, win.endSec, restart);
-        dispatch({ type: 'SET_CURRENT_TIME', sec: engine.getCurrentTimeSec() });
-      }
+      dispatch({ type: 'SET_CURRENT_TIME', sec: engine.getCurrentTimeSec() });
     },
     [state.track, state.loopAnalyzing, state.loopWindows, listeningSet, showToast, t],
   );
@@ -2316,8 +2308,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         ...state.loopWindows,
         [preset]: shifted,
       };
+      if (!engine.setLoopWindow(shifted.startSec, shifted.endSec)) return;
       dispatch({ type: 'SET_LOOP_WINDOWS', windows: nextWindows, analyzing: false });
-      engine.setLoopWindow(shifted.startSec, shifted.endSec);
       dispatch({ type: 'SET_CURRENT_TIME', sec: engine.getCurrentTimeSec() });
       void updatePersistedReferenceLoopWindows(state.track.name, nextWindows);
     },

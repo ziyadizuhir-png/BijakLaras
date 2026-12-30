@@ -835,12 +835,15 @@ export class BijakLarasAudioEngine {
     startSec: number,
     endSec: number | null,
     restartFromWindowStart: boolean = false,
-  ): void {
+  ): boolean {
+    // Prepared clips contain no whole-song PCM. The caller must load the file
+    // before requesting a whole track. Reject atomically to keep UI in sync.
+    if (!this.audioBuffer || (this.prepared && endSec === null)) return false;
     const currentPos = this.getCurrentTimeSec();
     const duration = this.songDuration;
     if (this.prepared) {
       const clip = Object.values(this.prepared.clips).find(c => c.startSec === startSec && c.endSec === endSec);
-      if (!clip) return;
+      if (!clip) return false;
       this.audioBuffer = clip.buffer;
       this.activeSpectrumWeights = clip.weights;
     }
@@ -849,8 +852,6 @@ export class BijakLarasAudioEngine {
       endSec !== null && endSec > this.loopStartSec
         ? Math.min(endSec, duration > 0 ? duration : endSec)
         : null;
-
-    if (!this.audioBuffer) return;
 
     if (!this.prepared) this.recomputeActiveSpectrumWeights();
     if (!this.refinementHeadroomLocked) {
@@ -868,6 +869,7 @@ export class BijakLarasAudioEngine {
       this.playOffsetSec = this.loopStartSec;
       this.mediaSession.setPosition({ duration, position: this.playOffsetSec });
     }
+    return true;
   }
 
   public setTrackNormalizeEnabled(enabled: boolean): void {

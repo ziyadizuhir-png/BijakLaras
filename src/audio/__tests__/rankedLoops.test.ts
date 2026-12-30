@@ -64,6 +64,9 @@ it('reuses prepared clips and weights with song-relative times, without a decode
   expect(engine.getCurrentTimeSec()).toBeCloseTo(1 + prepared.clips.bass.buffer.duration - .001, 5);
   engine.seek(-3);
   expect(engine.getCurrentTimeSec()).toBe(1);
-  engine.setLoopWindow(2, 3, true);
+  expect(engine.setLoopWindow(0, null, true)).toBe(false);
+  expect(engine.getAudioBuffer()).toBe(prepared.clips.bass.buffer);
+  expect(engine.getCurrentTimeSec()).toBe(1);
+  expect(engine.setLoopWindow(2, 3, true)).toBe(true);
   expect(engine.getAudioBuffer()).toBe(prepared.clips.full.buffer);
 });

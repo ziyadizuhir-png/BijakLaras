@@ -24,7 +24,7 @@ public class ExportFilesPlugin extends Plugin {
     @PluginMethod
     public void save(PluginCall call) {
         String name = call.getString("filename");
-        if (name == null || !name.matches("[a-zA-Z0-9_-][a-zA-Z0-9_.-]*[.](txt|json)")
+        if (name == null || name.contains("..") || !name.matches("[a-zA-Z0-9_-][a-zA-Z0-9_.-]*[.](txt|json)")
                 || call.getString("content") == null) {
             call.reject("Invalid export");
             return;

@@ -56,7 +56,7 @@ Helaian **Peak & Dip** direka untuk kegunaan satu tangan tanpa *scroll* ulang-al
 
 ### 5. Ujian Buta A/B (Pilihan) & Enjin Statistik `My Sound`
 - **Blind A/B Bebas Penalti (Bukan Wajib):** Ujian buta A/B berfungsi sebagai pengesahan pendengaran pilihan tanpa mengenakan penalti pemberat terhadap sesi biasa. Menyokong 5 pusingan berimbangan & rawak + **1 catch trial**, potongan Smart Loop automatik, tempoh dengar minimum **3.0 saat** per slot, pilihan **Tiada Beza**, serta padanan kelantangan `Auto` (K-Weighting) diwajibkan sepanjang Blind A/B dan ABX. Tetapan pengguna (`Auto` / `Off` / `Manual`) dipulihkan selepas selesai, langkau atau tutup sheet; trim manual dikekalkan.
-- **Enjin Statistik `My Sound` (Coverage-Aware):** Menggunakan **Huber Robust Averaging**, **Effective Sample Size ($N_{\text{eff}}$)**, **Unbiased Weighted Standard Deviation (Bessel)**, **Coverage-Aware Confidence Band** (tidak pernah melaporkan keyakinan tinggi di luar julat pengukuran sebenar `minMeasuredHz..maxMeasuredHz`), **Leave-One-Out Cross-Validation (LOOCV)**, **Circular Learning Protection**, dan deduplikasi peringkat IEM (mengasingkan `Layer B`, sesi legasi JM-1, dan `listeningTrimDb` sepenuhnya).
+- **Enjin Statistik `My Sound` (Coverage-Aware):** Menggunakan **Huber Robust Averaging**, **Effective Sample Size ($N_{\text{eff}}$)**, **Unbiased Weighted Standard Deviation (Bessel)**, **Coverage-Aware Confidence Band** (tidak pernah melaporkan keyakinan tinggi di luar julat pengukuran sebenar `minMeasuredHz..maxMeasuredHz`), **Leave-One-Out Cross-Validation (LOOCV)**, **Circular Learning Protection**, dan deduplikasi peringkat IEM (mengasingkan `Layer B` daripada statistik tonal, mengecualikan sesi legasi JM-1, dan `listeningTrimDb` sepenuhnya).
 
 ### 6. Keupayaan Natif Android (Capacitor 8)
 Apabila dibina sebagai aplikasi Android (tanpa menjejaskan Web/PWA):
@@ -73,7 +73,7 @@ Apabila dibina sebagai aplikasi Android (tanpa menjejaskan Web/PWA):
 | **Antaramuka** | Vite + React 19 + TypeScript (Strict) + Tailwind CSS 4 (*Soundprint / Quiet Precision*) |
 | **Enjin DSP** | Pure TypeScript (`48 PPO`, RBJ Biquad, Midband Median AutoEQ, L/R Averager, Hybrid + Adaptive Consolidator `cd-rbj-v1.2`, ITU-R BS.1770-4 K-Weighting, Coverage-Aware Huber + LOOCV My Sound) |
 | **Enjin Audio** | Web Audio API + AudioWorklet **Cytomic TPT SVF (`Float64Array`)**, Shared Post-EQ Bus, Track Loudness Trim, Log Master Volume, Limiter, Smart Loop Web Worker (Anti-Sine Vocal Guard) |
-| **Storan & Natif** | IndexedDB (`Dexie.js`) + Capacitor 8 Android Shell (`AudioGuard` API 33+, Zero-Base64 Streaming Reference Track, Filesystem Mirror, Share, Haptics, KeepAwake, StatusBar) |
+| **Storan & Natif** | IndexedDB (`Dexie.js`) + Capacitor 8 Android Shell (`AudioGuard` API 33+, Zero-Base64 Streaming Reference Track, Filesystem Mirror, Downloads, Haptics, KeepAwake, StatusBar) |
 | **Ujian Unit** | Vitest (ujian automatik meliputi DSP, TPT SVF, Audio, DB/Backup, Native Mirror, MVIP Audit Regressions, dan i18n `ms`/`en`) |
 
 ---
@@ -126,11 +126,15 @@ Sentiasa mulakan ujian *sweep* atau *warble* pada paras kelantangan rendah. Apli
 
 Dilesenkan di bawah [MIT License](./LICENSE).
 
-### Beta 5 · Smart Loop dan My Sound
+### Smart Loop dan My Sound
 
 Pilih hingga tiga fail serentak. Set berbilang lagu kekal dalam sesi semasa. Buka **Lagu dimuatkan** untuk nama dan ranking setiap kategori. Full ialah petikan seimbang. Lagu penuh dan anjakan manual boleh membaca semula fail. Seret untuk pratonton kedudukan dalam loop dan lepaskan untuk seek sekali.
 
-- **Smooth** ialah sasaran eksport 48 PPO dan input AutoEQ, dengan redaman keyakinan tambahan untuk IEM baharu. **Raw** memaparkan preference sebelum smoothing. **Realized** mengekalkan anggaran respons selepas Layer 0 dan A. Jalur ±σ menunjukkan variasi respons antara IEM, bukan jaminan ketepatan.
+- **Smooth** ialah sasaran eksport 48 PPO. AutoEQ menggunakan pelicinan sama dengan pemberat berasingan untuk tona dan resonans. **Raw** memaparkan preference sebelum smoothing. **Realized** mengekalkan anggaran respons selepas Layer 0 dan A. Jalur ±σ untuk Raw dan Smooth menunjukkan variasi tonal sebelum potongan peak dan pelicinan. Realized menunjukkan variasi respons IEM.
 - Bagi sesi IEF, gunakan respons Layer A relatif kepada 1 kHz. Sesi bermula daripada My Sound tiada salinan lengkap sasaran permulaan dalam backup. Gunakan anggaran respons Layer 0 bersama FR asal dan kurangkan sumbangannya antara 8 dan 10 kHz. Gaussian pada delta beralih daripada 1/6 ke 1/3, 1/2 dan 1 oktaf. Ini parameter eksperimen.
-- **Personal Resonance** menyenaraikan peak atau dip aktif sejenis dalam 1/6 oktaf pada sekurang-kurangnya dua IEM berbeza dalam rig sama. Semak semula fit. Beta 5.1 memasukkan purata respons potongan peak yang berulang sebelum smoothing. Dip kekal setempat. Semasa refit, peak aktif bertindih dikecualikan daripada sasaran AutoEQ untuk mengelakkan potongan berganda.
+- **Personal Resonance** menyenaraikan peak atau dip aktif sejenis dalam 1/6 oktaf pada sekurang-kurangnya dua IEM berbeza dalam rig sama. Smooth dan eksport memasukkan purata potongan peak berulang, termasuk yang sementara. Dip kekal setempat. Semasa refit, peak aktif bertindih dikecualikan daripada sasaran AutoEQ untuk mengelakkan potongan berganda.
 - Diagnostik mengukur masa decode, analisis, persediaan dan penukaran dalam aplikasi. Saiz cache mengira PCM dan spektrum petikan sahaja. Masa ke output fizikal dan jumlah RAM Android tidak diukur.
+
+- **AutoEQ** memerlukan dua IEM bebas yang sepadan. Pada 6 kHz ke atas, kedua-duanya mesti disahkan melalui Re-Seat. Edit frekuensi, gain atau Q membatalkan pengesahan tersebut. Sesi yang hanya menerima My Sound tanpa pelarasan bermakna tidak mengesahkan dirinya sendiri.
+- **Pemberat eksperimen** untuk 2 / 3+ IEM ialah 60% / 100% bagi peak disahkan, atau 25% / 60% bagi peak sementara di bawah 6 kHz. Darabkan dengan bahagian IEM yang menyokong peak dalam kalangan IEM yang meliputi julatnya. Selepas dua pengesahan, hanya potongan disahkan digunakan untuk AutoEQ. Ini bukan kebarangkalian klinikal.
+- **Eksport Android** disimpan dalam Downloads/BijakLaras pada Android 10 ke atas. Versi lebih lama membuka pemilih lokasi. Jika berpindah daripada APK beta, eksport sandaran JSON dahulu dan pulihkan dalam aplikasi stabil yang dipasang berasingan.

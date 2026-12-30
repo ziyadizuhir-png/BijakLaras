@@ -567,7 +567,7 @@ export function computeMySound(
 }
 
 /**
- * Produces a confidence-dampened target curve for auto-tuning a brand-new IEM toward My Sound:
+ * Dampen tonal preference only. Resonance has its own evidence weight.
  *  - 'high' confidence   : 1.00 * meanDelta
  *  - 'medium' confidence : 0.60 * meanDelta
  *  - 'low' confidence    : 0.00 if iemCount < 2, else 0.25 * meanDelta
@@ -588,7 +588,9 @@ export function computeDampenedTarget(mySoundResult: MySoundResult): FRCurve {
     } else {
       factor = iemCount < 2 ? DAMPEN_FACTOR_LOW_SINGLE_IEM : DAMPEN_FACTOR_LOW_MULTI_IEM;
     }
-    raw[i] = (baseTarget[i] ?? 0) + factor * (meanDelta[i] ?? 0);
+    const tonal = mySoundResult.autoEq?.tonal[i] ?? meanDelta[i] ?? 0;
+    const resonance = mySoundResult.autoEq?.resonance[i] ?? 0;
+    raw[i] = (baseTarget[i] ?? 0) + factor * tonal + resonance;
   }
 
   const normalized = normalizeAtFrequency(freqs, raw, DEFAULT_REF_HZ);
@@ -761,7 +763,7 @@ export function personalTargets(
     valid.some((s) => f >= (s.rawFR.minMeasuredHz ?? 20) && f <= (s.rawFR.maxMeasuredHz ?? 20000)),
   );
   const sharedCut = new Float64Array(freqs.length);
-  // Keep measured spread and existing confidence gates even when sliders agree.
+  const transferCut = new Float64Array(freqs.length);
   const marks = valid
     .flatMap((s) =>
       s.layerB
@@ -770,6 +772,7 @@ export function personalTargets(
         .map((b) => ({
           filter: b,
           weight: computeEffectiveSessionContribution(s).effectiveWeight,
+          independent: computeEffectiveSessionContribution(s).countsAsIndependentVerified,
           min: s.rawFR.minMeasuredHz ?? 20,
           max: s.rawFR.maxMeasuredHz ?? 20000,
           id: s.iemId,
@@ -793,38 +796,69 @@ export function personalTargets(
       const high = band[j - 1]!.fc;
       const overlaps = localFilters.some(f => f.enabled && f.gain < 0 &&
         f.fc >= low / 2 ** (1/6) && f.fc <= high * 2 ** (1/6));
-      const group = band.slice(i,j);
+      const group = band.slice(i, j);
       const commonLow = Math.max(...group.map(m => m.min));
       const commonHigh = Math.min(...group.map(m => m.max));
       const applied = kind === 'peak' && !overlaps && low >= commonLow && high <= commonHigh;
-      if (applied) {
-        // Average each IEM's responses first. Repeated marks cannot amplify its vote.
+      const eligible = valid.filter(s => (s.rawFR.minMeasuredHz ?? 20) <= low &&
+        (s.rawFR.maxMeasuredHz ?? 20000) >= high).length;
+
+      // A My Sound seed accepted unchanged cannot corroborate itself.
+      const independent = group.filter(m => m.independent);
+      const verified = independent.filter(m => m.filter.reSeatVerified === true);
+      const verifiedCount = new Set(verified.map(m => m.id)).size;
+      const confirmed = verifiedCount >= 2;
+      const evidence = confirmed ? verified : independent;
+      const support = new Set(evidence.map(m => m.id)).size;
+      // Use the upper edge for groups straddling 6 kHz. Never let other IEMs'
+      // tonal agreement turn a provisional treble mark into an AutoEQ cut.
+      const canTransfer = applied && support >= 2 && (high < 6000 || confirmed);
+      const strength = confirmed
+        ? (support >= 3 ? DAMPEN_FACTOR_HIGH : DAMPEN_FACTOR_MEDIUM)
+        : (support >= 3 ? DAMPEN_FACTOR_MEDIUM : DAMPEN_FACTOR_LOW_MULTI_IEM);
+      const autoEqWeight = canTransfer ? strength * support / eligible : 0;
+
+      function addEnvelope(marks: typeof group, envelope: Float64Array, scale: number) {
+        // Each IEM gets one vote, even with multiple marks in this group.
         const votes = new Map<string, typeof group>();
-        for (const mark of group) {
+        for (const mark of marks) {
           const vote = votes.get(mark.id) ?? [];
           vote.push(mark);
           votes.set(mark.id, vote);
         }
         const responses = Array.from(votes.values(), vote => ({
           weight: vote[0]!.weight,
-          db: cascadeMagnitudeDb(vote.map(m => m.filter), freqs, sr).map(v => v/vote.length),
+          db: cascadeMagnitudeDb(vote.map(m => m.filter), freqs, sr).map(v => v / vote.length),
         }));
         const weights = responses.map(r => r.weight);
-        freqs.forEach((f,k) => {
+        freqs.forEach((f, k) => {
           if (f < commonLow || f > commonHigh) return;
           const cut = computeRobustWeightedMean(responses.map(r => r.db[k]!), weights);
-          // Use the deeper envelope where adjacent groups overlap, never stack cuts.
-          sharedCut[k] = Math.min(sharedCut[k]!,cut);
+          envelope[k] = Math.min(envelope[k]!, scale * cut);
         });
       }
-      patterns.push({ kind, low, high, count, applied });
+      if (applied) addEnvelope(group, sharedCut, 1);
+      if (autoEqWeight > 0) addEnvelope(evidence, transferCut, autoEqWeight);
+      patterns.push({ kind, low, high, count, applied, eligible, verifiedCount, autoEqWeight });
       i = j;
     }
   }
   const normalizedCut = normalizeAtFrequency(freqs, sharedCut);
   const delta = preference.meanDelta.map((v,i) => covered[i] ? v + normalizedCut[i]! : 0);
-  const raw = { ...realized, meanDelta: delta, mySound: base.spl.map((v,i) => v + delta[i]!) };
+  // σ and confidence describe tonal preference before the recurring cuts.
+  // Keep the original count metadata, including excluded legacy sessions.
+  const raw = {
+    ...preference,
+    totalDeduplicatedCount: realized.totalDeduplicatedCount,
+    excludedLegacyCount: realized.excludedLegacyCount,
+    meanDelta: delta,
+    mySound: base.spl.map((v,i) => v + delta[i]!),
+  };
   const meanDelta = smoothPreference(freqs, delta, covered);
-  const smooth = { ...raw, meanDelta, mySound: base.spl.map((v,i) => v + meanDelta[i]!) };
+  const autoEq = {
+    tonal: smoothPreference(freqs, preference.meanDelta, covered),
+    resonance: smoothPreference(freqs, normalizeAtFrequency(freqs, transferCut), covered),
+  };
+  const smooth = { ...raw, meanDelta, mySound: base.spl.map((v,i) => v + meanDelta[i]!), autoEq };
   return { raw, smooth, realized, patterns };
 }

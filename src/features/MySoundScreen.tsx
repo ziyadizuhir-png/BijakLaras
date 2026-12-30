@@ -403,24 +403,38 @@ export function MySoundScreen() {
                 <span className="truncate">
                   ━ {t.mySoundScreen.legendMySound} &nbsp; ┄ {t.mySoundScreen.legendBaseTarget}
                 </span>
-                <span className="shrink-0 text-[var(--color-verified)]">± σ · IEM</span>
+                <span className="shrink-0 text-[var(--color-verified)]">± σ · {curve === 'realized' ? 'IEM' : 'Tonal'}</span>
               </div>
             </section>
 
             <p className="text-xs text-[var(--color-text-muted)]">
-              {locale==='ms' ? 'Jalur menunjukkan variasi respons IEM sebelum Peak & Dip. Eksport dan AutoEQ menggunakan Smooth.' :
-                'Band shows IEM response spread before Peak & Dip. Export and AutoEQ use Smooth.'}
+              {curve === 'realized'
+                ? (locale === 'ms' ? 'Jalur menunjukkan variasi respons IEM sebelum Peak & Dip.' : 'The band shows IEM response spread before Peak & Dip.')
+                : (locale === 'ms' ? 'Jalur dan keyakinan tonal dikira sebelum potongan peak berulang.' : 'Spread and tonal confidence are calculated before recurring peak cuts.')}
+              {' '}{locale === 'ms' ? 'Eksport menggunakan Smooth. AutoEQ menimbang tona dan peak secara berasingan.' : 'Export uses Smooth. AutoEQ weights tone and peaks separately.'}
             </p>
             {!!targets?.patterns.length && <details className="rounded-2xl bg-[var(--color-surface-1)] px-4 text-sm">
               <summary className="py-3 cursor-pointer">Personal Resonance · {targets.patterns.length}</summary>
-              {targets.patterns.map(p=><div key={p.kind+p.low} className="flex justify-between py-1">
-                <span className="capitalize">{p.kind} · {Math.round(p.low)}–{Math.round(p.high)} Hz
-                  {p.applied && <span className="block text-xs text-[var(--color-verified)]">{locale==='ms' ? 'Termasuk dalam My Sound' : 'Included in My Sound'}</span>}
-                </span><span>{p.count} IEM</span>
+              {targets.patterns.map(p => <div key={p.kind+p.low} className="py-2">
+                <div className="flex flex-wrap justify-between gap-x-2">
+                  <span className="capitalize">{p.kind} · {Math.round(p.low)}–{Math.round(p.high)} Hz</span>
+                  <span>{p.count} IEM</span>
+                </div>
+                {p.applied && <div className="mt-1 text-xs text-[var(--color-text-muted)]">
+                  <span className={p.verifiedCount >= 2 ? 'text-[var(--color-verified)]' : 'text-[var(--color-caution)]'}>
+                    {p.verifiedCount >= 2
+                      ? (locale === 'ms' ? 'Disahkan' : 'Verified')
+                      : (locale === 'ms' ? 'Sementara' : 'Provisional')}
+                  </span>
+                  {' · '}Re-Seat {p.verifiedCount}/{p.eligible} IEM
+                  <div>{p.autoEqWeight > 0
+                    ? (locale === 'ms' ? 'Termasuk dalam Smooth dan AutoEQ' : 'Included in Smooth and AutoEQ')
+                    : (locale === 'ms' ? 'Smooth sahaja · AutoEQ dimatikan untuk peak ini' : 'Smooth only · AutoEQ off for this peak')}</div>
+                </div>}
               </div>)}
-              <p className="pb-4 pt-2 text-xs text-[var(--color-text-muted)]">{locale==='ms'
-                ? 'My Sound mengambil purata potongan peak berulang. Dip hanya dipaparkan. Semak semula selepas memasang IEM.'
-                : 'My Sound averages recurring peak cuts. Dips are shown for reference only. Recheck after reseating.'}</p>
+              <p className="py-3 text-xs text-[var(--color-text-muted)]">{locale === 'ms'
+                ? 'Untuk peak 6 kHz ke atas, pasang semula dan sahkan peak pada dua IEM berbeza sebelum AutoEQ menggunakannya. Dip kekal pada IEM asal.'
+                : 'At 6 kHz and above, re-seat and verify the peak on two different IEMs before AutoEQ uses it. Dips stay on the original IEM.'}</p>
             </details>}
             {/* Actions: AutoEQ New IEM toward My Sound + Optional Export Target (.txt) */}
             <section className="space-y-2 pt-0.5">

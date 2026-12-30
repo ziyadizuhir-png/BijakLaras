@@ -273,6 +273,8 @@ describe('Phase 1 Audio Engine Integrity: Decode Cancellation, Atomic Routing & 
     // With restartFromWindowStart = true (used by Blind A/B auto-excerpt), jumps cleanly to 30
     engine.setLoopWindow(30, 42, true);
     expect(engine.getCurrentTimeSec()).toBe(30);
+    expect(engine.setLoopWindow(0, null, true)).toBe(true);
+    expect(engine.getCurrentTimeSec()).toBe(0);
   });
 
   it('preserves all 13 tonal filters (10-band Layer 0 + 3 Layer A biquads) in 16-slot tonal rack', () => {
