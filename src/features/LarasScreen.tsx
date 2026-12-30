@@ -1,5 +1,5 @@
 import {
-  useCallback,
+  useState,
   useMemo,
   useRef,
   type ChangeEvent,
@@ -56,7 +56,7 @@ export function LarasScreen() {
     togglePlayPause,
     seekTrack,
   } = useAppStore();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const seekRailRef = useRef<HTMLDivElement | null>(null);
@@ -68,38 +68,36 @@ export function LarasScreen() {
     else if (files.length) await selectRankedLoop('full', 0, false, files);
   };
 
-  const seekFromClientX = useCallback(
-    (clientX: number) => {
-      const rail = seekRailRef.current;
-      if (!rail || !state.track || state.track.durationSec <= 0) return;
-      const rect = rail.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      seekTrack(ratio * state.track.durationSec);
-    },
-    [state.track, seekTrack],
-  );
-
-  const handleSeekPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (!state.track) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    seekFromClientX(e.clientX);
-  };
-
-  const handleSeekPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-    seekFromClientX(e.clientX);
-  };
-
-  const handleSeekPointerUp = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-  };
-
   const duration = state.track?.durationSec ?? 0;
-  const progressRatio = duration > 0 ? Math.max(0, Math.min(1, state.currentTimeSec / duration)) : 0;
-  const progressPct = progressRatio * 100;
+  const activeWin =
+    (state.activeLoopPreset !== 'full' || (listeningSet && !listeningSet.whole)) && state.loopWindows && duration > 0
+      ? state.loopWindows[state.activeLoopPreset]
+      : null;
+  const [preview, setPreview] = useState<number | null>(null);
+  const start = activeWin?.startSec ?? 0;
+  const end = activeWin?.endSec ?? duration;
+  const position = preview ?? state.currentTimeSec;
+  const progressRatio = end > start ? Math.max(0,Math.min(1,(position-start)/(end-start))) : 0;
+  const progressPct = progressRatio*100;
+  const timeAt = (e: PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const fraction = Math.max(0,Math.min(1,(e.clientX-rect.left)/Math.max(1,rect.width)));
+    return start + fraction*(end-start);
+  };
+  const handleSeekPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (!state.track || !e.isPrimary || rankedBusy || e.button!==0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setPreview(timeAt(e));
+  };
+  const handleSeekPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) setPreview(timeAt(e));
+  };
+  const handleSeekPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    e.currentTarget.releasePointerCapture(e.pointerId);
+    setPreview(null);
+    if (!rankedBusy) seekTrack(timeAt(e));
+  };
 
   const handleSeekKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!state.track || duration <= 0) return;
@@ -113,9 +111,9 @@ export function LarasScreen() {
     } else if (e.key === 'PageDown') {
       nextSec = Math.max(0, state.currentTimeSec - 15);
     } else if (e.key === 'Home') {
-      nextSec = 0;
+      nextSec = start;
     } else if (e.key === 'End') {
-      nextSec = duration;
+      nextSec = end;
     }
     if (nextSec !== null) {
       e.preventDefault();
@@ -123,33 +121,20 @@ export function LarasScreen() {
     }
   };
 
-  // Smart Loop highlight window on the dot-matrix waveform when Bass / Vocal / Treble is active
-  const activeWin =
-    (state.activeLoopPreset !== 'full' || (listeningSet && !listeningSet.whole)) && state.loopWindows && duration > 0
-      ? state.loopWindows[state.activeLoopPreset]
-      : null;
-  const loopStartCol = activeWin
-    ? Math.max(0, Math.floor((activeWin.startSec / duration) * WAVE_COLS))
-    : 0;
-  const loopEndCol = activeWin
-    ? Math.min(WAVE_COLS - 1, Math.ceil((activeWin.endSec / duration) * WAVE_COLS))
-    : WAVE_COLS - 1;
   const playCol = state.track ? Math.min(WAVE_COLS - 1, Math.floor(progressRatio * WAVE_COLS)) : -1;
 
   const waveformDots = useMemo(() => {
     const items: Array<{ cx: number; cy: number; r: number; fill: string }> = [];
     for (let x = 0; x < WAVE_COLS; x++) {
       const h = WAVE_HEIGHTS[x]!;
-      const inLoop = x >= loopStartCol && x <= loopEndCol;
+
       const isHead = x === playCol;
       const isPast = playCol >= 0 && x < playCol;
       const fill = isHead
         ? '#FF4D3D'
-        : isPast && inLoop
+        : isPast
           ? '#121216'
-          : inLoop
-            ? 'rgba(15,16,20,0.48)'
-            : 'rgba(15,16,20,0.17)';
+          : 'rgba(15,16,20,0.48)';
       const r = isHead ? 2.1 : 1.5;
       for (let y = -h; y <= h; y++) {
         items.push({
@@ -161,7 +146,7 @@ export function LarasScreen() {
       }
     }
     return items;
-  }, [loopStartCol, loopEndCol, playCol]);
+  }, [playCol]);
 
   const loopPills: Array<{ id: LoopPreset; label: string }> = LOOP_PRESET_ORDER.map((id) => ({
     id,
@@ -218,7 +203,7 @@ export function LarasScreen() {
                 {state.track ? (
                   <>
                     <span className="shrink-0">
-                      {listeningSet && `0${listeningSet.tracks.indexOf(listeningSet.current) + 1} / 0${listeningSet.tracks.length} · `}
+                      {rankedBusy || state.loopAnalyzing ? t.laras.preparing : state.isPlaying ? (locale==='ms' ? 'Dimainkan' : 'Playing') : (locale==='ms' ? 'Sedia' : 'Ready')}{' · '}
                       {srKhz} KHZ <span className="sr-only">· {engineModeLabel}</span>
                     </span>
                     {state.nativeAudioRoute && (
@@ -301,13 +286,14 @@ export function LarasScreen() {
             aria-valuenow={Math.round(progressPct)}
             aria-valuetext={
               duration > 0
-                ? `${formatTimeSec(state.currentTimeSec)} / ${formatTimeSec(duration)}`
+                ? `${formatTimeSec(position)} / ${formatTimeSec(end)}`
                 : '0:00 / 0:00'
             }
             onPointerDown={handleSeekPointerDown}
             onPointerMove={handleSeekPointerMove}
             onPointerUp={handleSeekPointerUp}
-            onPointerCancel={handleSeekPointerUp}
+            onPointerCancel={() => setPreview(null)}
+            onLostPointerCapture={() => setPreview(null)}
             onKeyDown={handleSeekKeyDown}
             style={{ touchAction: 'none' }}
             className={`pt-1 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)] rounded-lg ${
@@ -331,13 +317,13 @@ export function LarasScreen() {
           {/* Track Timestamps (tabular monospace) */}
           <div className="flex items-center justify-between -mt-0.5">
             <span className="font-mono text-[10px] tracking-[0.06em] tabular-nums text-[var(--color-text-muted)]">
-              {formatTimeSec(state.currentTimeSec)}
+              {formatTimeSec(position)}
             </span>
             {activeWin && <span className="font-mono text-xs">
               ↻ {formatTimeSec(activeWin.startSec)} – {formatTimeSec(activeWin.endSec)}
             </span>}
             <span className="font-mono text-[10px] tracking-[0.06em] tabular-nums text-[var(--color-text-muted)]">
-              {formatTimeSec(duration)}
+              {formatTimeSec(end)}
             </span>
           </div>
 
@@ -345,9 +331,9 @@ export function LarasScreen() {
 
         {listeningSet && (
           <details className="rounded-2xl bg-[var(--color-surface-1)] px-3">
-            <summary className="cursor-pointer py-3 text-sm">
+            <summary className="cursor-pointer py-3 text-sm min-h-11">
               {t.laras.trackSet} · <b>{listeningSet.tracks.length}/3</b>
-              <span className="float-right font-mono">{loopPills.find(p => p.id === listeningSet.category)?.label}</span>
+              <span className="float-right font-mono">{!listeningSet.whole && <>#{listeningSet.ranks[listeningSet.category]+1} · </>}{listeningSet.whole ? t.laras.wholeTrack : loopPills.find(p => p.id === listeningSet.category)?.label}</span>
             </summary>
             {listeningSet.tracks.map((track, index) => {
               const rank = rankTracks(listeningSet.tracks, listeningSet.category).indexOf(track);
@@ -356,7 +342,7 @@ export function LarasScreen() {
                   aria-pressed={track === listeningSet.current}
                   className="flex w-full items-center gap-3 min-h-11 text-left text-sm aria-pressed:text-[var(--color-signal)]"
                   onClick={() => void selectRankedLoop(listeningSet.category, rank)}>
-                  <span>0{index + 1}</span>
+                  <span>{track===listeningSet.current ? (state.isPlaying ? '▶' : '●') : '0'+(index+1)}</span>
                   <span className="flex-1 break-all">{track.file.name}</span>
                   <span>#{rank + 1}</span>
                 </button>

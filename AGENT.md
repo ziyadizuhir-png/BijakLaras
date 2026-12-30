@@ -48,3 +48,6 @@ Read the complete SKILL.md at the relevant path before working. These are portab
 | [.agents/skills/release/SKILL.md](.agents/skills/release/SKILL.md) | versions, signing, CI, APK publish |
 
 Read README.md for public usage and docs/ANDROID-SIGNING.md for release procedures. Inspect source rather than copying numbers from historical instructions.
+
+## Beta 5 regression checks
+Keep Smooth export and the input to confidence-dampened AutoEQ aligned. Compare Raw and Realized separately. Exercise three imports, repeated category/rank switches, drag release, cancellation, cache timing and JSON restore. Use synthetic audio and keep owner backups out of Git.

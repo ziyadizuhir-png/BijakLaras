@@ -262,6 +262,11 @@ export class BijakLarasAudioEngine {
   }
 
   private audioBuffer: AudioBuffer | null = null;
+  private fadingSource: AudioBufferSourceNode | null = null;
+  private envelope: GainNode | null = null;
+  private playbackSpan = 0;
+  private playRequest = 0;
+  private spectra = new Map<string, Float64Array | null>();
   private sourceNode: AudioBufferSourceNode | null = null;
   private isPlaying = false;
   private playOffsetSec = 0;
@@ -360,22 +365,28 @@ export class BijakLarasAudioEngine {
     return this.activeSpectrumWeights;
   }
 
+  private spectrumFor(start: number, end: number | null) {
+    if (!this.audioBuffer) return null;
+    const audio = this.audioBuffer;
+    const key = start + '/' + end;
+    const hit = this.spectra.has(key);
+    if (!hit) {
+      const channels = Array.from({length:audio.numberOfChannels}, (_,i)=>audio.getChannelData(i));
+      if (this.spectra.size >= 32) this.spectra.delete(this.spectra.keys().next().value!);
+      this.spectra.set(key, computeAudioSpectrumWeights(channels,audio.sampleRate,this.eqState.freqs,start,end));
+    }
+    recordDiagnostic('loop.cache',{hit});
+    return this.spectra.get(key) ?? null;
+  }
+
+  public prepareSpectra(windows: Record<'bass'|'vocal'|'treble', {startSec:number;endSec:number}>) {
+    for (const key of ['bass','vocal','treble'] as const) {
+      this.spectrumFor(windows[key].startSec, windows[key].endSec);
+    }
+  }
+
   private recomputeActiveSpectrumWeights(): void {
-    if (!this.audioBuffer) {
-      this.activeSpectrumWeights = null;
-      return;
-    }
-    const channels: Float32Array[] = [];
-    for (let ch = 0; ch < this.audioBuffer.numberOfChannels; ch++) {
-      channels.push(this.audioBuffer.getChannelData(ch));
-    }
-    this.activeSpectrumWeights = computeAudioSpectrumWeights(
-      channels,
-      this.audioBuffer.sampleRate,
-      this.eqState.freqs,
-      this.loopStartSec,
-      this.loopEndSec,
-    );
+    this.activeSpectrumWeights = this.spectrumFor(this.loopStartSec,this.loopEndSec);
   }
 
   /**
@@ -557,7 +568,7 @@ export class BijakLarasAudioEngine {
     const clip = track.clips[key];
     const { durationSec, sampleRate, trimDb, peakDb } = track;
     const playing = this.isPlaying;
-    this.stopSourceNode();
+    this.spectra.clear();
     this.prepared = track;
     this.audioBuffer = clip.buffer;
     this.playOffsetSec = this.loopStartSec = clip.startSec;
@@ -610,7 +621,9 @@ export class BijakLarasAudioEngine {
 
     let decoded: AudioBuffer;
     try {
+      const started = performance.now();
       decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+      recordDiagnostic('audio.decode', {ms:performance.now()-started});
     } catch {
       if (sessionId !== this.loadSessionId) {
         return null;
@@ -643,13 +656,8 @@ export class BijakLarasAudioEngine {
     this.updateTrackTrimNode();
 
     // Compute real musical K-weighted spectrum for accurate A/B loudness matching
-    this.activeSpectrumWeights = computeAudioSpectrumWeights(
-      channels,
-      decoded.sampleRate,
-      this.eqState.freqs,
-      this.loopStartSec,
-      this.loopEndSec,
-    );
+    this.spectra.clear();
+    this.recomputeActiveSpectrumWeights();
     this.applyRoutingToGraph();
 
     this.mediaSession.setMetadata(this.trackTitle, this.mediaArtist);
@@ -672,12 +680,11 @@ export class BijakLarasAudioEngine {
   }
 
   public async play(fadeInSec: number = 0.018): Promise<void> {
+    const request = ++this.playRequest;
     const ctx = await this.ensureContext();
-    if (!this.audioBuffer || !this.trackTrimGain) {
+    if (request !== this.playRequest || !this.audioBuffer || !this.trackTrimGain) {
       return;
     }
-
-    this.stopSourceNode();
 
     const duration = this.songDuration;
     let startAt = this.playOffsetSec;
@@ -761,13 +768,18 @@ export class BijakLarasAudioEngine {
     source.connect(env);
     env.connect(this.trackTrimGain);
     source.onended = () => {
+      if (this.fadingSource === source) this.fadingSource = null;
       try {
         env.disconnect();
       } catch {
         // Ignore already disconnected node
       }
     };
+    this.stopSourceNode(startAtCtx + fadeInSec);
     source.start(startAtCtx, bufferStartOffset);
+    this.envelope = env;
+    this.playbackSpan = source.loopEnd - source.loopStart;
+    if (source.buffer !== this.audioBuffer || this.prepared) startAt = this.loopStartSec + bufferStartOffset;
 
     this.sourceNode = source;
     this.playOffsetSec = startAt;
@@ -779,6 +791,7 @@ export class BijakLarasAudioEngine {
   }
 
   public pause(): void {
+    this.playRequest++;
     if (!this.isPlaying) return;
     this.playOffsetSec = this.getCurrentTimeSec();
     this.stopSourceNode();
@@ -795,7 +808,13 @@ export class BijakLarasAudioEngine {
 
   public seek(sec: number): void {
     if (!this.audioBuffer) return;
-    const clamped = Math.max(0, Math.min(sec, this.songDuration));
+    if (!Number.isFinite(sec)) return;
+    const start = this.loopStartSec;
+    const end = this.prepared ? start + this.audioBuffer.duration : (this.loopEndSec ?? this.songDuration);
+    const clamped = Math.max(start, Math.min(sec, end - .001));
+    recordDiagnostic('audio.seek',{position:clamped, clamped:sec!==clamped, playing:this.isPlaying});
+    if (Math.abs(this.getCurrentTimeSec()-clamped)<.0001) return;
+    this.playStartedAtCtxTime = this.ctx?.currentTime ?? 0;
     this.playOffsetSec = clamped;
     this.mediaSession.setPosition({
       duration: this.songDuration,
@@ -817,6 +836,7 @@ export class BijakLarasAudioEngine {
     endSec: number | null,
     restartFromWindowStart: boolean = false,
   ): void {
+    const currentPos = this.getCurrentTimeSec();
     const duration = this.songDuration;
     if (this.prepared) {
       const clip = Object.values(this.prepared.clips).find(c => c.startSec === startSec && c.endSec === endSec);
@@ -837,7 +857,6 @@ export class BijakLarasAudioEngine {
       this.applyRoutingToGraph();
     }
 
-    const currentPos = this.getCurrentTimeSec();
     const effectiveEnd = this.loopEndSec ?? duration;
     const insideWindow =
       !restartFromWindowStart && currentPos >= this.loopStartSec && currentPos < effectiveEnd;
@@ -1332,10 +1351,10 @@ export class BijakLarasAudioEngine {
       this.loopEndSec !== null && this.loopEndSec > loopStart
         ? Math.min(this.loopEndSec, this.songDuration)
         : this.songDuration;
-    const span = Math.max(loopEnd - loopStart, 0.001);
+    const span = this.playbackSpan > 0 ? this.playbackSpan : Math.max(loopEnd - loopStart, 0.001);
     const pos = this.playOffsetSec + elapsed;
 
-    if (pos < loopEnd) {
+    if (pos < loopStart + span) {
       return pos;
     }
     return loopStart + ((pos - loopStart) % span);
@@ -1378,18 +1397,32 @@ export class BijakLarasAudioEngine {
     };
   }
 
-  private stopSourceNode(): void {
+  private stopSourceNode(fadeEnd?: number): void {
+    this.fadingSource?.disconnect();
+    this.fadingSource = null;
     if (!this.sourceNode) return;
     try {
-      this.sourceNode.stop();
-      this.sourceNode.disconnect();
+      if (fadeEnd && this.envelope && this.ctx) {
+        const gain = this.envelope.gain;
+        const now = this.ctx.currentTime;
+        gain.cancelScheduledValues(now);
+        gain.setValueAtTime(gain.value, now);
+        gain.linearRampToValueAtTime(0, fadeEnd);
+        this.sourceNode.stop(fadeEnd);
+        this.fadingSource = this.sourceNode;
+      } else {
+        this.sourceNode.stop();
+        this.sourceNode.disconnect();
+      }
     } catch {
       // Ignore already stopped source
     }
+    this.envelope = null;
     this.sourceNode = null;
   }
 
   public async dispose(): Promise<void> {
+    this.playRequest++;
     this.loadSessionId++;
     this.stopSourceNode();
     this.isPlaying = false;

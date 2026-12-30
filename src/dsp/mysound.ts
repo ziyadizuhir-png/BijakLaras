@@ -698,3 +698,97 @@ export function computeMySoundLOOCV(
   };
 }
 
+// Beta 5: frequency-dependent Gaussian FWHM in octaves, with gradual transitions.
+// Never borrow samples from outside the measured interval.
+export function smoothPreference(freqs: Float64Array, delta: Float64Array, covered: boolean[]) {
+  const logs = freqs.map((f) => Math.log2(f));
+  const out = delta.map((value, i) => {
+    if (!covered[i]) return 0;
+    const f = freqs[i]!;
+    const ramp = (a: number, b: number) =>
+      Math.max(0, Math.min(1, Math.log(f / a) / Math.log(b / a)));
+    const width = 1 / 6 + ramp(3500, 4500) / 6 + ramp(7000, 9000) / 6 + ramp(9000, 12000) / 2;
+    const sigma = width / Math.sqrt(8 * Math.LN2);
+    let sum = value,
+      weight = 1;
+    for (const step of [-1, 1]) {
+      for (let j = i + step; covered[j]; j += step) {
+        const distance = (logs[j]! - logs[i]!) / sigma;
+        if (Math.abs(distance) > 4) break;
+        const w = Math.exp(-0.5 * distance * distance);
+        sum += w * delta[j]!;
+        weight += w;
+      }
+    }
+    return sum / weight;
+  });
+  const normalized = normalizeAtFrequency(freqs, out);
+  return normalized.map((v, i) => (covered[i] ? v : 0));
+}
+
+export function personalTargets(
+  sessions: readonly IEMSessionSnapshot[],
+  rig: RigType,
+  base: FRCurve,
+  sr: number,
+) {
+  const realized = computeMySound(sessions, rig, base, sr);
+  const valid = deduplicateSessionsByIEM(sessions, rig).filter(
+    (s) => !isLegacyJm1Session(s) && computeEffectiveSessionContribution(s).effectiveWeight > 0,
+  );
+  const { freqs } = base;
+  // IEF starts have a known neutral intention. For historical My Sound starts
+  // the seed wasn't saved, so retain its estimated broad response below 8 kHz.
+  const isolated = valid.map((s) => {
+    const seeded = s.startingMode === 'mySound' || s.startingMode === 'my_sound';
+    const estimated = seeded
+      ? interpolateLogLinear(
+          s.rawFR.freqs,
+          computeEffectiveFR(s.rawFR, s.layer0Filters, { bass: 0, vocal: 0, treble: 0 }, sr),
+          freqs,
+        ).spl
+      : null;
+    const spl = base.spl.map((v, i) =>
+      estimated
+        ? v + (estimated[i]! - v) * Math.max(0, Math.min(1, (10000 - freqs[i]!) / 2000))
+        : v,
+    );
+    return { ...s, rawFR: { ...s.rawFR, freqs, spl }, layer0Filters: [] };
+  });
+  const preference = computeMySound(isolated, rig, base, sr);
+  const covered = Array.from(freqs, (f) =>
+    valid.some((s) => f >= (s.rawFR.minMeasuredHz ?? 20) && f <= (s.rawFR.maxMeasuredHz ?? 20000)),
+  );
+  const raw = { ...realized, meanDelta: preference.meanDelta, mySound: preference.mySound };
+  const meanDelta = smoothPreference(freqs, raw.meanDelta, covered);
+  const smooth = { ...raw, meanDelta, mySound: base.spl.map((v, i) => v + meanDelta[i]!) };
+  // Keep measured spread and existing confidence gates even when sliders agree.
+  const marks = valid
+    .flatMap((s) =>
+      s.layerB
+        .filter((b) => b.enabled)
+        .map((b) => ({
+          id: s.iemId,
+          kind: b.kind,
+          fc: b.fc,
+        })),
+    )
+    .sort((a, b) => a.fc - b.fc);
+  const patterns = [];
+  for (const kind of ['peak', 'dip'] as const) {
+    const band = marks.filter((m) => m.kind === kind);
+    for (let i = 0; i < band.length;) {
+      const low = band[i]!.fc;
+      let j = i + 1;
+      while (j < band.length && Math.log2(band[j]!.fc / low) <= 1 / 6) j++;
+      const count = new Set(band.slice(i, j).map((m) => m.id)).size;
+      if (count < 2) {
+        i++;
+        continue;
+      }
+      patterns.push({ kind, low, high: band[j - 1]!.fc, count });
+      i = j;
+    }
+  }
+  return { raw, smooth, realized, patterns };
+}

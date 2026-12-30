@@ -4,6 +4,8 @@ import {
   buildBaseTarget,
   computeDampenedTarget,
   computeMySound,
+  personalTargets,
+  smoothPreference,
   computeMySoundLOOCV,
   computeRobustWeightedMean,
   computeUnbiasedWeightedStdDev,
@@ -491,5 +493,53 @@ describe('My Sound aggregation & Confidence Band engine', () => {
       expect(fold.predictionRmseDb).toBeLessThan(1.3);
       expect(fold.predictionRmseDb).toBeLessThan(loocv.maxRmseDb * 0.5);
     }
+  });
+});
+
+describe('transferable preference', () => {
+  const base = makeBaseTarget();
+  const session = makeSession({
+    iemId: 'a',
+    sessionId: 'a',
+    rigType: 'BK-5128',
+    baseTarget: base,
+    layerA: DEFAULT_LAYER_A,
+    confirmedAt: 1,
+  });
+  it('does not learn residual device peaks when all controls are neutral', () => {
+    const rawFR = { ...base, spl: base.spl.map((v, i) => v + (base.freqs[i]! > 12000 ? 8 : 0)) };
+    const t = personalTargets([{ ...session, rawFR }], 'BK-5128', base, 48000);
+    expect(Math.max(...t.realized.meanDelta)).toBeGreaterThan(7);
+    expect(Math.max(...t.smooth.meanDelta.map(Math.abs))).toBeLessThan(1e-8);
+  });
+  it('groups repeated local cuts by independent IEM without transferring them', () => {
+    const a = { ...session, layerB: [createLayerBFilter('peak', 6300, 0, { gain: -3, q: 10 })] };
+    const b = {
+      ...session,
+      iemId: 'b',
+      layerB: [createLayerBFilter('peak', 6400, 0, { gain: -4, q: 10 })],
+    };
+    expect(personalTargets([a, a], 'BK-5128', base, 48000).patterns).toHaveLength(0);
+    const t = personalTargets([a, b], 'BK-5128', base, 48000);
+    expect(t.patterns).toEqual([{ low: 6300, high: 6400, kind: 'peak', count: 2 }]);
+    expect(Math.max(...t.smooth.meanDelta.map(Math.abs))).toBeLessThan(1e-8);
+    expect(
+      personalTargets([a, b], 'IEC-711', makeBaseTarget('IEC-711'), 48000).patterns,
+    ).toHaveLength(0);
+  });
+  it('attenuates a narrow spike and preserves the reference and coverage limit', () => {
+    const x = base.freqs.map((_, i) => (i === 400 ? 8 : 0));
+    const result = smoothPreference(
+      base.freqs,
+      x,
+      Array.from(x, (_, i) => i < 410),
+    );
+    expect(result[400]).toBeLessThan(1);
+    expect(result[400]).toBeGreaterThan(0);
+    expect(result[410]).toBe(0);
+    expect(interpolateLogLinear(base.freqs, result, Float64Array.of(1000)).spl[0]).toBeCloseTo(
+      0,
+      8,
+    );
   });
 });

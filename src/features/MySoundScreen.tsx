@@ -4,7 +4,7 @@ import {
   buildMySoundTargetFilename,
   buildMySoundTargetTxt,
   computeEffectiveFR,
-  computeMySound,
+  personalTargets,
   DEFAULT_DF_MODIFIER,
   getTargetReferenceForRig,
   resolveBaseTarget,
@@ -76,14 +76,16 @@ export function MySoundScreen() {
     [state.sessions, selectedRig],
   );
 
-  const mySoundResult = useMemo(() => {
+  const [curve, setCurve] = useState<"smooth" | "raw" | "realized">("smooth");
+  const targets = useMemo(() => {
     if (targetRef.isPlaceholder) return null;
     const sr = state.engineStatus.sampleRate;
     const baseTarget = resolveBaseTarget(targetRef, DEFAULT_DF_MODIFIER, sr);
     const snapshots = rigSessions.map(toIEMSessionSnapshot);
-    return computeMySound(snapshots, selectedRig, baseTarget, sr);
+    return personalTargets(snapshots, selectedRig, baseTarget, sr);
   }, [targetRef, rigSessions, selectedRig, state.engineStatus.sampleRate]);
 
+  const mySoundResult = targets?.[curve] ?? null;
   const summary = useMemo(
     () => (mySoundResult ? summarizeMySound(mySoundResult, locale) : null),
     [mySoundResult, locale],
@@ -134,13 +136,13 @@ export function MySoundScreen() {
   ]);
 
   const handleExportMySoundTarget = () => {
-    if (!mySoundResult || targetRef.isPlaceholder) return;
-    const content = buildMySoundTargetTxt(mySoundResult, {
+    if (!targets || targetRef.isPlaceholder) return;
+    const content = buildMySoundTargetTxt(targets.smooth, {
       targetName: targetRef.name,
       targetChecksum: targetChecksum ?? undefined,
       exportedAt: Date.now(),
     });
-    downloadTextFile(buildMySoundTargetFilename(selectedRig), content);
+    downloadTextFile(buildMySoundTargetFilename(selectedRig), '# My Sound · Smooth · Beta 5\n' + content);
     showToast(t.mySoundScreen.exportTargetToast);
   };
 
@@ -160,7 +162,7 @@ export function MySoundScreen() {
       {/* Header + Status Pill */}
       <div className="shrink-0 flex items-end justify-between gap-3 px-4 pt-1 pb-2.5">
         <div>
-          <div className="bl-mono-label">SOUNDPRINT · V2</div>
+          <div className="bl-mono-label">SOUNDPRINT · V3</div>
           <h1 className="text-[24px] font-semibold tracking-[-0.03em] leading-tight text-[var(--color-text-primary)] mt-0.5">
             {t.mySoundScreen.title}
           </h1>
@@ -381,6 +383,15 @@ export function MySoundScreen() {
                 </button>
               </div>
 
+              <div className="grid grid-cols-3 gap-1 rounded-2xl p-1 bg-[var(--color-canvas)]">
+                {(['smooth','raw','realized'] as const).map(key => (
+                  <button key={key} type="button" aria-pressed={curve===key}
+                    onClick={()=>setCurve(key)}
+                    className="min-h-11 text-xs rounded-xl aria-pressed:bg-[var(--color-paper)] aria-pressed:text-[var(--color-canvas)]">
+                    {{smooth:'Smooth',raw:'Raw',realized:'Realized'}[key]}
+                  </button>
+                ))}
+              </div>
               <LogFRCanvas
                 result={mySoundResult}
                 viewMode={viewMode}
@@ -392,10 +403,23 @@ export function MySoundScreen() {
                 <span className="truncate">
                   ━ {t.mySoundScreen.legendMySound} &nbsp; ┄ {t.mySoundScreen.legendBaseTarget}
                 </span>
-                <span className="shrink-0 text-[var(--color-verified)]">● HUBER ROBUST</span>
+                <span className="shrink-0 text-[var(--color-verified)]">± σ · IEM</span>
               </div>
             </section>
 
+            <p className="text-xs text-[var(--color-text-muted)]">
+              {locale==='ms' ? 'Jalur menunjukkan variasi respons IEM sebelum Peak & Dip. Eksport dan AutoEQ menggunakan Smooth.' :
+                'Band shows IEM response spread before Peak & Dip. Export and AutoEQ use Smooth.'}
+            </p>
+            {!!targets?.patterns.length && <details className="rounded-2xl bg-[var(--color-surface-1)] px-4 text-sm">
+              <summary className="py-3 cursor-pointer">Personal Resonance · {targets.patterns.length}</summary>
+              {targets.patterns.map(p=><div key={p.kind+p.low} className="flex justify-between py-1">
+                <span className="capitalize">{p.kind} · {Math.round(p.low)}–{Math.round(p.high)} Hz</span><span>{p.count} IEM</span>
+              </div>)}
+              <p className="pb-4 pt-2 text-xs text-[var(--color-text-muted)]">{locale==='ms'
+                ? 'Pola berulang sahaja. Semak semula selepas memasang IEM. Tiada filter dipindahkan.'
+                : 'Recurring pattern only. Recheck after reseating. No filters transferred.'}</p>
+            </details>}
             {/* Actions: AutoEQ New IEM toward My Sound + Optional Export Target (.txt) */}
             <section className="space-y-2 pt-0.5">
               <button
@@ -413,7 +437,7 @@ export function MySoundScreen() {
                 onClick={handleExportMySoundTarget}
                 className="w-full min-h-[44px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[13px] font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-3)] active:scale-[0.98] transition"
               >
-                {t.mySoundScreen.exportTargetButton}
+                {t.mySoundScreen.exportTargetButton} · Smooth
               </button>
 
               <p className="text-[11px] leading-snug text-[var(--color-text-muted)] text-center pt-1">

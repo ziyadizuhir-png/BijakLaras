@@ -5,6 +5,7 @@ export const LOG_LIMIT = 180;
 const BUILD = typeof __BIJAK_BUILD__ === 'string' ? __BIJAK_BUILD__ : 'local';
 
 const events = [
+  'audio.seek', 'audio.decode', 'loop.scan', 'loop.switch', 'loop.prepare', 'loop.cache',
   'app.start', 'app.visibility', 'app.lifecycle', 'app.error', 'app.rejection',
   'app.error_state', 'audio.context', 'audio.engine', 'audio.play', 'audio.pause',
   'audio.play_error', 'audio.load_error', 'audio.media_action', 'audio.interrupted',
@@ -13,12 +14,12 @@ const events = [
   'focus.bridge_error', 'route.initial', 'route.changed', 'route.noisy', 'route.error',
 ] as const;
 type Event = typeof events[number];
-type Fields = Partial<Record<'id' | 'status' | 'change' | 'sdk' | 'sampleRate' | 'position' | 'line' | 'column', number> &
-  Record<'granted' | 'active' | 'permanent' | 'playing' | 'sweep' | 'worklet' | 'accepted', boolean> &
+type Fields = Partial<Record<'ms' | 'bytes' | 'tracks' | 'id' | 'status' | 'change' | 'sdk' | 'sampleRate' | 'position' | 'line' | 'column', number> &
+  Record<'hit' | 'clamped' | 'granted' | 'active' | 'permanent' | 'playing' | 'sweep' | 'worklet' | 'accepted', boolean> &
   Record<'route' | 'state' | 'reason' | 'action' | 'kind', string>>;
 type Entry = { at: number; build: string; event: Event; data: Fields };
-const numeric = ['id','status','change','sdk','sampleRate','position','line','column'] as const;
-const booleans = ['granted','active','permanent','playing','sweep','worklet','accepted'] as const;
+const numeric = ['ms','bytes','tracks','id','status','change','sdk','sampleRate','position','line','column'] as const;
+const booleans = ['hit','clamped','granted','active','permanent','playing','sweep','worklet','accepted'] as const;
 const strings = {
   route: ['usb','wired','bluetooth','speaker','unknown'],
   state: ['running','suspended','closed','interrupted','visible','hidden','active','background','unknown'],

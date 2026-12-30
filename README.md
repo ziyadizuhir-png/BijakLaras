@@ -125,3 +125,12 @@ Buka **Settings → Diagnostics → Bug log**. Eksport fail JSON atau salin log 
 Sentiasa mulakan ujian *sweep* atau *warble* pada paras kelantangan rendah. Aplikasi mengehadkan isyarat ujian secara perisian (`-28 dBFS RMS` + *hard limiter*), namun paras bunyi fizikal tetap bergantung pada DAC/amp, sensitiviti IEM, dan tetapan kelantangan sistem anda.
 
 Dilesenkan di bawah [MIT License](./LICENSE).
+
+### Beta 5 · Smart Loop dan My Sound
+
+Pilih hingga tiga fail serentak. Set berbilang lagu kekal dalam sesi semasa. Buka **Lagu dimuatkan** untuk nama dan ranking setiap kategori. Full ialah petikan seimbang. Lagu penuh dan anjakan manual boleh membaca semula fail. Seret untuk pratonton kedudukan dalam loop dan lepaskan untuk seek sekali.
+
+- **Smooth** ialah sasaran eksport 48 PPO dan input AutoEQ, dengan redaman keyakinan tambahan untuk IEM baharu. **Raw** memaparkan preference sebelum smoothing. **Realized** mengekalkan anggaran respons selepas Layer 0 dan A. Jalur ±σ menunjukkan variasi respons antara IEM, bukan jaminan ketepatan.
+- Bagi sesi IEF, gunakan respons Layer A relatif kepada 1 kHz. Sesi bermula daripada My Sound tiada salinan lengkap sasaran permulaan dalam backup. Gunakan anggaran respons Layer 0 bersama FR asal dan kurangkan sumbangannya antara 8 dan 10 kHz. Gaussian pada delta beralih daripada 1/6 ke 1/3, 1/2 dan 1 oktaf. Ini parameter eksperimen.
+- **Personal Resonance** menyenaraikan peak atau dip aktif sejenis dalam 1/6 oktaf pada sekurang-kurangnya dua IEM berbeza dalam rig sama. Semak semula fit. Tiada pemindahan filter automatik.
+- Diagnostik mengukur masa decode, analisis, persediaan dan penukaran dalam aplikasi. Saiz cache mengira PCM dan spektrum petikan sahaja. Masa ke output fizikal dan jumlah RAM Android tidak diukur.

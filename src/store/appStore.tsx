@@ -34,7 +34,7 @@ import {
   clampLayerBFilter,
   computeBaseResponseAcrossBand,
   computeBaseResponseAtFc,
-  computeMySound,
+  personalTargets,
   consolidatePEQ,
   createDefaultTargetRegistry,
   createLayerBFilter,
@@ -314,7 +314,7 @@ function computeRigMySoundInfo(
   const rigSessions = sessions
     .filter((s) => s.rigType === rigType)
     .map(toIEMSessionSnapshot);
-  const result = computeMySound(rigSessions, rigType, baseTarget, sampleRate);
+  const result = personalTargets(rigSessions, rigType, baseTarget, sampleRate).smooth;
   return { result, targetRef, checksum };
 }
 
@@ -1297,12 +1297,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_TRACK', track: meta });
         dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
         if (saved.loopWindows) {
+          engine.prepareSpectra(saved.loopWindows);
           dispatch({ type: 'SET_LOOP_WINDOWS', windows: saved.loopWindows, analyzing: false });
         } else {
           const buffer = engine.getAudioBuffer();
           if (buffer) {
             const analysis = await analyzeAudioBufferSmartLoops(buffer, meta.name);
             if (cancelled || seq !== trackLoadSeqRef.current) return;
+            engine.prepareSpectra(analysis.windows);
             dispatch({ type: 'SET_LOOP_WINDOWS', windows: analysis.windows, analyzing: false });
             void updatePersistedReferenceLoopWindows(meta.name, analysis.windows);
           } else {
@@ -2069,11 +2071,16 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         const ctx = await engine.ensureContext();
         tracks = await scanTracks(files, async (file) => {
           setScanProgress(`${files.indexOf(file) + 1}/${files.length}`);
-          const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+          const data = await file.arrayBuffer();
+          const decodeStart = performance.now();
+          const buffer = await ctx.decodeAudioData(data);
+          recordDiagnostic('audio.decode',{ms:performance.now()-decodeStart});
           const result = await analyzeAudioBufferSmartLoops(buffer, file.name);
           if (current()) {
+            const prepStart = performance.now();
             preparedTracks.current.set(file, prepareTrack(ctx, buffer,
               { ...result.windows, full: result.balanced }, DSP_FREQS));
+            recordDiagnostic('loop.prepare',{ms:performance.now()-prepStart});
           }
           return result;
         }, current);
@@ -2088,12 +2095,17 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       ranks[category] = rank ?? ranks[category];
       let song = rankTracks(tracks, category)[ranks[category]];
       if (!song || !current()) return;
+      const switchStart = performance.now();
       let prepared = preparedTracks.current.get(song.file);
+      recordDiagnostic('loop.cache',{hit:!!prepared && shift===undefined && !whole});
       if (!prepared) throw new Error();
       if (shift !== undefined) {
         const win = shiftLoopWindow(song.windows[category], shift, prepared.durationSec);
         const ctx = await engine.ensureContext();
-        const audio = await ctx.decodeAudioData(await song.file.arrayBuffer());
+        const data = await song.file.arrayBuffer();
+        const decodeStart = performance.now();
+        const audio = await ctx.decodeAudioData(data);
+        recordDiagnostic('audio.decode',{ms:performance.now()-decodeStart});
         if (!current()) return;
         const clip = prepareClip(ctx, audio, win, DSP_FREQS);
         prepared = { ...prepared, clips: { ...prepared.clips, [category]: clip } };
@@ -2107,6 +2119,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         : await engine.activateClip(song.file.name, prepared, category);
       if (!meta || !current()) return;
       dispatch({ type: 'SET_TRACK', track: meta });
+      const bytes = tracks.reduce((total,item)=>{
+        const entry = preparedTracks.current.get(item.file);
+        return total + (entry ? Object.values(entry.clips).reduce((n,c)=>
+          n + c.buffer.length*c.buffer.numberOfChannels*4 + (c.weights?.byteLength ?? 0),0) : 0);
+      },0);
+      recordDiagnostic('loop.switch',{ms:performance.now()-switchStart,tracks:tracks.length,bytes});
       setListeningSet({ tracks, current: song, category, ranks, whole });
       dispatch({ type: 'SET_ERROR', message: null });
       dispatch({ type: 'SET_LOOP_WINDOWS', windows: song.windows, analyzing: false });
@@ -2147,6 +2165,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (buffer) {
         const analysis = await analyzeAudioBufferSmartLoops(buffer, meta.name);
         if (seq !== trackLoadSeqRef.current) return;
+        engine.prepareSpectra(analysis.windows);
         dispatch({ type: 'SET_LOOP_WINDOWS', windows: analysis.windows, analyzing: false });
         void persistPromise.then((saved) => {
           if (saved) {
@@ -2248,7 +2267,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const engine = engineRef.current;
     if (!engine) return;
     engine.seek(sec);
-    dispatch({ type: 'SET_CURRENT_TIME', sec });
+    dispatch({ type: 'SET_CURRENT_TIME', sec:engine.getCurrentTimeSec() });
   }, []);
 
   const selectLoopPreset = useCallback(
