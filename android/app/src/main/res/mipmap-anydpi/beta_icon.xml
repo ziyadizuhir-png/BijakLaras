@@ -1,9 +1,17 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp" android:height="48dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#000000" android:pathData="M0,0H108V108H0Z" />
-    <group android:pivotX="54" android:pivotY="54" android:scaleX="1.42" android:scaleY="1.42">
-    <path android:fillColor="#FFF8EC" android:pathData="M27.5,72a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M33.5,72a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M33.5,66a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M33.5,60a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M39.5,72a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M39.5,66a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M39.5,60a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M39.5,54a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M39.5,48a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M39.5,42a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M45.5,72a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M45.5,66a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M45.5,60a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M57.5,72a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M57.5,66a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M57.5,60a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M57.5,54a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M57.5,48a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M63.5,72a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M63.5,66a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M63.5,60a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M69.5,72a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M69.5,66a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M69.5,60a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M69.5,54a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M69.5,48a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M69.5,42a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M75.5,72a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z" />
-    <path android:fillColor="#FF3D12" android:pathData="M51.5,72a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M51.5,66a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M51.5,60a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M51.5,54a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M51.5,48a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M51.5,42a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M51.5,36a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z M51.5,30a2.5,2.5 0,1 0,5 0a2.5,2.5 0,1 0,-5 0z" />
+    android:viewportWidth="1280" android:viewportHeight="1280">
+    <path android:fillColor="#000000" android:pathData="M0,0H1280V1280H0Z" />
+    <group android:translateX="13" android:translateY="2">
+        <path android:strokeColor="#FFF9ED" android:strokeWidth="68" android:strokeLineCap="round"
+            android:pathData="M170 353V923" />
+        <path android:strokeColor="#FFF9ED" android:strokeWidth="46" android:strokeLineCap="round"
+            android:pathData="M253 343H412C598 343 639 559 506 651 M174 420H398C474 420 524 487 510 559 M252 496H375C466 496 466 633 375 633 M252 633H409C622 633 635 930 419 930H250 M175 705H406C518 705 518 850 406 850H260" />
+        <path android:fillColor="#FFF9ED"
+            android:pathData="M664 319H717Q748 319 748 350V836H1085Q1118 836 1118 869V924Q1118 957 1085 957H665Q632 957 632 924V352Q632 319 664 319Z" />
+        <path android:strokeColor="#FFF9ED" android:strokeWidth="66" android:strokeLineCap="round"
+            android:pathData="M841 504V734 M1038 589V734" />
+        <path android:strokeColor="#F43C17" android:strokeWidth="66" android:strokeLineCap="round"
+            android:pathData="M940 406V734" />
     </group>
 </vector>
