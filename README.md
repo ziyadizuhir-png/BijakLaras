@@ -6,7 +6,7 @@
 
 **Buka Terus (PWA):** [https://ziyadizuhir-png.github.io/BijakLaras/](https://ziyadizuhir-png.github.io/BijakLaras/)
 
-**Bijak Laras** (`v1.3` PWA & Android APK) ialah aplikasi penalaan IEM *local-first* berreka bentuk **Soundprint (*Quiet Precision*)** — tema gelap lembut **Space Graphite** yang direka untuk kegunaan satu tangan pada telefon pintar. Ia berjalan sebagai **Offline PWA** (GitHub Pages) dan **Android APK natif (Capacitor 8)**. Semua pemprosesan audio Cytomic TPT SVF / RBJ biquad, analisis spektrum FFT, pengiraan AutoEQ, dan penyimpanan profil dijalankan secara lokal pada peranti tanpa menghantar fail muzik atau data ke internet.
+**Bijak Laras** (PWA & Android APK) ialah aplikasi penalaan IEM *local-first* berreka bentuk **Soundprint (*Quiet Precision*)** — tema gelap lembut **Space Graphite** yang direka untuk kegunaan satu tangan pada telefon pintar. Ia berjalan sebagai **Offline PWA** (GitHub Pages) dan **Android APK natif (Capacitor 8)**. Semua pemprosesan audio Cytomic TPT SVF / RBJ biquad, analisis spektrum FFT, pengiraan AutoEQ, dan penyimpanan profil dijalankan secara lokal pada peranti tanpa menghantar fail muzik atau data ke internet.
 
 ---
 
@@ -93,13 +93,13 @@ npm run cap:sync
 npm run cap:android
 ```
 
-### Muat Turun Android APK (v1.3)
+### Muat Turun Android APK
 
 1. Buka [GitHub Releases terkini](https://github.com/ziyadizuhir-png/BijakLaras/releases/latest).
-2. Muat turun **BijakLaras-v1.3.apk** bagi release v1.3, atau [BijakLaras.apk](https://github.com/ziyadizuhir-png/BijakLaras/releases/latest/download/BijakLaras.apk) untuk versi terkini. Tidak perlu ZIP.
+2. Muat turun **BijakLaras-v<versi>.apk** bagi release pilihan, atau [BijakLaras.apk](https://github.com/ziyadizuhir-png/BijakLaras/releases/latest/download/BijakLaras.apk) untuk versi terkini. Tidak perlu ZIP.
 3. Pasang terus. APK baru dengan package ID dan sijil asal serta versionCode lebih tinggi boleh dikemas kini tanpa membuang aplikasi lama. Buat backup JSON dahulu jika ragu.
 
-**Versi:** `package.json` menggunakan SemVer (1.3.0 → paparan v1.3); Android versionCode meningkat secara bebas mengikut larian CI. Setiap build main yang lulus semakan tandatangan dan identiti diterbitkan dalam Releases. PR hanya menguji binaan dengan kunci sementara. Rujuk [Android signing](docs/ANDROID-SIGNING.md). Release lama kekal boleh dirujuk.
+**Versi:** APK rasmi menggunakan nombor versi ringkas daripada larian Android CI (15 → v1.5, 16 → v1.6, 20 → v2.0). Nama APK, paparan dalam app dan tajuk Release menggunakan versi yang sama. Nombor versionCode Android kekal meningkat secara dalaman; PWA/lokal mengikuti SemVer dalam package.json. Setiap build main yang lulus semakan tandatangan dan identiti diterbitkan dalam Releases. PR hanya menguji binaan dengan kunci sementara. Rujuk [Android signing](docs/ANDROID-SIGNING.md). Release lama kekal boleh dirujuk.
 
 ### Diagnostik tempatan / lapor bug
 

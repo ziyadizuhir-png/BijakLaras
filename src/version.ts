@@ -1,7 +1,7 @@
 /**
- * Single source of truth for the Bijak Laras application version.
- * Injected directly from `package.json` via Vite `define` (`__APP_VERSION__`),
- * with direct JSON fallback for Node/Vitest execution environments.
+ * Resolved Bijak Laras application version.
+ * Android CI injects its readable release version as MAJOR.MINOR.0 via Vite;
+ * local/PWA builds and Node/Vitest fall back to package.json.
  */
 
 import pkg from '../package.json';

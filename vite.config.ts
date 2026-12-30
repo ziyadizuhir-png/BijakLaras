@@ -4,8 +4,13 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import pkg from './package.json' with { type: 'json' };
 
-const appVersion = pkg.version;
 const isAndroidBuild = process.env.BUILD_TARGET === 'android';
+const androidVersionName = isAndroidBuild ? process.env.BIJAK_VERSION_NAME : undefined;
+if (androidVersionName && !/^\d+\.\d+$/.test(androidVersionName)) {
+  throw new Error('Invalid BIJAK_VERSION_NAME');
+}
+// Keep semantic appVersion for backups/diagnostics; version label omits patch zero.
+const appVersion = androidVersionName ? androidVersionName + '.0' : pkg.version;
 
 export default defineConfig({
   // Dual build:

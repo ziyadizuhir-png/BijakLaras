@@ -38,7 +38,7 @@ jobs:
       - name: Set release version and monotonic code
         id: version
         run: |
-          version="$(node scripts/release-version.mjs)"
+          version="$(node scripts/release-version.mjs --android-run "$GITHUB_RUN_NUMBER")"
           echo "BIJAK_VERSION_NAME=$version" >> "$GITHUB_ENV"
           echo "name=$version" >> "$GITHUB_OUTPUT"
           echo "BIJAK_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
@@ -156,8 +156,7 @@ jobs:
             echo "Main has moved; skipping the superseded release."
             exit 0
           fi
-          code="$((100000 + GITHUB_RUN_NUMBER))"
-          tag="android-v$BIJAK_VERSION_NAME-build$code"
+          tag="android-v$BIJAK_VERSION_NAME"
           asset="BijakLaras-v$BIJAK_VERSION_NAME.apk"
           cp "apk-out/$asset" "$asset"
           cp "$asset" BijakLaras.apk
@@ -168,5 +167,5 @@ jobs:
             exit 0
           fi
           gh release create "$tag" "$asset" BijakLaras.apk BijakLaras.apk.sha256 \
-            --target "$GITHUB_SHA" --title "Bijak Laras v$BIJAK_VERSION_NAME · Build $code" \
-            --notes "Verified signed APK v$BIJAK_VERSION_NAME (build $code). Download $asset directly; no ZIP required." --latest
+            --target "$GITHUB_SHA" --title "Bijak Laras v$BIJAK_VERSION_NAME" \
+            --notes "Verified signed APK v$BIJAK_VERSION_NAME. Download $asset directly; no ZIP required." --latest

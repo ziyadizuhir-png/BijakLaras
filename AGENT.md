@@ -24,7 +24,7 @@ Bijak Laras is a local-first, smartphone-first IEM preference-tuning app, availa
 - Separate calibrated listening-level claims from digital dBFS. Do not increase sweep level or bypass limiter/route/focus guards for convenience.
 - Local-first, no telemetry; diagnostic JSON uses a bounded 180-event allowlist without tracks, filenames, profiles, secret keys, raw stack strings or device IDs. Export/share only on user action. Keep IndexedDB and filesystem mirror compatibility; no destructive migrations.
 - Android app ID `my.bijaklaras.app`, signing certificate and keystore must remain intact. Never expose a secret. See docs/ANDROID-SIGNING.md.
-- User-visible release version is vMAJOR.MINOR[.PATCH] (v1.3 for package 1.3.0); versionCode strictly increases independently via GitHub Actions. Never equate product version with Android code or DSP/schema version. Publish signed APK directly in Releases, including stable BijakLaras.apk. No ZIP-only distribution.
+- User-visible Android release version follows its workflow run number as major.minor (run 15 = v1.5, 16 = v1.6, 20 = v2.0); use it consistently for APK filename, Android versionName, in-app label and release title/tag. Android versionCode continues increasing internally and remains in technical diagnostics only; never put it in a release title or filename. PWA/local version follows package.json. Do not change DSP/schema version to rename a release. Publish signed APK directly in Releases, including stable BijakLaras.apk. No ZIP-only distribution.
 
 ## Workflow
 

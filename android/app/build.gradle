@@ -4,8 +4,12 @@ def signingEnv = ['ANDROID_KEYSTORE_PATH', 'ANDROID_KEYSTORE_PASSWORD',
                   'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD']
 def hasReleaseSigning = signingEnv.every { System.getenv(it)?.trim() }
 def appVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
-// User-facing v1.3; package.json remains SemVer 1.3.0.
-def displayVersion = appVersion.replaceFirst(/^(\d+\.\d+)\.0$/, '$1')
+// CI supplies the same readable release version to the WebView and manifest.
+def ciVersionName = System.getenv('BIJAK_VERSION_NAME')
+if (ciVersionName && !(ciVersionName ==~ /\d+\.\d+/)) {
+    throw new GradleException('Invalid BIJAK_VERSION_NAME')
+}
+def displayVersion = ciVersionName ?: appVersion.replaceFirst(/^(\d+\.\d+)\.0$/, '$1')
 def ciVersion = System.getenv('BIJAK_VERSION_CODE')
 def releaseVersionCode = ciVersion ? ciVersion.toInteger() : 2
 if (releaseVersionCode < 2 || releaseVersionCode > 2100000000) {
