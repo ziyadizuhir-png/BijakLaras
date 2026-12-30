@@ -2,9 +2,11 @@
 
 **Neutralkan ke IEF Preference 2025, laras 3 kawalan ortogonal mengikut telinga, dapat Personal PEQ mesra perkakasan (5–10 band), dan bina profil bunyi peribadi merentas pelbagai IEM — terus dari telefon anda.**
 
+**Android:** [Muat turun APK rasmi terkini](https://github.com/ziyadizuhir-png/BijakLaras/releases/latest/download/BijakLaras.apk) · [Semua releases](https://github.com/ziyadizuhir-png/BijakLaras/releases)
+
 **Buka Terus (PWA):** [https://ziyadizuhir-png.github.io/BijakLaras/](https://ziyadizuhir-png.github.io/BijakLaras/)
 
-**Bijak Laras** (`v2.0.0` PWA · `v2.5.0-beta` Android APK) ialah aplikasi penalaan IEM *local-first* berreka bentuk **Soundprint (*Quiet Precision*)** — tema gelap lembut **Space Graphite** yang direka untuk kegunaan satu tangan pada telefon pintar. Ia berjalan sebagai **Offline PWA** (GitHub Pages) dan **Android APK natif (Capacitor 8)**. Semua pemprosesan audio Cytomic TPT SVF / RBJ biquad, analisis spektrum FFT, pengiraan AutoEQ, dan penyimpanan profil dijalankan secara lokal pada peranti tanpa menghantar fail muzik atau data ke internet.
+**Bijak Laras** (`v1.3` PWA & Android APK) ialah aplikasi penalaan IEM *local-first* berreka bentuk **Soundprint (*Quiet Precision*)** — tema gelap lembut **Space Graphite** yang direka untuk kegunaan satu tangan pada telefon pintar. Ia berjalan sebagai **Offline PWA** (GitHub Pages) dan **Android APK natif (Capacitor 8)**. Semua pemprosesan audio Cytomic TPT SVF / RBJ biquad, analisis spektrum FFT, pengiraan AutoEQ, dan penyimpanan profil dijalankan secara lokal pada peranti tanpa menghantar fail muzik atau data ke internet.
 
 ---
 
@@ -13,7 +15,7 @@
 Kebanyakan alat EQ terus memaksa IEM anda mengikut satu graf sasaran generik atau membiarkan anda melaras terlalu banyak slider bertindih di atas *stock tuning* yang sangat berbeza. **Bijak Laras** membalikkan proses ini:
 
 1. Semua IEM disamakan dahulu ke asas **IEF Preference 2025** (diasingkan secara ketat bagi rig **B&K 5128** dan **IEC-711**) dengan penjajaran **Midband Median (`200–3,000 Hz`)** supaya titik mula terus sedap didengar, konsisten, dan jimat *headroom*.
-2. Anda melaras mengikut telinga menggunakan **3 kawalan ortogonal besar sahaja** (tanpa graf atau angka dB yang mempengaruhi persepsi).
+2. Anda melaras mengikut telinga menggunakan **3 kawalan utama sahaja** (tanpa graf atau angka dB yang mempengaruhi persepsi).
 3. Sistem memisahkan **citarasa umum (`Layer A`)** daripada **pembetulan *Peak & Dip* khusus IEM (`Layer B`)**, sambil tetap menjana **Personal PEQ siap guna** yang diselaraskan dengan had perkakasan anda (`Standard 10-Band`, `Protocol Micro 8`, `TWS 5-Band PK`, atau profil tersuai).
 
 ---
@@ -23,16 +25,16 @@ Kebanyakan alat EQ terus memaksa IEM anda mengikut satu graf sasaran generik ata
 ### 1. Samakan Secara Senyap (`Asas IEF 2025` & Purata `L + R`)
 - Import **1 fail** atau **2 fail (`L + R`)** data *Frequency Response* (`.txt` / `.csv` daripada Squiglink, REW, atau AutoEq) beserta label rig pengukuran (`B&K 5128`, `IEC-711`, atau `Lain-lain`) yang diasingkan sepenuhnya.
 - Apabila 2 fail dipilih, aplikasi menyelaraskan paras median `300–3,000 Hz`, mempuratakan L + R dalam domain dB, dan mengeluarkan **amaran ketidakseimbangan saluran** jika perbezaan melebihi **`2.5 dB`** di bawah `4 kHz`.
-- Di belakang tabir, aplikasi memadankan respons ke sasaran **IEF Preference 2025** pada grid **48 PPO** menggunakan enjin **RBJ Biquad** dengan penjajaran **Midband Median (`200–3,000 Hz`)**, penalaan penuh di bawah **5.5 kHz**, dan *weight taper* licin sehingga **10 kHz** (`0` di atas 10 kHz).
+- Di belakang tabir, aplikasi memadankan respons ke sasaran **IEF Preference 2025** pada grid **48 PPO** menggunakan enjin **RBJ Biquad** dengan penjajaran **Midband Median (`200–3,000 Hz`)**, penalaan penuh di bawah **5 kHz**, zon peralihan **5–5.5 kHz**, dan *weight taper* licin sehingga **10 kHz** (`0` di atas 10 kHz).
 
 ### 2. Laras 3 Kawalan Ortogonal — Telinga Dahulu, Mata Kemudian
-Mainkan fail muzik lokal (FLAC, WAV, MP3) terus dalam aplikasi bersama **Smart Loop** (analisis FFT lokal melalui Web Worker dengan penapis sebaran spektrum & modulasi vokal anti-sine tulen untuk memilih segmen bass/vokal/treble yang tepat). Tanpa graf FR dan tanpa angka dB di skrin utama, laras hanya 3 kawalan bebas pertindihan (Hibrid C) dengan butang *reset* per-slider:
+Mainkan fail muzik lokal (FLAC, WAV, MP3) terus dalam aplikasi bersama **Smart Loop** (analisis FFT lokal melalui Web Worker dengan penapis sebaran spektrum & modulasi vokal anti-sine tulen untuk memilih segmen bass/vokal/treble yang tepat). Tanpa graf FR dan tanpa angka dB di skrin utama, laras hanya 3 kawalan dengan pertindihan terhad (Hibrid C) dengan butang *reset* per-slider:
 - **Bass** (*Ringan · Neutral · Padat*) — `LSC 85 Hz`, `Q 0.707` (`-6.0` hingga `+5.0 dB`) untuk kawalan sub-bass dan *kick punch* yang bersih tanpa mengorek *lower-mids* (`150–400 Hz`)
 - **Vokal** (*Santai · Neutral · Dekat*) — `PK 2000 Hz`, `Q 0.8` (`-3.5` hingga `+3.5 dB`) untuk kehadiran vokal semula jadi dengan peralihan sekata ke *treble*
 - **Treble** (*Lembut · Neutral · Cerah*) — `HSC 4800 Hz`, `Q 0.707` (`-5.0` hingga `+6.0 dB`) untuk liputan penuh *lower-treble* hingga *air* tanpa *dead zone* `4.5–8 kHz` dan hampir sifar *bleed* pada vokal (`+0.09 dB` @ 2 kHz)
 
 **Enjin Audio Cytomic TPT SVF & Kawalan Volume Konsisten:**
-- **AudioWorklet Cytomic TPT SVF (`Float64Array`):** Menjamin padanan magnitud/fasa 1:1 dengan RBJ Bilinear (`< 0.01 dB`) untuk kesemua `PK`/`LSC`/`HSC` (*custom Q*) sambil kekal pasif dan bebas bunyi *click/zipper* semasa melaras slider secara langsung.
+- **AudioWorklet Cytomic TPT SVF (`Float64Array`):** Direka untuk padanan respons dengan RBJ Bilinear (rujuk ujian numerik) untuk kesemua `PK`/`LSC`/`HSC` (*custom Q*) sambil kekal pasif dan bebas bunyi *click/zipper* semasa melaras slider secara langsung.
 - **Master Volume Slider (Enjin Sahaja):** Pelaras logaritma (`-40 dB` hingga `0 dB`) dengan **Track Loudness Trim** (`-14 dBFS RMS`) dan simpanan `listeningTrimDb` per-IEM. Nilai volume ini **tidak pernah dimasukkan** ke dalam DSP, `Auto-Preamp`, `My Sound`, atau fail eksport.
 
 ### 3. Semak Peak & Dip (Post-EQ — Smartphone-First)
@@ -56,10 +58,10 @@ Helaian **Peak & Dip** direka untuk kegunaan satu tangan tanpa *scroll* ulang-al
 - **Blind A/B Bebas Penalti (Bukan Wajib):** Ujian buta A/B berfungsi sebagai pengesahan pendengaran pilihan tanpa mengenakan penalti pemberat terhadap sesi biasa. Menyokong 5 pusingan berimbangan & rawak + **1 catch trial**, potongan Smart Loop automatik, tempoh dengar minimum **3.0 saat** per slot, pilihan **Tiada Beza**, serta mod padanan kelantangan (`Auto` K-Weighting / `Off` / `Manual`).
 - **Enjin Statistik `My Sound` (Coverage-Aware):** Menggunakan **Huber Robust Averaging**, **Effective Sample Size ($N_{\text{eff}}$)**, **Unbiased Weighted Standard Deviation (Bessel)**, **Coverage-Aware Confidence Band** (tidak pernah melaporkan keyakinan tinggi di luar julat pengukuran sebenar `minMeasuredHz..maxMeasuredHz`), **Leave-One-Out Cross-Validation (LOOCV)**, **Circular Learning Protection**, dan deduplikasi peringkat IEM (mengasingkan `Layer B`, sesi legasi JM-1, dan `listeningTrimDb` sepenuhnya).
 
-### 6. Keupayaan Natif Android (`v2.5.0-beta` · Capacitor 8)
+### 6. Keupayaan Natif Android (Capacitor 8)
 Apabila dibina sebagai aplikasi Android (tanpa menjejaskan Web/PWA):
-- **Android `AudioGuard` (API 33+ Active Route & Focus Guard):** Plugin natif rasmi (`ACTION_AUDIO_BECOMING_NOISY`, `AudioDeviceCallback`, `AudioManager.getAudioDevicesForAttributes(USAGE_MEDIA)` pada Android 13+, dan `AudioFocusRequest` dengan *sequence guard*) yang menghalang main balik/sweep jika fokus ditolak, menghentikan nada *sweep* serta menjeda muzik apabila DAC/kabel tercabut, dan memaparkan laluan output aktif sebenar (`USB DAC` / `3.5mm Wired` / `Bluetooth` / `Speaker`).
-- **Trek Rujukan Kekal Tanpa Lonjakan RAM:** Penulisan bercebisan `1.5 MB` dan pembacaan penstriman terus `Capacitor.convertFileSrc()` (tanpa Base64) untuk fail FLAC/WAV besar, bersama cermin pemulihan automatik (`Directory.Data`) bagi pangkalan data IEM & sesi.
+- **Android `AudioGuard` (API 33+ Active Route & Focus Guard):** Plugin natif Bijak Laras (`ACTION_AUDIO_BECOMING_NOISY`, `AudioDeviceCallback`, `AudioManager.getAudioDevicesForAttributes(USAGE_MEDIA)` pada Android 13+, dan `AudioFocusRequest` dengan *sequence guard*) yang menghalang main balik/sweep jika fokus ditolak, menghentikan nada *sweep* serta menjeda muzik apabila DAC/kabel tercabut, dan melaporkan laluan output yang dikesan (`USB DAC` / `3.5mm Wired` / `Bluetooth` / `Speaker`).
+- **Trek Rujukan Kekal Tanpa Lonjakan RAM:** Penulisan bercebisan `1.5 MB` dan pembacaan melalui `Capacitor.convertFileSrc()` (tanpa membina satu rentetan Base64 penuh semasa bacaan) untuk fail FLAC/WAV besar, bersama cermin pemulihan automatik (`Directory.Data`) bagi pangkalan data IEM & sesi.
 - **Integrasi Sistem:** `KeepAwake` semasa *sweep* aktif, maklum balas **Haptics** lembut, `StatusBar` gelap Space Graphite, dan **Android Share Sheet** untuk eksport terus ke **Contour** / Wavelet / Poweramp.
 
 ---
@@ -72,14 +74,14 @@ Apabila dibina sebagai aplikasi Android (tanpa menjejaskan Web/PWA):
 | **Enjin DSP** | Pure TypeScript (`48 PPO`, RBJ Biquad, Midband Median AutoEQ, L/R Averager, Hybrid + Adaptive Consolidator `cd-rbj-v1.2`, ITU-R BS.1770-4 K-Weighting, Coverage-Aware Huber + LOOCV My Sound) |
 | **Enjin Audio** | Web Audio API + AudioWorklet **Cytomic TPT SVF (`Float64Array`)**, Shared Post-EQ Bus, Track Loudness Trim, Log Master Volume, Limiter, Smart Loop Web Worker (Anti-Sine Vocal Guard) |
 | **Storan & Natif** | IndexedDB (`Dexie.js`) + Capacitor 8 Android Shell (`AudioGuard` API 33+, Zero-Base64 Streaming Reference Track, Filesystem Mirror, Share, Haptics, KeepAwake, StatusBar) |
-| **Ujian Unit** | Vitest (`22` fail ujian / `179` ujian lulus meliputi DSP, TPT SVF, Audio, DB/Backup, Native Mirror, MVIP Audit Regressions, dan i18n `ms`/`en`) |
+| **Ujian Unit** | Vitest (ujian automatik meliputi DSP, TPT SVF, Audio, DB/Backup, Native Mirror, MVIP Audit Regressions, dan i18n `ms`/`en`) |
 
 ---
 
 ## Pembangunan & Ujian Lokal
 
 ```bash
-npm install
+npm ci
 npm run typecheck
 npm test
 
@@ -91,11 +93,24 @@ npm run cap:sync
 npm run cap:android
 ```
 
-### Muat Turun Android APK (`v2.5.0-beta`)
-Setiap *push* ke branch `main` membina APK secara automatik melalui GitHub Actions:
-1. Buka tab **Actions** → aliran kerja **Build Android APK**.
-2. Klik larian hijau terkini → muat turun artifak **`BijakLaras-v2.5.0-beta-debug-apk`**.
-3. Nyahzip dan pasang `BijakLaras-v2.5.0-beta-debug.apk` pada telefon Android anda.
+### Muat Turun Android APK (v1.3)
+
+1. Buka [GitHub Releases terkini](https://github.com/ziyadizuhir-png/BijakLaras/releases/latest).
+2. Muat turun **BijakLaras-v1.3.apk** bagi release v1.3, atau [BijakLaras.apk](https://github.com/ziyadizuhir-png/BijakLaras/releases/latest/download/BijakLaras.apk) untuk versi terkini. Tidak perlu ZIP.
+3. Pasang terus. APK baru dengan package ID dan sijil asal serta versionCode lebih tinggi boleh dikemas kini tanpa membuang aplikasi lama. Buat backup JSON dahulu jika ragu.
+
+**Versi:** `package.json` menggunakan SemVer (1.3.0 → paparan v1.3); Android versionCode meningkat secara bebas mengikut larian CI. Setiap build main yang lulus semakan tandatangan dan identiti diterbitkan dalam Releases. PR hanya menguji binaan dengan kunci sementara. Rujuk [Android signing](docs/ANDROID-SIGNING.md). Release lama kekal boleh dirujuk.
+
+### Diagnostik tempatan / lapor bug
+
+Buka **Settings → Diagnostics → Bug log**. Eksport fail JSON atau salin log selepas masalah berlaku. Rekod mengandungi sehingga 180 peristiwa berkaitan playback, audio focus, output, konteks audio, sweep dan ralat serta versi/build. Tiada audio, nama lagu, profil atau pengecam peranti; tiada penghantaran automatik. Sertakan langkah menghasilkan masalah, jenis output dan versi Android. Semakan numerik atau CI tidak menggantikan ujian pada telefon sebenar.
+
+### Panduan pembangunan dengan agent
+
+- [AGENT.md](AGENT.md) ialah kontrak produk, DSP, privasi, data dan release.
+- [AGENTS.md](AGENTS.md) menunjuk panduan utama kepada coding agent.
+- [Skills projek](.agents/skills/) meliputi DSP/HpTF, penyelidikan audio, Android, UI/UX, diagnostik/QA dan release.
+- Kajian terlebih dahulu sebelum menyentuh algoritma; kekalkan fungsi yang sedia baik, dan laporkan hasil ujian sebenar.
 
 ---
 

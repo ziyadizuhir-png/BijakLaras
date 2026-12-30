@@ -13,4 +13,4 @@ export const APP_VERSION: string =
     ? __APP_VERSION__
     : pkg.version;
 
-export const APP_VERSION_LABEL = `v${APP_VERSION}` as const;
+export const APP_VERSION_LABEL = `v${APP_VERSION.replace(/^(\d+\.\d+)\.0$/, '$1')}` as const;
