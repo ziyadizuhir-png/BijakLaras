@@ -12,6 +12,14 @@ Bijak Laras is a local-first, smartphone-first IEM preference-tuning app, availa
 - Per-IEM export immediately, with actual hardware constraints (1–10 bands). My Sound is a coverage-aware multi-IEM preference estimate, not a measurement of individual anatomy.
 - Preserve existing UI, database, backup compatibility, DSP, track playback, and every working feature unless the owner explicitly requests change. Do not make unsolicited algorithm changes.
 
+## Platform branches
+
+- `main` is the primary Android APK development and release branch. APK features, fixes and experiments target it through reviewed PRs as appropriate.
+- `pwa` preserves the independent PWA v2.4 source baseline. Keep its public GitHub Pages URL and existing user data. Android changes do not flow into it automatically.
+- Deploy the PWA only by deliberate manual dispatch of the Pages workflow from `main`. The workflow checks out `pwa`, including its own package.json, tests and lockfile. Main pushes do not publish the web application.
+- Backport shared fixes deliberately. Do not merge whole APK feature branches into `pwa` by default. The same WebView frontend technology can be retained in Android; platform separation does not require a rewrite or unsafe storage migration.
+- Future Rust/DSP or Android-native changes require their own implementation and verification. Keep the Android application ID and official signing intact.
+
 ## Non-negotiable technical guarantees
 
 - React 19 / Vite / strict TypeScript / Tailwind 4. DSP math in `src/dsp` remains pure, no DOM or audio engine dependencies. Real-time audio in `src/audio`; Java/Capacitor coordination in `src/native` and `android`.

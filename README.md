@@ -10,6 +10,17 @@
 
 ---
 
+## Platform dan hala tuju
+
+| Platform | Branch | Penerbitan |
+| --- | --- | --- |
+| Android APK (fokus pembangunan) | [main](https://github.com/ziyadizuhir-png/BijakLaras/tree/main) | GitHub Releases, binaan rasmi bertandatangan |
+| PWA (versi v2.4 dikekalkan) | [pwa](https://github.com/ziyadizuhir-png/BijakLaras/tree/pwa) | GitHub Pages, penerbitan manual daripada kod branch pwa |
+
+PWA kekal pada URL asal. Perubahan APK tidak diterbitkan secara automatik ke PWA. Apabila mahu mengeluarkan versi web, kemas kini branch `pwa`, kemudian jalankan workflow **Deploy Bijak Laras to GitHub Pages** secara manual dari branch `main`; proses tersebut mengambil kod `pwa` secara eksplisit. Perubahan khusus Android tidak perlu dibawa ke PWA. Sandaran JSON dan identiti APK asal dikekalkan.
+
+---
+
 ## Mengapa Bijak Laras?
 
 Kebanyakan alat EQ terus memaksa IEM anda mengikut satu graf sasaran generik atau membiarkan anda melaras terlalu banyak slider bertindih di atas *stock tuning* yang sangat berbeza. **Bijak Laras** membalikkan proses ini:
@@ -85,7 +96,7 @@ npm ci
 npm run typecheck
 npm test
 
-# Bina Web PWA (GitHub Pages)
+# Bina Web PWA pada branch pwa (penerbitan manual)
 npm run build
 
 # Bina & segerakkan projek Android (Capacitor 8)

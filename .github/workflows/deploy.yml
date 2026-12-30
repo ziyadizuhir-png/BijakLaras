@@ -1,8 +1,9 @@
 name: Deploy Bijak Laras to GitHub Pages
 
+# The live PWA stays on its last published version until explicitly released.
+# Dispatch from main for compatibility with the existing github-pages environment.
+# The build checks out pwa, never the Android development branch.
 on:
-  push:
-    branches: ['main']
   workflow_dispatch:
 
 permissions:
@@ -16,9 +17,14 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: pwa
+      - name: Record PWA source commit
+        run: git rev-parse HEAD
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
