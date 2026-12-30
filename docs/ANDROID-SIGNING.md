@@ -12,7 +12,7 @@ Run the setup once on the owner's own computer with Python 3, JDK (keytool) and 
 
 ## Release naming
 
-The canonical product version is package.json (SemVer 1.3.0 displays as v1.3). Keep package-lock root metadata aligned. Android versionName uses the display version and versionCode stays monotonic regardless of the product name. Release tag: android-v1.3-build<code>; assets: BijakLaras-v1.3.apk, BijakLaras.apk (stable link), checksums and signature report. Never replace a previous published signed asset. Do not change signing identity to rename a version.
+The canonical product version is package.json (SemVer 1.3.0 displays as v1.3). Keep package-lock root metadata aligned. Android versionName uses the display version and versionCode stays monotonic regardless of the product name. Release tag: android-v1.3-build<code>; assets: BijakLaras-v1.3.apk, BijakLaras.apk (stable link), checksums only. The signing verification report stays in CI logs; no public signature.txt asset. Never replace a previous published signed asset. Do not change signing identity to rename a version.
 
 For the first migration, export and verify a JSON backup in Bijak Laras before uninstalling anything. If Android rejects the new APK due to a certificate mismatch, uninstall the old debug app only after checking the backup, install the signed APK, and restore the backup. Keep the backup until your data has been checked. Subsequent APK updates use the same package ID and signing certificate, with increasing versionCode. Do not lose the signing key or change its certificate fingerprint.
 

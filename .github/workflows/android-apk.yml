@@ -119,7 +119,6 @@ jobs:
           "$sdk_tools/aapt" dump badging "$apk" | grep -F "package: name='my.bijaklaras.app' versionCode='$BIJAK_VERSION_CODE' versionName='$BIJAK_VERSION_NAME'"
           mkdir -p apk-out
           cp "$apk" "apk-out/BijakLaras-v$BIJAK_VERSION_NAME.apk"
-          cp /tmp/apk-signature.txt apk-out/signature.txt
 
       - name: Remove signing key
         if: always()
@@ -168,6 +167,6 @@ jobs:
             echo "Release $tag already exists. Keeping the published APK intact."
             exit 0
           fi
-          gh release create "$tag" "$asset" BijakLaras.apk BijakLaras.apk.sha256 apk-out/signature.txt \
+          gh release create "$tag" "$asset" BijakLaras.apk BijakLaras.apk.sha256 \
             --target "$GITHUB_SHA" --title "Bijak Laras v$BIJAK_VERSION_NAME · Build $code" \
             --notes "Verified signed APK v$BIJAK_VERSION_NAME (build $code). Download $asset directly; no ZIP required." --latest
