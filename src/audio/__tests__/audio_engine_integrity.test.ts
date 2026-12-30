@@ -42,6 +42,22 @@ function createFakeFile(name: string): File {
 }
 
 describe('Phase 1 Audio Engine Integrity: Decode Cancellation, Atomic Routing & Consolidation Cache', () => {
+  it('starts a ranked track in its excerpt and preserves it on cancelled replacement', async () => {
+    const engine = new BijakLarasAudioEngine();
+    const first = createMockAudioBuffer(.1, 100);
+    const decodeAudioData = vi.fn().mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(createMockAudioBuffer(.2, 130));
+    vi.spyOn(engine, 'ensureContext').mockResolvedValue({
+      sampleRate: 48000, currentTime: 0, decodeAudioData,
+    } as unknown as AudioContext);
+    await engine.loadAudioFile(createFakeFile('a.wav'), { startSec: 12, endSec: 24 });
+    expect(engine.getCurrentTimeSec()).toBe(12);
+    const cancelled = await engine.loadAudioFile(createFakeFile('b.wav'), undefined, () => false);
+    expect(cancelled).toBeNull();
+    expect(engine.getAudioBuffer()).toBe(first);
+    expect(engine.getCurrentTimeSec()).toBe(12);
+  });
+
   it('discards late-resolving Track A decodeAudioData when Track B finishes first', async () => {
     const engine = new BijakLarasAudioEngine();
     const deferredA = createDeferred<AudioBuffer>();

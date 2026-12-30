@@ -20,6 +20,7 @@ export interface SmartLoopSegment extends LoopWindow {
 export type SmartLoopWindows = Record<'full' | SmartLoopBand, LoopWindow>;
 
 export interface SmartLoopAnalysisResult {
+  balanced: LoopWindow & { score: number };
   windows: SmartLoopWindows;
   segments: Record<SmartLoopBand, SmartLoopSegment>;
 }
@@ -218,6 +219,7 @@ export function analyzeSmartLoopsFromMono(
       peakBandRatio: 0,
     });
     return {
+      balanced: { ...fullWindow, score: 0 },
       windows: {
         full: fullWindow,
         bass: fullWindow,
@@ -383,9 +385,14 @@ export function analyzeSmartLoopsFromMono(
     return 0.25 + 0.75 * Math.min(1, Math.max(0, modRatio / 0.12));
   };
 
-  const pickBestWindow = (mode: SmartLoopBand): SmartLoopSegment => {
-    const scores = frameScores[mode];
-    const ratios = frameRatios[mode];
+  const pickBestWindow = <M extends SmartLoopBand | 'full'>(mode: M) => {
+    // Geometric mean rewards simultaneous coverage. A single dominant band
+    // cannot win Full by itself. Keep the three original estimators unchanged.
+    const scores = mode === 'full'
+      ? frameScores.bass.map((bass, i) =>
+          Math.cbrt(bass * frameScores.vocal[i]! * frameScores.treble[i]!))
+      : frameScores[mode as SmartLoopBand];
+    const ratios = mode === 'full' ? scores : frameRatios[mode as SmartLoopBand];
 
     // If track is shorter than or equal to targetDurationSec, return the full track [0, duration]
     if (durationSec <= targetDurationSec) {
@@ -460,6 +467,7 @@ export function analyzeSmartLoopsFromMono(
   const trebleSeg = pickBestWindow('treble');
 
   return {
+    balanced: pickBestWindow('full'),
     windows: {
       full: fullWindow,
       bass: { startSec: bassSeg.startSec, endSec: bassSeg.endSec },

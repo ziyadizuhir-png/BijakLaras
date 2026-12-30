@@ -1,3 +1,4 @@
+import { rankTracks, scanTracks, type ListeningSet } from '../audio/rankedLoops.ts';
 import { errorKind, recordDiagnostic } from '../diagnostics/log.ts';
 import {
   createContext,
@@ -958,6 +959,9 @@ export interface AppStoreContextValue {
   selectLoopPreset: (preset: LoopPreset, options?: { restartFromWindowStart?: boolean }) => void;
   shiftActiveLoopWindow: (deltaSec: number) => void;
   flushPendingWrites: () => Promise<void>;
+  listeningSet: ListeningSet | null;
+  rankedBusy: boolean;
+  selectRankedLoop: (category: LoopPreset, rank?: number, whole?: boolean, files?: File[]) => Promise<void>;
   loadAudioFile: (file: File) => Promise<void>;
   togglePlayPause: () => Promise<void>;
   ensureMusicPlaying: () => Promise<void>;
@@ -992,6 +996,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const engineRef = useRef<BijakLarasAudioEngine | null>(null);
   const sweepGenRef = useRef<BijakLarasSweepGenerator | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const [listeningSet, setListeningSet] = useState<ListeningSet | null>(null);
+  const [rankedBusy, setRankedBusy] = useState(false);
   const trackLoadSeqRef = useRef<number>(0);
   const playbackFocusSeqRef = useRef<number>(0);
 
@@ -1279,10 +1285,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     void loadPersistedReferenceTrack().then(async (saved) => {
       if (cancelled || !saved) return;
       const engine = engineRef.current;
-      if (!engine || engine.getAudioBuffer()) return;
+      if (!engine || engine.getAudioBuffer() || trackLoadSeqRef.current > 0) return;
       const seq = ++trackLoadSeqRef.current;
       try {
-        const meta = await engine.loadAudioFile(saved.file);
+        const meta = await engine.loadAudioFile(saved.file, undefined, () => !cancelled && seq === trackLoadSeqRef.current);
         if (cancelled || !meta || seq !== trackLoadSeqRef.current) return;
         dispatch({ type: 'SET_TRACK', track: meta });
         dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
@@ -1300,6 +1306,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           }
         }
       } catch {
+        if (!cancelled && seq === trackLoadSeqRef.current) {
+          dispatch({ type: 'SET_LOOP_WINDOWS', windows: null, analyzing: false });
+        }
         // Non-fatal: user can re-import a reference track anytime
       }
     });
@@ -1570,6 +1579,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const setActiveSheet = useCallback(
     (sheet: ActiveSheet) => {
+      if (rankedBusy && sheet !== 'none') {
+        trackLoadSeqRef.current++;
+        setRankedBusy(false);
+      }
       if (sheet === 'peakDip' && state.activeSheet !== 'peakDip') {
         // Safety: always reset sweep level offset to 0 dB whenever a new Peak & Dip session begins
         engineRef.current?.resetSweepTrimOffset();
@@ -1590,7 +1603,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       dispatch({ type: 'SET_SHEET', sheet });
     },
-    [state.activeSheet],
+    [state.activeSheet, rankedBusy],
   );
 
   const setActiveMySoundRig = useCallback(
@@ -2027,18 +2040,82 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     [state.customTargetRecords, state.sessions, state.activeIem, showToast, reportStorageError, t],
   );
 
+  // Session-only playlist. Keep File handles and small FFT results, never a bank
+  // of decoded songs. The single-track Android reference remains untouched.
+  const selectRankedLoop = useCallback(async (
+    category: LoopPreset,
+    rank?: number,
+    whole = false,
+    files?: File[],
+  ) => {
+    const engine = engineRef.current;
+    if (!engine || rankedBusy || state.loopAnalyzing || state.activeSheet !== 'none') return;
+    if (files && files.length > 3) {
+      showToast(t.laras.maxTracks);
+      return;
+    }
+    const seq = ++trackLoadSeqRef.current;
+    const current = () => seq === trackLoadSeqRef.current;
+    setRankedBusy(true);
+    try {
+      let tracks = listeningSet?.tracks;
+      if (files) {
+        const ctx = await engine.ensureContext();
+        tracks = await scanTracks(files, async (file) => {
+          const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+          return analyzeAudioBufferSmartLoops(buffer, file.name);
+        }, current);
+        if (!current()) return;
+        if (!tracks.length) throw new Error();
+        if (tracks.length !== files.length) showToast(t.laras.skippedTracks);
+      }
+      if (!tracks) return;
+      const ranks = files || !listeningSet
+        ? { full: 0, bass: 0, vocal: 0, treble: 0 }
+        : { ...listeningSet.ranks };
+      ranks[category] = rank ?? ranks[category];
+      const song = rankTracks(tracks, category)[ranks[category]];
+      if (!song || !current()) return;
+      const win = whole ? undefined : song.windows[category];
+      if (song !== listeningSet?.current) {
+        const meta = await engine.loadAudioFile(song.file, win, current);
+        if (!meta || !current()) return;
+        dispatch({ type: 'SET_TRACK', track: meta });
+      } else {
+        engine.setLoopWindow(win?.startSec ?? 0, win?.endSec ?? null, true);
+      }
+      setListeningSet({ tracks, current: song, category, ranks, whole });
+      dispatch({ type: 'SET_ERROR', message: null });
+      dispatch({ type: 'SET_LOOP_WINDOWS', windows: song.windows, analyzing: false });
+      dispatch({ type: 'SET_LOOP_PRESET', preset: whole ? 'full' : category });
+      dispatch({ type: 'SET_CURRENT_TIME', sec: engine.getCurrentTimeSec() });
+      dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
+    } catch (error) {
+      if (!current()) return;
+      recordDiagnostic('audio.load_error', { kind: errorKind(error) });
+      showToast(t.laras.rankedError);
+    } finally {
+      if (current()) setRankedBusy(false);
+    }
+  }, [listeningSet, rankedBusy, state.loopAnalyzing, state.activeSheet, showToast, t]);
+
   const loadAudioFile = useCallback(async (file: File) => {
     const engine = engineRef.current;
     if (!engine) return;
     const seq = ++trackLoadSeqRef.current;
+    setRankedBusy(true);
+    let replaced = false;
     try {
       dispatch({ type: 'SET_ERROR', message: null });
       sweepGenRef.current?.stop();
-      const meta = await engine.loadAudioFile(file);
+      const meta = await engine.loadAudioFile(file, undefined, () => seq === trackLoadSeqRef.current);
       if (!meta || seq !== trackLoadSeqRef.current) return;
       dispatch({ type: 'SET_TRACK', track: meta });
       dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
 
+      replaced = true;
+      setListeningSet(null);
+      setRankedBusy(false);
       // Persist reference track silently on Capacitor Android (no-op on Web/PWA)
       const persistPromise = persistReferenceTrack(file, null);
 
@@ -2060,7 +2137,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       recordDiagnostic('audio.load_error', { kind: errorKind(err) });
       const msg = err instanceof Error ? err.message : t.storeToasts.audioLoadError;
       dispatch({ type: 'SET_ERROR', message: msg });
-      dispatch({ type: 'SET_LOOP_WINDOWS', windows: null, analyzing: false });
+      if (replaced) dispatch({ type: 'SET_LOOP_WINDOWS', windows: null, analyzing: false });
+    } finally {
+      if (seq === trackLoadSeqRef.current) setRankedBusy(false);
     }
   }, [t]);
 
@@ -2161,7 +2240,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       const restart = options?.restartFromWindowStart === true;
       dispatch({ type: 'SET_LOOP_PRESET', preset });
-      if (preset === 'full') {
+      if (preset === 'full' && (!listeningSet || listeningSet.whole || listeningSet.category !== 'full')) {
         engine.setLoopWindow(0, null, restart);
         return;
       }
@@ -2171,13 +2250,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_CURRENT_TIME', sec: engine.getCurrentTimeSec() });
       }
     },
-    [state.track, state.loopAnalyzing, state.loopWindows, showToast, t],
+    [state.track, state.loopAnalyzing, state.loopWindows, listeningSet, showToast, t],
   );
 
   const shiftActiveLoopWindow = useCallback(
     (deltaSec: number) => {
       const engine = engineRef.current;
-      if (!state.track || !engine || !state.loopWindows || state.activeLoopPreset === 'full') {
+      if (!state.track || !engine || !state.loopWindows || (state.activeLoopPreset === 'full' && (!listeningSet || listeningSet.whole))) {
         return;
       }
       const preset = state.activeLoopPreset;
@@ -2191,9 +2270,18 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SET_LOOP_WINDOWS', windows: nextWindows, analyzing: false });
       engine.setLoopWindow(shifted.startSec, shifted.endSec);
       dispatch({ type: 'SET_CURRENT_TIME', sec: engine.getCurrentTimeSec() });
-      void updatePersistedReferenceLoopWindows(state.track.name, nextWindows);
+      if (listeningSet) {
+        const updated = { ...listeningSet.current, windows: nextWindows };
+        setListeningSet({
+          ...listeningSet,
+          current: updated,
+          tracks: listeningSet.tracks.map(song => song === listeningSet.current ? updated : song),
+        });
+      } else {
+        void updatePersistedReferenceLoopWindows(state.track.name, nextWindows);
+      }
     },
-    [state.track, state.loopWindows, state.activeLoopPreset],
+    [state.track, state.loopWindows, state.activeLoopPreset, listeningSet],
   );
 
   const startSweep = useCallback(
@@ -2279,8 +2367,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setActiveTab = useCallback((tab: AppTab) => {
+    if (rankedBusy && tab !== 'laras') {
+      trackLoadSeqRef.current++;
+      setRankedBusy(false);
+    }
     dispatch({ type: 'SET_TAB', tab });
-  }, []);
+  }, [rankedBusy]);
 
   const setLayerAField = useCallback((key: LayerAAxis, value: number) => {
     draftDirtyRef.current = true;
@@ -2587,7 +2679,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       engineRef.current?.setRefinementHeadroomLock(false);
       engineRef.current?.releaseTunedSweepLock(false);
       dispatch({ type: 'SET_PLAYING', isPlaying: false });
+      trackLoadSeqRef.current++;
       clearSmartLoopCache();
+      setListeningSet(null);
+      setRankedBusy(false);
       await resetAllData(getDefaultDatabase());
       await clearNativeDatabaseMirror();
       await clearPersistedReferenceTrack();
@@ -2650,6 +2745,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       selectLoopPreset,
       shiftActiveLoopWindow,
       flushPendingWrites,
+      listeningSet,
+      rankedBusy,
+      selectRankedLoop,
       loadAudioFile,
       togglePlayPause,
       ensureMusicPlaying,
@@ -2719,6 +2817,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       selectLoopPreset,
       shiftActiveLoopWindow,
       flushPendingWrites,
+      listeningSet,
+      rankedBusy,
+      selectRankedLoop,
       loadAudioFile,
       togglePlayPause,
       ensureMusicPlaying,

@@ -1,3 +1,4 @@
+import { triggerDetentHaptic } from '../native/platform.ts';
 import {
   useCallback,
   useEffect,
@@ -474,6 +475,21 @@ export function PeakDipSheet() {
     nonDefaultBadgeParts.push(`+${state.sweepOffsetDb} dB`);
   }
 
+  const step = markerStartHz === null ? 'start' : markerTopHz === null ? 'top' : markerEndHz === null ? 'end' : null;
+  const previous = step === 'end' ? markerTopHz : step === 'top' ? markerStartHz : null;
+  const needsAdvance = previous !== null && Math.round(clampedFc) <= previous;
+  const markNext = () => {
+    if (!step || needsAdvance) return;
+    const hz = Math.round(clampedFc);
+    if (step === 'start') setMarkerStartHz(hz);
+    if (step === 'top') setMarkerTopHz(hz);
+    if (step === 'end') {
+      setMarkerEndHz(hz);
+      setAutoSweeping(false);
+      if (sweepState.isPlaying) stopSweep();
+    }
+    triggerDetentHaptic();
+  };
   const anyMarkerSet = markerStartHz !== null || markerTopHz !== null || markerEndHz !== null;
   const steErrorMessage = stePeakEval && !stePeakEval.ok ? stePeakEval.error : null;
 
@@ -636,16 +652,11 @@ export function PeakDipSheet() {
       )}
 
       {/* Accessible Slim Master Volume (Engine-Only, Zero dB Numbers) */}
-      <div className="rounded-[20px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-3.5 py-2.5 space-y-1">
-        <span className="block bl-mono-label text-[9.5px]">{ms.peakDipSheet.volumeCaption}</span>
-        <SlimVolumeBar value={state.masterVolumeNorm} onChange={setMasterVolumeNorm} />
-      </div>
-
       {/* Sticky Dot-Matrix Frequency Hero Dock */}
       <section className="sticky top-0 z-10 -mx-1 px-4 py-3.5 rounded-[24px] bg-[var(--color-surface-1)]/96 bl-dot-matrix backdrop-blur-md border border-[var(--color-border-strong)] shadow-[0_12px_32px_rgba(0,0,0,0.65)] space-y-2.5">
         <div className="flex items-baseline justify-between gap-2">
           <div className="flex items-baseline gap-1.5 min-w-0">
-            <span className="font-mono text-[32px] font-semibold tracking-[-0.04em] tabular-nums text-[var(--color-paper)] leading-none">
+            <span className="bl-frequency font-mono text-[clamp(32px,11vw,54px)] font-bold tracking-[-0.04em] tabular-nums text-[var(--color-paper)] leading-none">
               {Math.round(clampedFc).toLocaleString('en-US')}
             </span>
             <span className="font-mono text-[11px] tracking-[0.1em] uppercase text-[var(--color-text-muted)]">
@@ -667,7 +678,7 @@ export function PeakDipSheet() {
             type="button"
             onClick={() => nudgeFreq(-1)}
             aria-label={`${ms.peakDipSheet.fcLabel} −`}
-            className="h-9 w-9 shrink-0 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[16px] font-semibold text-[var(--color-paper)] active:scale-95 transition flex items-center justify-center"
+            className="h-11 w-11 shrink-0 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[16px] font-semibold text-[var(--color-paper)] active:scale-95 transition flex items-center justify-center"
           >
             −
           </button>
@@ -687,9 +698,14 @@ export function PeakDipSheet() {
             onPointerCancel={handleScrubPointerUp}
             onKeyDown={handleScrubKeyDown}
             style={{ touchAction: 'none' }}
-            className="relative flex-1 h-9 flex items-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)] rounded-xl"
+            className="relative flex-1 h-11 flex items-center cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)] rounded-xl"
           >
-            <div className="relative w-full h-[6px] rounded-full bg-[var(--color-surface-3)]">
+            <svg aria-hidden="true" viewBox="0 0 240 42" preserveAspectRatio="none"
+              className="absolute w-full h-11 pointer-events-none">
+              <path d="M0 21 q15 -24 30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0"
+                fill="none" stroke="currentColor" strokeWidth="3" strokeDasharray="0.1 5" strokeLinecap="round" />
+            </svg>
+            <div className="relative w-full mt-10 h-[3px] rounded-full bg-[var(--color-surface-3)]">
               {markerStartHz !== null && markerEndHz !== null && (
                 <span
                   aria-hidden="true"
@@ -720,7 +736,7 @@ export function PeakDipSheet() {
             </div>
             <span
               aria-hidden="true"
-              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-5 w-5 rounded-full bg-[var(--color-paper)] shadow-[0_2px_10px_rgba(0,0,0,0.75)] ring-2 ring-[var(--color-surface-1)] pointer-events-none"
+              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-10 w-[3px] rounded-full bg-[var(--color-signal)] pointer-events-none"
               style={{ left: `${scrubPct}%` }}
             />
           </div>
@@ -729,11 +745,13 @@ export function PeakDipSheet() {
             type="button"
             onClick={() => nudgeFreq(1)}
             aria-label={`${ms.peakDipSheet.fcLabel} +`}
-            className="h-9 w-9 shrink-0 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[16px] font-semibold text-[var(--color-paper)] active:scale-95 transition flex items-center justify-center"
+            className="h-11 w-11 shrink-0 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[16px] font-semibold text-[var(--color-paper)] active:scale-95 transition flex items-center justify-center"
           >
             +
           </button>
         </div>
+
+        <SlimVolumeBar value={state.masterVolumeNorm} onChange={setMasterVolumeNorm} />
 
         {/* Play Tone · Auto-Sweep · Banding Jiran A·B·C */}
         <div className="grid grid-cols-3 gap-1.5">
@@ -741,7 +759,7 @@ export function PeakDipSheet() {
             type="button"
             aria-pressed={sweepState.isPlaying}
             onClick={handleTogglePlayTone}
-            className={`min-h-[38px] px-2 rounded-full text-[11.5px] font-semibold transition active:scale-[0.97] ${
+            className={`min-h-[44px] px-2 rounded-full text-[11.5px] font-semibold transition active:scale-[0.97] ${
               sweepState.isPlaying
                 ? 'bg-[var(--color-signal)] text-white'
                 : 'bg-[var(--color-paper)] text-[var(--color-canvas)]'
@@ -754,7 +772,7 @@ export function PeakDipSheet() {
             type="button"
             aria-pressed={autoSweeping}
             onClick={handleToggleAutoSweep}
-            className={`min-h-[38px] px-2 rounded-full text-[11.5px] font-medium border transition active:scale-[0.97] ${
+            className={`min-h-[44px] px-2 rounded-full text-[11.5px] font-medium border transition active:scale-[0.97] ${
               autoSweeping
                 ? 'bg-[var(--color-signal)]/14 border-[var(--color-signal)] text-[var(--color-signal)] font-semibold'
                 : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)]'
@@ -767,7 +785,7 @@ export function PeakDipSheet() {
             type="button"
             aria-pressed={sweepState.neighborActive}
             onClick={handleToggleNeighbor}
-            className={`min-h-[38px] px-2 rounded-full text-[11.5px] font-medium border transition active:scale-[0.97] ${
+            className={`min-h-[44px] px-2 rounded-full text-[11.5px] font-medium border transition active:scale-[0.97] ${
               sweepState.neighborActive
                 ? 'bg-[var(--color-paper)]/14 border-[var(--color-paper)] text-[var(--color-paper)] font-semibold'
                 : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-primary)]'
@@ -876,8 +894,23 @@ export function PeakDipSheet() {
             )}
           </div>
 
+          <div className="flex items-center gap-2">
+            {anyMarkerSet && (
+              <button type="button" className="min-h-11 px-3 text-sm" onClick={() => {
+                if (markerEndHz !== null) setMarkerEndHz(null);
+                else if (markerTopHz !== null) setMarkerTopHz(null);
+                else setMarkerStartHz(null);
+              }}>↶ {ms.laras.undoMarker}</button>
+            )}
+            {step && (
+              <button type="button" onClick={markNext} disabled={needsAdvance || sweepState.neighborActive}
+                className="min-h-11 flex-1 rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] font-semibold text-sm disabled:opacity-50">
+                {step === 'start' ? '01' : step === 'top' ? '02' : '03'} · {ms.laras.markSteps[step]}
+              </button>
+            )}
+          </div>
           <p className="text-[11.5px] leading-snug text-[var(--color-text-muted)]">
-            {ms.peakDipSheet.steGuidance}
+            {needsAdvance ? ms.laras.moveRight : ms.peakDipSheet.steGuidance}
           </p>
 
           <div className="grid grid-cols-3 gap-2">
@@ -1225,7 +1258,7 @@ export function PeakDipSheet() {
                           deleteLayerBFilter(activeFilter.id);
                         }}
                         aria-label={ms.peakDipSheet.deleteFilterAria}
-                        className="h-9 w-9 shrink-0 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[var(--color-text-muted)] hover:text-[var(--color-signal)] flex items-center justify-center text-xs"
+                        className="h-11 w-11 shrink-0 rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[var(--color-text-muted)] hover:text-[var(--color-signal)] flex items-center justify-center text-xs"
                       >
                         ✕
                       </button>

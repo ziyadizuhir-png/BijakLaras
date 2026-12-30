@@ -150,3 +150,26 @@ dialog.bl-sheet::backdrop {
     scroll-behavior: auto !important;
   }
 }
+
+@supports (background-clip: text) {
+  .bl-frequency {
+    background: radial-gradient(circle, var(--color-paper) 1.6px, transparent 1.8px) 0 0 / 4px 4px;
+    background-clip: text;
+    color: transparent;
+  }
+}
+@media (forced-colors: active) {
+  .bl-frequency { color: CanvasText; }
+}
+
+/* Paper transport keeps the waveform distinct from the dark EQ workspace. */
+.bl-player {
+  background: #f5f3ec;
+  --color-text-primary: #111217;
+  --color-text-muted: #54545b;
+  --color-paper: #141518;
+  --color-canvas: #f5f3ec;
+  --color-caution: #894500;
+  --color-verified: #116534;
+  color: var(--color-text-primary);
+}

@@ -554,7 +554,11 @@ export class BijakLarasAudioEngine {
    * according to browser decoder support) and calculates safe track RMS loudness trim.
    * Returns `null` if a newer `loadAudioFile()` call superseded this decode before completion.
    */
-  public async loadAudioFile(file: File): Promise<LoadedTrackMeta | null> {
+  public async loadAudioFile(
+    file: File,
+    initialWindow?: { startSec: number; endSec: number },
+    canCommit: () => boolean = () => true,
+  ): Promise<LoadedTrackMeta | null> {
     const sessionId = ++this.loadSessionId;
     const ctx = await this.ensureContext();
     if (sessionId !== this.loadSessionId) {
@@ -585,7 +589,7 @@ export class BijakLarasAudioEngine {
         `Format fail "${file.name}" tidak disokong atau rosak pada pelayar ini. Cuba fail FLAC, WAV, MP3, M4A, atau OGG.`,
       );
     }
-    if (sessionId !== this.loadSessionId) {
+    if (sessionId !== this.loadSessionId || !canCommit()) {
       return null;
     }
 
@@ -593,9 +597,8 @@ export class BijakLarasAudioEngine {
     this.stopSourceNode();
 
     this.audioBuffer = decoded;
-    this.playOffsetSec = 0;
-    this.loopStartSec = 0;
-    this.loopEndSec = null;
+    this.playOffsetSec = this.loopStartSec = initialWindow?.startSec ?? 0;
+    this.loopEndSec = initialWindow?.endSec ?? null;
 
     const channels: Float32Array[] = [];
     for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
@@ -613,13 +616,13 @@ export class BijakLarasAudioEngine {
       channels,
       decoded.sampleRate,
       this.eqState.freqs,
-      0,
-      null,
+      this.loopStartSec,
+      this.loopEndSec,
     );
     this.applyRoutingToGraph();
 
     this.mediaSession.setMetadata(this.trackTitle, this.mediaArtist);
-    this.mediaSession.setPosition({ duration: decoded.duration, position: 0 });
+    this.mediaSession.setPosition({ duration: decoded.duration, position: this.playOffsetSec });
 
     if (wasPlaying) {
       await this.play();

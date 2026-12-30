@@ -29,6 +29,16 @@ export const ms = {
   },
 
   laras: {
+    maxTracks: 'Pilih maksimum 3 lagu serentak.',
+    skippedTracks: 'Fail senyap atau tidak disokong telah dilangkau.',
+    rankedError: 'Gagal membaca set lagu. Cuba pilih semula.',
+    pickSet: 'Pilih 1–3 lagu',
+    wholeTrack: 'Lagu penuh',
+    excerpt: 'Petikan',
+    rankLabel: 'Kedudukan',
+    markSteps: { start: 'Tanda mula', top: 'Tanda puncak / dasar', end: 'Tanda akhir' },
+    undoMarker: 'Undur',
+    moveRight: 'Gerak ke kanan selepas tanda terakhir.',
     loadTrack: 'Muat Lagu',
     changeTrack: 'Tukar Lagu',
     noTrackTitle: 'Tiada lagu dimuatkan',
