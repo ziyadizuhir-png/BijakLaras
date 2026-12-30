@@ -32,3 +32,15 @@ it('keeps diagnostics usable even when storage is blocked', () => {
   recordDiagnostic('app.start');
   expect(getDiagnosticReport().entries).toHaveLength(1);
 });
+
+it('retains bounded timing and memory metrics without music metadata', () => {
+  clearDiagnosticLog();
+  const data = { tracks: 3, ms: 3.25, hit: true, bytes: 1234, name: 'private.wav', path: 'secret' };
+  recordDiagnostic('loop.switch', data);
+  expect(getDiagnosticReport().entries[0]?.data).toEqual({
+    tracks: 3,
+    ms: 3.25,
+    hit: true,
+    bytes: 1234,
+  });
+});

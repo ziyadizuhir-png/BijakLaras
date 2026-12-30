@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '../diagnostics/log.ts';
 /**
  * Browser integration helper for local FFT Smart Loop analysis:
  *  - Uses audio content fingerprint (start/mid/end PCM samples + duration) as cache key.
@@ -77,9 +78,11 @@ export async function analyzeAudioBufferSmartLoops(
     channels.push(buffer.getChannelData(ch));
   }
 
+  const started = performance.now();
   const fingerprint = computeAudioContentFingerprint(channels, buffer.sampleRate);
   const cached = smartLoopCache.get(fingerprint);
   if (cached) {
+    recordDiagnostic('loop.scan', {hit:true, ms:performance.now()-started});
     return cached;
   }
 
@@ -103,6 +106,7 @@ export async function analyzeAudioBufferSmartLoops(
       smartLoopCache.delete(oldestKey);
     }
   }
+  recordDiagnostic('loop.scan', {hit:false, ms:performance.now()-started});
   smartLoopCache.set(fingerprint, result);
 
   return result;

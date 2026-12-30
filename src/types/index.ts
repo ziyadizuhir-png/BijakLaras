@@ -223,4 +223,6 @@ export interface MySoundResult {
   stdDev: Float64Array;
   mySound: Float64Array;
   confidence: ConfidenceLevel[];
+  /** Derived for Smooth only. Never persisted. Resonance is already weighted. */
+  autoEq?: { tonal: Float64Array; resonance: Float64Array };
 }

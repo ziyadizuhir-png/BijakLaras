@@ -31,6 +31,18 @@ export const en: AppDictionary = {
   },
 
   laras: {
+    trackSet: 'Loaded tracks',
+    preparing: 'Preparing excerpts',
+    maxTracks: 'Choose up to 3 tracks at once.',
+    skippedTracks: 'Silent or unsupported files were skipped.',
+    rankedError: 'Could not read this set. Choose your tracks again.',
+    pickSet: 'Choose 1–3 tracks',
+    wholeTrack: 'Whole track',
+    excerpt: 'Excerpt',
+    rankLabel: 'Rank',
+    markSteps: { start: 'Mark start', top: 'Mark peak / dip', end: 'Mark end' },
+    undoMarker: 'Undo',
+    moveRight: 'Move right past the last marker.',
     loadTrack: 'Load Track',
     changeTrack: 'Change Track',
     noTrackTitle: 'No track loaded',

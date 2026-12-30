@@ -493,6 +493,18 @@ export function clampLayerBFilter(filter: LayerBFilter): LayerBFilter {
   return clamped;
 }
 
+/** Re-seat evidence belongs to the tested filter, not just its id. */
+export function editLayerBFilter(
+  filter: LayerBFilter,
+  patch: Partial<Pick<LayerBFilter, 'fc' | 'gain' | 'q' | 'enabled' | 'reSeatVerified'>>,
+): LayerBFilter {
+  const next = clampLayerBFilter({ ...filter, ...patch });
+  if (next.fc !== filter.fc || next.gain !== filter.gain || next.q !== filter.q) {
+    next.reSeatVerified = false;
+  }
+  return next;
+}
+
 /**
  * Creates a validated Layer B Peak or Dip filter, enforcing the hard 10-filter ceiling
  * and asymmetric Peak vs Dip gain/Q bounds.

@@ -4,11 +4,14 @@ import {
   buildBaseTarget,
   computeDampenedTarget,
   computeMySound,
+  personalTargets,
+  smoothPreference,
   computeMySoundLOOCV,
   computeRobustWeightedMean,
   computeUnbiasedWeightedStdDev,
   computeWeightedMedian,
   createLayerBFilter,
+  editLayerBFilter,
   createLogGrid,
   DEFAULT_DF_MODIFIER,
   DEFAULT_LAYER_A,
@@ -491,5 +494,135 @@ describe('My Sound aggregation & Confidence Band engine', () => {
       expect(fold.predictionRmseDb).toBeLessThan(1.3);
       expect(fold.predictionRmseDb).toBeLessThan(loocv.maxRmseDb * 0.5);
     }
+  });
+});
+
+describe('transferable preference', () => {
+  const base = makeBaseTarget();
+  const session = makeSession({
+    iemId: 'a',
+    sessionId: 'a',
+    rigType: 'BK-5128',
+    baseTarget: base,
+    layerA: DEFAULT_LAYER_A,
+    confirmedAt: 1,
+  });
+  it('does not learn residual device peaks when all controls are neutral', () => {
+    const rawFR = { ...base, spl: base.spl.map((v, i) => v + (base.freqs[i]! > 12000 ? 8 : 0)) };
+    const t = personalTargets([{ ...session, rawFR }], 'BK-5128', base, 48000);
+    expect(Math.max(...t.realized.meanDelta)).toBeGreaterThan(7);
+    expect(Math.max(...t.smooth.meanDelta.map(Math.abs))).toBeLessThan(1e-8);
+  });
+  function peakSession(id: string, fc: number, verified = false, gain = -4) {
+    const filter = createLayerBFilter('peak', fc, 0, { gain, q: 10 });
+    return { ...session, iemId: id, sessionId: id, layerB: [{ ...filter, reSeatVerified: verified }] };
+  }
+
+  it('requires a fresh re-seat after changing the frequency, gain or Q', () => {
+    const peak = peakSession('a',6300,true).layerB[0]!;
+    for (const patch of [{ fc: 7100 }, { gain: -2 }, { q: 5 }]) {
+      expect(editLayerBFilter(peak, patch).reSeatVerified).toBe(false);
+    }
+    expect(editLayerBFilter(peak, { enabled: false }).reSeatVerified).toBe(true);
+  });
+
+  function transfer(sessions: IEMSessionSnapshot[]) {
+    const { smooth, patterns } = personalTargets(sessions, 'BK-5128', base, 48000);
+    const target = computeDampenedTarget(smooth);
+    const cut = Math.min(...target.spl.map((v,i) => v - base.spl[i]!));
+    return { cut, smooth, pattern: patterns[0]! };
+  }
+
+  it('keeps unverified treble in My Sound but out of AutoEQ even with high tonal confidence', () => {
+    const pair = [peakSession('a', 6300), peakSession('b', 6400)];
+    const extra = ['c','d','e'].map(iemId => ({ ...session, iemId }));
+    for (const group of [pair, [...pair, ...extra]]) {
+      const { smooth, pattern, cut } = transfer(group);
+      expect(Math.min(...smooth.meanDelta)).toBeLessThan(-1);
+      expect(cut).toBeCloseTo(0, 8);
+      expect(pattern).toMatchObject({ count: 2, verifiedCount: 0, eligible: group.length, autoEqWeight: 0 });
+    }
+    expect(transfer([peakSession('a', 5950, true), peakSession('b', 6000)]).cut).toBeCloseTo(0, 8);
+  });
+
+  it('uses independent re-seated votes and only counts IEMs covering the peak range', () => {
+    const a = peakSession('a', 6300, true), b = peakSession('b', 6400, true);
+    const pair = transfer([a,b]);
+    expect(pair.cut).toBeLessThan(-0.5);
+    expect(pair.pattern.verifiedCount).toBe(2);
+    const more = transfer([a,b,peakSession('c', 6350, true)]);
+    expect(more.cut).toBeLessThan(pair.cut);
+    const fewer = transfer([a,b,...['c','d','e'].map(iemId => ({ ...session, iemId }))]);
+    expect(fewer.cut).toBeCloseTo(pair.cut * 2/5, 6);
+    const partial = { ...session, iemId: 'z', rawFR: { ...base, maxMeasuredHz: 5000 } };
+    expect(transfer([a,b,partial]).cut).toBeCloseTo(pair.cut, 6);
+    expect(transfer([a,b,peakSession('c', 6350, false, -8)]).cut).toBeCloseTo(pair.cut * 2/3, 6);
+    expect(transfer([{ ...a, layerB: [...a.layerB,...a.layerB] }, peakSession('b',6400)]).cut).toBeCloseTo(0,8);
+    expect(transfer([a,{ ...b, startingMode: 'mySound' }]).cut).toBeCloseTo(0,8);
+  });
+
+  it('allows conservative provisional cuts below 6 kHz separately from tonal confidence', () => {
+    const pair = transfer([peakSession('a',3100),peakSession('b',3200)]);
+    expect(pair.cut).toBeLessThan(0);
+    expect(pair.cut).toBeCloseTo(Math.min(...pair.smooth.meanDelta) * 0.25, 6);
+  });
+
+  it('keeps Layer 0 spread in Realized and tonal spread in Raw and Smooth', () => {
+    const rawFR = { ...base, spl: base.spl.map((v,i) => v + (base.freqs[i]! > 5000 ? 8 : 0)) };
+    const t = personalTargets([session,{ ...session, iemId: 'b', rawFR }], 'BK-5128', base, 48000);
+    expect(Math.max(...t.realized.stdDev)).toBeGreaterThan(5);
+    expect(Math.max(...t.raw.stdDev)).toBeCloseTo(0);
+    expect(Math.max(...t.smooth.stdDev)).toBeCloseTo(0);
+  });
+
+  it('averages matching peak cuts once across IEMs before smoothing', () => {
+    const a = { ...session, layerB: [createLayerBFilter('peak', 6300, 0, { gain: -3, q: 10 })] };
+    const b = {
+      ...session,
+      iemId: 'b',
+      layerB: [createLayerBFilter('peak', 6400, 0, { gain: -4, q: 10 })],
+    };
+    expect(personalTargets([a, a], 'BK-5128', base, 48000).patterns).toHaveLength(0);
+    const t = personalTargets([a, b], 'BK-5128', base, 48000);
+    expect(t.patterns).toMatchObject([{ low: 6300, high: 6400, kind: 'peak', count: 2, applied: true }]);
+    expect(Math.min(...t.raw.meanDelta)).toBeLessThan(-3);
+    expect(Math.min(...t.raw.meanDelta)).toBeGreaterThan(-3.51);
+    expect(Math.min(...t.smooth.meanDelta)).toBeLessThan(-1);
+    expect(Math.min(...t.realized.meanDelta)).toBeCloseTo(0);
+    const refit = personalTargets([a,b], 'BK-5128', base, 48000, a.layerB);
+    expect(Math.min(...refit.smooth.meanDelta)).toBeCloseTo(0);
+    const twice = {...a, layerB:[...a.layerB,...a.layerB]};
+    expect(personalTargets([twice,b], 'BK-5128', base, 48000).raw.meanDelta).toEqual(t.raw.meanDelta);
+    expect(
+      personalTargets([a, b], 'IEC-711', makeBaseTarget('IEC-711'), 48000).patterns,
+    ).toHaveLength(0);
+  });
+  it('excludes separated, disabled and unsupported peaks and leaves dips local', () => {
+    const make = (id:string, fc:number, kind:'peak'|'dip'='peak', enabled=true) => ({
+      ...session, iemId:id, layerB:[{...createLayerBFilter(kind,fc,0,{gain:kind==='peak'?-4:2,q:8}), enabled}],
+    });
+    const a=make('a',6200);
+    for(const b of [make('b',7400),make('b',6400,'peak',false),
+      {...make('b',6400),rawFR:{...base,maxMeasuredHz:5000}}, {...make('b',6400),qualityWeight:0}]) {
+      expect(personalTargets([a,b],'BK-5128',base,48000).patterns).toHaveLength(0);
+    }
+    const dip=personalTargets([make('a',6200,'dip'),make('b',6300,'dip')],'BK-5128',base,48000);
+    expect(dip.patterns[0]?.applied).toBe(false);
+    expect(Math.max(...dip.smooth.meanDelta.map(Math.abs))).toBeLessThan(1e-8);
+  });
+  it('attenuates a narrow spike and preserves the reference and coverage limit', () => {
+    const x = base.freqs.map((_, i) => (i === 400 ? 8 : 0));
+    const result = smoothPreference(
+      base.freqs,
+      x,
+      Array.from(x, (_, i) => i < 410),
+    );
+    expect(result[400]).toBeLessThan(1);
+    expect(result[400]).toBeGreaterThan(0);
+    expect(result[410]).toBe(0);
+    expect(interpolateLogLinear(base.freqs, result, Float64Array.of(1000)).spl[0]).toBeCloseTo(
+      0,
+      8,
+    );
   });
 });

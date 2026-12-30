@@ -10,7 +10,10 @@ if (androidVersionName && !/^\d+\.\d+$/.test(androidVersionName)) {
   throw new Error('Invalid BIJAK_VERSION_NAME');
 }
 // Keep semantic appVersion for backups/diagnostics; version label omits patch zero.
-const appVersion = androidVersionName ? androidVersionName + '.0' : pkg.version;
+const beta = process.env.BIJAK_BETA;
+const appVersion = androidVersionName
+  ? androidVersionName + '.0' + (beta && /^\d+(?:\.\d+)?$/.test(beta) ? '-beta.' + beta : '')
+  : pkg.version;
 
 export default defineConfig({
   // Dual build:

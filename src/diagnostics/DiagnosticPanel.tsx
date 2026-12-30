@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useI18n } from '../i18n/index.tsx';
-import { isNativePlatform, shareTextFileNatively } from '../native/platform.ts';
+import { downloadTextFile, exportMessage } from '../utils/fileExport.ts';
 import { clearDiagnosticLog, getDiagnosticReport } from './log.ts';
 
 type Snapshot = Parameters<typeof getDiagnosticReport>[0];
@@ -22,16 +22,7 @@ export function DiagnosticPanel({ open, snapshot }: { open: boolean; snapshot: S
     try {
       const filename = 'bijak-laras-bug-log-' + Date.now() + '.json';
       const json = content();
-      if (isNativePlatform()) {
-        // Only share on explicit user interaction.
-        const shared = await shareTextFileNatively(filename, json, 'Bijak Laras · Bug log');
-        if (!shared) setMessage(en ? 'Sharing unavailable. Try Copy log.' : 'Kongsi gagal. Cuba Salin log.');
-      } else {
-        const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-        const a = document.createElement('a');
-        a.href = url; a.download = filename; a.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
+      setMessage(exportMessage(await downloadTextFile(filename, json), locale));
     } catch {
       setMessage(en ? 'Could not export. Try Copy log.' : 'Eksport gagal. Cuba Salin log.');
     } finally {
@@ -65,8 +56,12 @@ export function DiagnosticPanel({ open, snapshot }: { open: boolean; snapshot: S
         </div>
         <details className="text-[12px] text-[var(--color-text-muted)]" onToggle={() => setSummary(getDiagnosticReport())}>
           <summary className="cursor-pointer">{en ? 'Recent events' : 'Peristiwa terkini'}</summary>
-          <p className="font-mono text-[10px] break-all pt-2">{summary.build}</p>
-          {summary.entries.slice(-8).reverse().map((row, i) => <div key={row.at + '-' + i} className="font-mono text-[10px] break-words py-1">{new Date(row.at).toLocaleTimeString()} · {row.event}</div>)}
+          <p className="font-mono text-[10px] break-all pt-2">v{summary.appVersion} · {summary.build}</p>
+          {summary.entries.slice(-8).reverse().map((row, i) => <div key={row.at + '-' + i} className="font-mono text-[10px] break-words py-1">{new Date(row.at).toLocaleTimeString()} · {row.event}
+            {row.data.ms !== undefined && ' · '+row.data.ms.toFixed(1)+' ms'}
+            {row.data.hit !== undefined && (row.data.hit ? ' · HIT' : ' · MISS')}
+            {row.data.bytes !== undefined && ' · '+(row.data.bytes/1048576).toFixed(1)+' MiB'}
+          </div>)}
           <button type="button" className="min-h-[44px] underline" onClick={() => {
             if (!window.confirm(en ? 'Clear the local diagnostic log?' : 'Padam log diagnostik tempatan?')) return;
             clearDiagnosticLog(); setSummary(getDiagnosticReport());

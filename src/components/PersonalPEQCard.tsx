@@ -26,7 +26,7 @@ import {
   sanitizeExportConstraints,
   type RmseQualityTier,
 } from '../dsp/index.ts';
-import { copyTextToClipboard, downloadTextFile } from '../utils/fileExport.ts';
+import { copyTextToClipboard, downloadTextFile, exportMessage } from '../utils/fileExport.ts';
 import { useI18n } from '../i18n/index.tsx';
 
 export interface PersonalPEQCardProps {
@@ -92,7 +92,7 @@ export function PersonalPEQCard({
   frozenSnapshot,
   headingLevel = 3,
 }: PersonalPEQCardProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [copied, setCopied] = useState(false);
   const HeadingTag = headingLevel === 2 ? 'h2' : 'h3';
 
@@ -237,9 +237,15 @@ export function PersonalPEQCard({
     }
   };
 
+  const [downloadStatus, setDownloadStatus] = useState('');
+  const saveExport = async (filename: string, content: string) => {
+    setDownloadStatus('');
+    setDownloadStatus(exportMessage(await downloadTextFile(filename, content), locale));
+  };
+
   const handleDownloadPeq = () => {
     const filename = buildPeqFilename(iemName || 'iem', effectiveMode);
-    downloadTextFile(filename, peqText);
+    void saveExport(filename, peqText);
   };
 
   const handleDownloadWavelet = () => {
@@ -253,13 +259,13 @@ export function PersonalPEQCard({
     });
     const content = formatWaveletGraphicEQ(freqs, resp);
     const filename = buildWaveletFilename(iemName || 'iem', effectiveMode);
-    downloadTextFile(filename, content);
+    void saveExport(filename, content);
   };
 
   const handleDownloadPoweramp = () => {
     const content = formatPowerampEQJson(iemName || 'Bijak Laras PEQ', result);
     const filename = buildPowerampFilename(iemName || 'iem', effectiveMode);
-    downloadTextFile(filename, content);
+    void saveExport(filename, content);
   };
 
   const modeOptions: Array<{ id: ConsolidationMode; label: string }> = [
@@ -712,6 +718,7 @@ export function PersonalPEQCard({
           </button>
         </div>
 
+        {downloadStatus && <p role="status" className="text-xs break-words">{downloadStatus}</p>}
         {!compact && (
           <p className="text-[10.5px] leading-snug text-[var(--color-text-muted)]">
             {t.peqCard.waveletDiffNote}

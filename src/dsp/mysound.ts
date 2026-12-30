@@ -3,7 +3,7 @@
  * circular-learning guard, and honest Confidence Band engine.
  *
  * STRICT RULES:
- *  - Excludes Layer B (Peak & Dip) filters completely.
+ *  - Realized excludes Layer B. personalTargets adds recurring cuts to preference only.
  *  - Excludes `listeningTrimDb` / Master Volume completely.
  *  - Isolates aggregation strictly by `rigType` (BK-5128 vs IEC-711 vs OTHER).
  *  - Deduplicates per unique `iemId` (keeping only the latest `confirmedAt` session).
@@ -567,7 +567,7 @@ export function computeMySound(
 }
 
 /**
- * Produces a confidence-dampened target curve for auto-tuning a brand-new IEM toward My Sound:
+ * Dampen tonal preference only. Resonance has its own evidence weight.
  *  - 'high' confidence   : 1.00 * meanDelta
  *  - 'medium' confidence : 0.60 * meanDelta
  *  - 'low' confidence    : 0.00 if iemCount < 2, else 0.25 * meanDelta
@@ -588,7 +588,9 @@ export function computeDampenedTarget(mySoundResult: MySoundResult): FRCurve {
     } else {
       factor = iemCount < 2 ? DAMPEN_FACTOR_LOW_SINGLE_IEM : DAMPEN_FACTOR_LOW_MULTI_IEM;
     }
-    raw[i] = (baseTarget[i] ?? 0) + factor * (meanDelta[i] ?? 0);
+    const tonal = mySoundResult.autoEq?.tonal[i] ?? meanDelta[i] ?? 0;
+    const resonance = mySoundResult.autoEq?.resonance[i] ?? 0;
+    raw[i] = (baseTarget[i] ?? 0) + factor * tonal + resonance;
   }
 
   const normalized = normalizeAtFrequency(freqs, raw, DEFAULT_REF_HZ);
@@ -698,3 +700,165 @@ export function computeMySoundLOOCV(
   };
 }
 
+// Beta 5: frequency-dependent Gaussian FWHM in octaves, with gradual transitions.
+// Never borrow samples from outside the measured interval.
+export function smoothPreference(freqs: Float64Array, delta: Float64Array, covered: boolean[]) {
+  const logs = freqs.map((f) => Math.log2(f));
+  const out = delta.map((value, i) => {
+    if (!covered[i]) return 0;
+    const f = freqs[i]!;
+    const ramp = (a: number, b: number) =>
+      Math.max(0, Math.min(1, Math.log(f / a) / Math.log(b / a)));
+    const width = 1 / 6 + ramp(3500, 4500) / 6 + ramp(7000, 9000) / 6 + ramp(9000, 12000) / 2;
+    const sigma = width / Math.sqrt(8 * Math.LN2);
+    let sum = value,
+      weight = 1;
+    for (const step of [-1, 1]) {
+      for (let j = i + step; covered[j]; j += step) {
+        const distance = (logs[j]! - logs[i]!) / sigma;
+        if (Math.abs(distance) > 4) break;
+        const w = Math.exp(-0.5 * distance * distance);
+        sum += w * delta[j]!;
+        weight += w;
+      }
+    }
+    return sum / weight;
+  });
+  const normalized = normalizeAtFrequency(freqs, out);
+  return normalized.map((v, i) => (covered[i] ? v : 0));
+}
+
+export function personalTargets(
+  sessions: readonly IEMSessionSnapshot[],
+  rig: RigType,
+  base: FRCurve,
+  sr: number,
+  localFilters: readonly PEQFilter[] = [],
+) {
+  const realized = computeMySound(sessions, rig, base, sr);
+  const valid = deduplicateSessionsByIEM(sessions, rig).filter(
+    (s) => !isLegacyJm1Session(s) && computeEffectiveSessionContribution(s).effectiveWeight > 0,
+  );
+  const { freqs } = base;
+  // IEF starts have a known neutral intention. For historical My Sound starts
+  // the seed wasn't saved, so retain its estimated broad response below 8 kHz.
+  const isolated = valid.map((s) => {
+    const seeded = s.startingMode === 'mySound' || s.startingMode === 'my_sound';
+    const estimated = seeded
+      ? interpolateLogLinear(
+          s.rawFR.freqs,
+          computeEffectiveFR(s.rawFR, s.layer0Filters, { bass: 0, vocal: 0, treble: 0 }, sr),
+          freqs,
+        ).spl
+      : null;
+    const spl = base.spl.map((v, i) =>
+      estimated
+        ? v + (estimated[i]! - v) * Math.max(0, Math.min(1, (10000 - freqs[i]!) / 2000))
+        : v,
+    );
+    return { ...s, rawFR: { ...s.rawFR, freqs, spl }, layer0Filters: [] };
+  });
+  const preference = computeMySound(isolated, rig, base, sr);
+  const covered = Array.from(freqs, (f) =>
+    valid.some((s) => f >= (s.rawFR.minMeasuredHz ?? 20) && f <= (s.rawFR.maxMeasuredHz ?? 20000)),
+  );
+  const sharedCut = new Float64Array(freqs.length);
+  const transferCut = new Float64Array(freqs.length);
+  const marks = valid
+    .flatMap((s) =>
+      s.layerB
+        .filter((b) => b.enabled && (b.kind === 'dip' || b.gain < 0)
+          && b.fc >= (s.rawFR.minMeasuredHz ?? 20) && b.fc <= (s.rawFR.maxMeasuredHz ?? 20000))
+        .map((b) => ({
+          filter: b,
+          weight: computeEffectiveSessionContribution(s).effectiveWeight,
+          independent: computeEffectiveSessionContribution(s).countsAsIndependentVerified,
+          min: s.rawFR.minMeasuredHz ?? 20,
+          max: s.rawFR.maxMeasuredHz ?? 20000,
+          id: s.iemId,
+          kind: b.kind,
+          fc: b.fc,
+        })),
+    )
+    .sort((a, b) => a.fc - b.fc);
+  const patterns = [];
+  for (const kind of ['peak', 'dip'] as const) {
+    const band = marks.filter((m) => m.kind === kind);
+    for (let i = 0; i < band.length;) {
+      const low = band[i]!.fc;
+      let j = i + 1;
+      while (j < band.length && Math.log2(band[j]!.fc / low) <= 1 / 6) j++;
+      const count = new Set(band.slice(i, j).map((m) => m.id)).size;
+      if (count < 2) {
+        i++;
+        continue;
+      }
+      const high = band[j - 1]!.fc;
+      const overlaps = localFilters.some(f => f.enabled && f.gain < 0 &&
+        f.fc >= low / 2 ** (1/6) && f.fc <= high * 2 ** (1/6));
+      const group = band.slice(i, j);
+      const commonLow = Math.max(...group.map(m => m.min));
+      const commonHigh = Math.min(...group.map(m => m.max));
+      const applied = kind === 'peak' && !overlaps && low >= commonLow && high <= commonHigh;
+      const eligible = valid.filter(s => (s.rawFR.minMeasuredHz ?? 20) <= low &&
+        (s.rawFR.maxMeasuredHz ?? 20000) >= high).length;
+
+      // A My Sound seed accepted unchanged cannot corroborate itself.
+      const independent = group.filter(m => m.independent);
+      const verified = independent.filter(m => m.filter.reSeatVerified === true);
+      const verifiedCount = new Set(verified.map(m => m.id)).size;
+      const confirmed = verifiedCount >= 2;
+      const evidence = confirmed ? verified : independent;
+      const support = new Set(evidence.map(m => m.id)).size;
+      // Use the upper edge for groups straddling 6 kHz. Never let other IEMs'
+      // tonal agreement turn a provisional treble mark into an AutoEQ cut.
+      const canTransfer = applied && support >= 2 && (high < 6000 || confirmed);
+      const strength = confirmed
+        ? (support >= 3 ? DAMPEN_FACTOR_HIGH : DAMPEN_FACTOR_MEDIUM)
+        : (support >= 3 ? DAMPEN_FACTOR_MEDIUM : DAMPEN_FACTOR_LOW_MULTI_IEM);
+      const autoEqWeight = canTransfer ? strength * support / eligible : 0;
+
+      function addEnvelope(marks: typeof group, envelope: Float64Array, scale: number) {
+        // Each IEM gets one vote, even with multiple marks in this group.
+        const votes = new Map<string, typeof group>();
+        for (const mark of marks) {
+          const vote = votes.get(mark.id) ?? [];
+          vote.push(mark);
+          votes.set(mark.id, vote);
+        }
+        const responses = Array.from(votes.values(), vote => ({
+          weight: vote[0]!.weight,
+          db: cascadeMagnitudeDb(vote.map(m => m.filter), freqs, sr).map(v => v / vote.length),
+        }));
+        const weights = responses.map(r => r.weight);
+        freqs.forEach((f, k) => {
+          if (f < commonLow || f > commonHigh) return;
+          const cut = computeRobustWeightedMean(responses.map(r => r.db[k]!), weights);
+          envelope[k] = Math.min(envelope[k]!, scale * cut);
+        });
+      }
+      if (applied) addEnvelope(group, sharedCut, 1);
+      if (autoEqWeight > 0) addEnvelope(evidence, transferCut, autoEqWeight);
+      patterns.push({ kind, low, high, count, applied, eligible, verifiedCount, autoEqWeight });
+      i = j;
+    }
+  }
+  const normalizedCut = normalizeAtFrequency(freqs, sharedCut);
+  const delta = preference.meanDelta.map((v,i) => covered[i] ? v + normalizedCut[i]! : 0);
+  // σ and confidence describe tonal preference before the recurring cuts.
+  // Keep the original count metadata, including excluded legacy sessions.
+  const raw = {
+    ...preference,
+    totalDeduplicatedCount: realized.totalDeduplicatedCount,
+    excludedLegacyCount: realized.excludedLegacyCount,
+    meanDelta: delta,
+    mySound: base.spl.map((v,i) => v + delta[i]!),
+  };
+  const meanDelta = smoothPreference(freqs, delta, covered);
+  const autoEq = {
+    tonal: smoothPreference(freqs, preference.meanDelta, covered),
+    resonance: smoothPreference(freqs, normalizeAtFrequency(freqs, transferCut), covered),
+  };
+  const smooth = { ...raw, meanDelta, mySound: base.spl.map((v,i) => v + meanDelta[i]!), autoEq };
+  return { raw, smooth, realized, patterns };
+}
