@@ -7,8 +7,8 @@ export interface SoundprintAppIconProps {
 }
 
 /**
- * Bijak Laras B with three slider tracks
- * on matte black with one red handle.
+ * IEF 2025 Soundprint with Bass, Vocal and Treble faders
+ * on graphite with the Vocal handle in red.
  */
 export function SoundprintAppIcon({
   size = 36,
