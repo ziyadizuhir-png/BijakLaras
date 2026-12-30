@@ -247,6 +247,10 @@ export const ms = {
     staleBanner:
       'Respons asas di kawasan penapis Peak & Dip berubah >= 1.0 dB. Cadangan: semak semula penapis yang bertanda.',
     markReviewedButton: 'Sudah Disemak',
+    reSeatButton: 'Tanda Re-Seat',
+    reSeatVerifiedBadge: 'Re-Seat ✓',
+    reSeatHint:
+      'Tip 6–14 kHz: cabut dan pasang semula IEM sekali untuk pastikan puncak ini kekal dan bukan kesan kedalaman sisipan.',
     slotSummaryHeading: 'Ringkasan Personal PEQ',
     tonalSlotsExhaustedNote:
       'Semua 10/10 slot digunakan oleh Peak & Dip (0 slot tona berbaki dalam mod Penuh).',
@@ -259,7 +263,7 @@ export const ms = {
     sampleRateLabel: 'Sample Rate',
     sampleRateIdle: 'Belum aktif (tekan Main)',
     dspModeLabel: 'Pemprosesan EQ',
-    dspModeWorklet: 'AudioWorklet RBJ',
+    dspModeWorklet: 'AudioWorklet TPT SVF',
     dspModeFallback: 'Fallback Biquad Native',
     dspModeFallbackNote:
       'AudioWorklet tidak tersedia pada pelayar ini — kecerunan shelf menggunakan mod asas BiquadFilterNode.',
@@ -335,6 +339,10 @@ export const ms = {
     pickFileAction: 'Pilih',
     replaceFrButton: 'Tukar Fail FR',
     frLoadedBadge: 'FR 48 PPO Sedia',
+    frLrHint: '1 fail atau 2 fail (L + R) untuk purata automatik',
+    frLrAveragedBadge: (maxDiffDb: number) => `Purata L+R · beza maks ${maxDiffDb.toFixed(1)} dB`,
+    frLrImbalanceWarning: (maxDiffDb: number, freqHz: number) =>
+      `Amaran ketidakseimbangan saluran: beza L/R ${maxDiffDb.toFixed(1)} dB pada ${Math.round(freqHz).toLocaleString('en-US')} Hz (< 4 kHz). Semak penapis muncung IEM sebelum menala.`,
     rigChangeNotice:
       'IEM ini sudah mempunyai sesi disahkan. Sesi lama kekal pada rig asalnya, manakala Layer 0 akan dikira semula mengikut rig baharu.',
     placeholderTargetNotice: (rigLabel: string) =>
@@ -453,7 +461,8 @@ export const ms = {
     copyPeq: 'Salin PEQ',
     copiedDone: 'Disalin ✓',
     downloadPeq: 'Muat Turun .txt',
-    exportWavelet: 'Eksport Wavelet (.txt)',
+    exportWavelet: 'Wavelet (.txt)',
+    exportPoweramp: 'Poweramp (.json)',
   },
 
   pwa: {
@@ -507,5 +516,7 @@ export const ms = {
     audioPlayError: 'Gagal memulakan main balik audio.',
     sweepStartError: 'Gagal memulakan nada sweep.',
     layerBAddError: 'Gagal menambah penapis Peak & Dip.',
+    audioUnpluggedToast: 'Audio dijeda — fon kepala/DAC tercabut.',
+    audioFocusLostToast: 'Audio dijeda — fokus audio diambil aplikasi lain.',
   },
 } as const;

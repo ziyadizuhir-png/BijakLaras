@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import type { FRCurve, RigType } from '../types/index.ts';
 import {
+  averageLeftRightFR,
   parseFRText,
+  type AverageLRResult,
   type StartingBaseMode,
 } from '../dsp/index.ts';
 import { deserializeFRCurve, type IEMRecord } from '../db/index.ts';
@@ -20,9 +22,16 @@ export interface AddEditIEMSheetProps {
 
 const RIG_OPTIONS: RigType[] = ['BK-5128', 'IEC-711', 'OTHER'];
 
+function inferIemNameFromFilename(filename: string): string {
+  return filename
+    .replace(/\.(txt|csv)$/i, '')
+    .replace(/(?:[\s_-]+\(?[LR]\)?|\([LR]\))$/i, '')
+    .trim();
+}
+
 /**
  * Create / Edit / Re-import FR bottom sheet for the IEM collection.
- * Supports New IEM AutoEQ toward rig-isolated dampened My Sound.
+ * Supports New IEM AutoEQ toward rig-isolated dampened My Sound and L+R FR averaging.
  */
 export function AddEditIEMSheet({
   open,
@@ -42,6 +51,7 @@ export function AddEditIEMSheet({
   const [notes, setNotes] = useState('');
   const [parsedFR, setParsedFR] = useState<FRCurve | null>(null);
   const [frLabel, setFrLabel] = useState<string | null>(null);
+  const [lrInfo, setLrInfo] = useState<AverageLRResult | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -53,6 +63,7 @@ export function AddEditIEMSheet({
   useEffect(() => {
     if (!open) return;
     setFormError(null);
+    setLrInfo(null);
     setSaving(false);
     if (editingRecord) {
       setName(editingRecord.name);
@@ -100,18 +111,35 @@ export function AddEditIEMSheet({
   };
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
     try {
       setFormError(null);
-      const text = await file.text();
-      const inferred = file.name.replace(/\.(txt|csv)$/i, '').trim();
-      const curve = parseFRText(text, { rigType, sourceName: inferred });
-      setParsedFR(curve);
-      setFrLabel(file.name);
-      if (!name.trim() && inferred) {
-        setName(inferred);
+      if (files.length === 1) {
+        const file = files[0]!;
+        const text = await file.text();
+        const inferred = inferIemNameFromFilename(file.name);
+        const curve = parseFRText(text, { rigType, sourceName: inferred || file.name });
+        setParsedFR(curve);
+        setFrLabel(file.name);
+        setLrInfo(null);
+        if (!name.trim() && inferred) {
+          setName(inferred);
+        }
+      } else {
+        const [fileA, fileB] = files;
+        const [textA, textB] = await Promise.all([fileA!.text(), fileB!.text()]);
+        const inferred = inferIemNameFromFilename(fileA!.name) || inferIemNameFromFilename(fileB!.name);
+        const curveA = parseFRText(textA, { rigType, sourceName: fileA!.name });
+        const curveB = parseFRText(textB, { rigType, sourceName: fileB!.name });
+        const averaged = averageLeftRightFR(curveA, curveB, inferred || `${fileA!.name} + ${fileB!.name}`);
+        setParsedFR(averaged.curve);
+        setLrInfo(averaged);
+        setFrLabel(`${fileA!.name} + ${fileB!.name}`);
+        if (!name.trim() && inferred) {
+          setName(inferred);
+        }
       }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : ms.iemScreen.errorReadFr);
@@ -257,12 +285,13 @@ export function AddEditIEMSheet({
             </div>
           )}
 
-          {/* Dashed Local FR Dropzone */}
+          {/* Dashed Local FR Dropzone (supports 1 file or 2 L+R files for automatic averaging) */}
           <div className="space-y-1.5">
             <span className="block bl-mono-label">{ms.iemScreen.frFileLabel}</span>
             <input
               ref={fileInputRef}
               type="file"
+              multiple
               aria-label={ms.iemScreen.frFileLabel}
               accept=".txt,.csv,text/plain,text/csv"
               onChange={handleFileChange}
@@ -286,15 +315,33 @@ export function AddEditIEMSheet({
                 {frLabel ?? ms.iemScreen.uploadFrButton}
               </span>
               {parsedFR ? (
-                <span className="rounded-full bg-[var(--color-verified)]/14 border border-[var(--color-verified)]/30 text-[var(--color-verified)] px-2.5 py-0.5 font-mono text-[10px] font-medium">
-                  {ms.iemScreen.frLoadedBadge}
-                </span>
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  <span className="rounded-full bg-[var(--color-verified)]/14 border border-[var(--color-verified)]/30 text-[var(--color-verified)] px-2.5 py-0.5 font-mono text-[10px] font-medium">
+                    {ms.iemScreen.frLoadedBadge}
+                  </span>
+                  {lrInfo && (
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-medium tabular-nums border ${
+                        lrInfo.hasImbalanceWarning
+                          ? 'bg-[var(--color-caution)]/14 border-[var(--color-caution)]/35 text-[var(--color-caution)]'
+                          : 'bg-[var(--color-surface-2)] border-[var(--color-border-hairline)] text-[var(--color-text-muted)]'
+                      }`}
+                    >
+                      {ms.iemScreen.frLrAveragedBadge(lrInfo.maxImbalanceDb)}
+                    </span>
+                  )}
+                </div>
               ) : (
                 <span className="text-[11.5px] text-[var(--color-text-muted)]">
-                  {ms.iemScreen.pickFileAction} · Squiglink / AutoEq / REW
+                  {ms.iemScreen.pickFileAction} · {ms.iemScreen.frLrHint}
                 </span>
               )}
             </button>
+            {lrInfo?.hasImbalanceWarning && (
+              <div className="rounded-2xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[11.5px] leading-snug text-[var(--color-caution)]">
+                {ms.iemScreen.frLrImbalanceWarning(lrInfo.maxImbalanceDb, lrInfo.imbalanceFreqHz)}
+              </div>
+            )}
           </div>
 
           <div className="space-y-1.5">

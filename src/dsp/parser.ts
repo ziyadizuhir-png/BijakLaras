@@ -5,6 +5,7 @@
 
 import type { FRCurve, RigType } from '../types/index.ts';
 import {
+  computeBandMedian,
   createLogGrid,
   DEFAULT_MAX_HZ,
   DEFAULT_MIN_HZ,
@@ -185,4 +186,103 @@ export function parseFRText(rawText: string, options: ParseFROptions = {}): FRCu
   }
 
   return curve;
+}
+
+export const LR_IMBALANCE_WARNING_DB = 2.5;
+export const LR_IMBALANCE_MIN_HZ = 50;
+export const LR_IMBALANCE_MAX_HZ = 4000;
+export const LR_ALIGN_MIN_HZ = 300;
+export const LR_ALIGN_MAX_HZ = 3000;
+
+export interface AverageLRResult {
+  curve: FRCurve;
+  /** Midband (300–3,000 Hz) level offset removed from Right relative to Left before averaging (dB). */
+  midbandOffsetDb: number;
+  /** Maximum absolute L/R difference across 50 Hz – 4,000 Hz after midband alignment (dB). */
+  maxImbalanceDb: number;
+  /** Frequency (Hz) where maximum L/R channel imbalance occurred. */
+  imbalanceFreqHz: number;
+  /** True when maxImbalanceDb > 2.5 dB below 4 kHz (possible clogged nozzle filter / driver mismatch). */
+  hasImbalanceWarning: boolean;
+}
+
+/**
+ * Averages Left and Right IEM FR measurements in the dB domain after 300–3,000 Hz midband
+ * level alignment, and flags physical channel imbalance (> 2.5 dB between 50 Hz and 4 kHz).
+ */
+export function averageLeftRightFR(
+  left: FRCurve,
+  right: FRCurve,
+  sourceName?: string,
+): AverageLRResult {
+  const freqs = new Float64Array(left.freqs);
+  const n = freqs.length;
+  const leftSpl = left.spl;
+  const rightSpl =
+    right.freqs.length === n &&
+    Math.abs((right.freqs[0] ?? 0) - (freqs[0] ?? 0)) < 1e-6 &&
+    Math.abs((right.freqs[n - 1] ?? 0) - (freqs[n - 1] ?? 0)) < 1e-6
+      ? right.spl
+      : interpolateLogLinear(right.freqs, right.spl, freqs).spl;
+
+  const minMeasuredHz = Math.max(left.minMeasuredHz ?? 20, right.minMeasuredHz ?? 20);
+  const maxMeasuredHz = Math.min(left.maxMeasuredHz ?? 20000, right.maxMeasuredHz ?? 20000);
+
+  const rawDiff = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    rawDiff[i] = (rightSpl[i] ?? 0) - (leftSpl[i] ?? 0);
+  }
+
+  const alignMin = Math.max(minMeasuredHz, LR_ALIGN_MIN_HZ);
+  const alignMax = Math.min(maxMeasuredHz, LR_ALIGN_MAX_HZ);
+  const midbandOffsetDb =
+    alignMax > alignMin ? computeBandMedian(freqs, rawDiff, alignMin, alignMax) : 0;
+
+  const avgRaw = new Float64Array(n);
+  let maxImbalanceDb = 0;
+  let imbalanceFreqHz = 1000;
+  const checkMin = Math.max(minMeasuredHz, LR_IMBALANCE_MIN_HZ);
+  const checkMax = Math.min(maxMeasuredHz, LR_IMBALANCE_MAX_HZ);
+
+  for (let i = 0; i < n; i++) {
+    const lVal = leftSpl[i] ?? 0;
+    const rAligned = (rightSpl[i] ?? 0) - midbandOffsetDb;
+    avgRaw[i] = 0.5 * (lVal + rAligned);
+
+    const f = freqs[i] ?? 0;
+    if (f >= checkMin - 1e-6 && f <= checkMax + 1e-6) {
+      const diffAbs = Math.abs(lVal - rAligned);
+      if (diffAbs > maxImbalanceDb) {
+        maxImbalanceDb = diffAbs;
+        imbalanceFreqHz = f;
+      }
+    }
+  }
+
+  const normalizedSpl = normalizeAtFrequency(freqs, avgRaw, DEFAULT_REF_HZ);
+
+  const curve: FRCurve = {
+    freqs,
+    spl: normalizedSpl,
+    ppo: left.ppo,
+    normalizedAtHz: 1000,
+    extrapolatedLow: left.extrapolatedLow || right.extrapolatedLow,
+    extrapolatedHigh: left.extrapolatedHigh || right.extrapolatedHigh,
+    minMeasuredHz,
+    maxMeasuredHz,
+    ...(left.rigType !== undefined ? { rigType: left.rigType } : {}),
+    ...(sourceName !== undefined
+      ? { sourceName }
+      : left.sourceName
+        ? { sourceName: `${left.sourceName} (L+R)` }
+        : {}),
+  };
+
+  return {
+    curve,
+    midbandOffsetDb,
+    maxImbalanceDb,
+    imbalanceFreqHz,
+    hasImbalanceWarning: maxImbalanceDb > LR_IMBALANCE_WARNING_DB,
+  };
 }

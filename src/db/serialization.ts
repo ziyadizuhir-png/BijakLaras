@@ -430,6 +430,9 @@ export function validateLayerBFilters(raw: unknown, label: string): LayerBFilter
         high: quantizeBaseDb(band.high),
       };
     }
+    if (typeof obj.reSeatVerified === 'boolean') {
+      candidate.reSeatVerified = obj.reSeatVerified;
+    }
     return candidate;
   });
 }

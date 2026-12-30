@@ -249,6 +249,10 @@ export const en: AppDictionary = {
     staleBanner:
       'Base response shifted >= 1.0 dB around one or more Peak & Dip filters. Consider rechecking flagged filters.',
     markReviewedButton: 'Mark Reviewed',
+    reSeatButton: 'Mark Re-Seat',
+    reSeatVerifiedBadge: 'Re-Seat ✓',
+    reSeatHint:
+      '6–14 kHz tip: remove and re-insert your IEM once to confirm this peak persists and is not an insertion-depth artifact.',
     slotSummaryHeading: 'Personal PEQ Summary',
     tonalSlotsExhaustedNote:
       'All 10/10 slots are used by Peak & Dip (0 tonal slots remaining in Full mode).',
@@ -261,7 +265,7 @@ export const en: AppDictionary = {
     sampleRateLabel: 'Sample Rate',
     sampleRateIdle: 'Idle (press Play)',
     dspModeLabel: 'EQ Processing',
-    dspModeWorklet: 'RBJ AudioWorklet',
+    dspModeWorklet: 'TPT SVF AudioWorklet',
     dspModeFallback: 'Native Biquad Fallback',
     dspModeFallbackNote:
       'AudioWorklet is unavailable in this browser — shelf slopes fall back to native BiquadFilterNode.',
@@ -337,6 +341,10 @@ export const en: AppDictionary = {
     pickFileAction: 'Choose',
     replaceFrButton: 'Replace FR File',
     frLoadedBadge: '48 PPO FR Ready',
+    frLrHint: '1 file or 2 files (L + R) for auto-averaging',
+    frLrAveragedBadge: (maxDiffDb: number) => `L+R Avg · max diff ${maxDiffDb.toFixed(1)} dB`,
+    frLrImbalanceWarning: (maxDiffDb: number, freqHz: number) =>
+      `Channel imbalance warning: ${maxDiffDb.toFixed(1)} dB L/R difference at ${Math.round(freqHz).toLocaleString('en-US')} Hz (< 4 kHz). Check IEM nozzle filters before tuning.`,
     rigChangeNotice:
       'This IEM already has confirmed sessions. Older sessions stay on their original rig while Layer 0 recalculates for the new rig.',
     placeholderTargetNotice: (rigLabel: string) =>
@@ -455,7 +463,8 @@ export const en: AppDictionary = {
     copyPeq: 'Copy PEQ',
     copiedDone: 'Copied ✓',
     downloadPeq: 'Download .txt',
-    exportWavelet: 'Export Wavelet (.txt)',
+    exportWavelet: 'Wavelet (.txt)',
+    exportPoweramp: 'Poweramp (.json)',
   },
 
   pwa: {
@@ -509,5 +518,7 @@ export const en: AppDictionary = {
     audioPlayError: 'Failed to start audio playback.',
     sweepStartError: 'Failed to start sweep tone.',
     layerBAddError: 'Failed to add Peak & Dip filter.',
+    audioUnpluggedToast: 'Audio paused — headphones/DAC unplugged.',
+    audioFocusLostToast: 'Audio paused — another app took audio focus.',
   },
 };

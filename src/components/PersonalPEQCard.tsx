@@ -11,6 +11,7 @@ import type {
 } from '../types/index.ts';
 import {
   buildPeqFilename,
+  buildPowerampFilename,
   buildWaveletFilename,
   classifyRmseQuality,
   computeModeResponseForWavelet,
@@ -18,6 +19,7 @@ import {
   DEFAULT_SAMPLE_RATE,
   EXPORT_HARDWARE_PRESETS,
   formatAutoEqPEQ,
+  formatPowerampEQJson,
   formatWaveletGraphicEQ,
   isLayerAFlat,
   MAX_PEQ_BANDS,
@@ -249,6 +251,12 @@ export function PersonalPEQCard({
     });
     const content = formatWaveletGraphicEQ(freqs, resp);
     const filename = buildWaveletFilename(iemName || 'iem', effectiveMode);
+    downloadTextFile(filename, content);
+  };
+
+  const handleDownloadPoweramp = () => {
+    const content = formatPowerampEQJson(iemName || 'Bijak Laras PEQ', result);
+    const filename = buildPowerampFilename(iemName || 'iem', effectiveMode);
     downloadTextFile(filename, content);
   };
 
@@ -643,11 +651,11 @@ export function PersonalPEQCard({
           {copied ? t.peqCard.copiedDone : t.peqCard.copyPeq}
         </button>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-1.5">
           <button
             type="button"
             onClick={handleDownloadPeq}
-            className="min-h-[42px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-3)] active:scale-[0.98] transition px-2"
+            className="min-h-[42px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[11px] leading-tight font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-3)] active:scale-[0.98] transition px-2"
           >
             {t.peqCard.downloadPeq}
           </button>
@@ -655,9 +663,17 @@ export function PersonalPEQCard({
           <button
             type="button"
             onClick={handleDownloadWavelet}
-            className="min-h-[42px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[12px] font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-3)] active:scale-[0.98] transition px-2"
+            className="min-h-[42px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[11px] leading-tight font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-3)] active:scale-[0.98] transition px-2"
           >
             {t.peqCard.exportWavelet}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadPoweramp}
+            className="min-h-[42px] rounded-full bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] text-[11px] leading-tight font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-3)] active:scale-[0.98] transition px-2"
+          >
+            {t.peqCard.exportPoweramp}
           </button>
         </div>
 

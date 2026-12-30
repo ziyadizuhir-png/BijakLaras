@@ -1149,6 +1149,16 @@ export function PeakDipSheet() {
                         {Math.round(filter.fc)} ·{' '}
                         {filter.gain > 0 ? `+${filter.gain.toFixed(1)}` : filter.gain.toFixed(1)} dB
                       </span>
+                      {filter.reSeatVerified && (
+                        <span
+                          className={`text-[9.5px] font-bold ${
+                            isSelected ? 'text-[var(--color-canvas)]' : 'text-[var(--color-verified)]'
+                          }`}
+                          title={ms.peakDipSheet.reSeatVerifiedBadge}
+                        >
+                          ✓
+                        </span>
+                      )}
                       {filterStale && (
                         <span className="text-[9px] text-[var(--color-caution)]">●</span>
                       )}
@@ -1307,9 +1317,32 @@ export function PeakDipSheet() {
                         </div>
                       )}
 
-                    <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
-                      {ms.peakDipSheet.refineLockNote}
-                    </p>
+                    {/* Optional 1-Tap Re-Seat Verification for Ear-Canal Resonance (especially 6–14 kHz) */}
+                    <div className="flex items-center justify-between gap-2.5 rounded-2xl bg-[var(--color-surface-2)]/70 border border-[var(--color-border-hairline)] px-3 py-2">
+                      <p className="text-[11px] leading-snug text-[var(--color-text-muted)]">
+                        {activeFilter.fc >= 6000 && !activeFilter.reSeatVerified
+                          ? ms.peakDipSheet.reSeatHint
+                          : ms.peakDipSheet.refineLockNote}
+                      </p>
+                      <button
+                        type="button"
+                        aria-pressed={Boolean(activeFilter.reSeatVerified)}
+                        onClick={() =>
+                          updateLayerBFilter(activeFilter.id, {
+                            reSeatVerified: !activeFilter.reSeatVerified,
+                          })
+                        }
+                        className={`shrink-0 rounded-full px-3 py-1.5 font-mono text-[10.5px] font-semibold border transition active:scale-95 ${
+                          activeFilter.reSeatVerified
+                            ? 'bg-[var(--color-verified)]/16 border-[var(--color-verified)]/40 text-[var(--color-verified)]'
+                            : 'bg-[var(--color-surface-1)] border-[var(--color-border-strong)] text-[var(--color-text-primary)]'
+                        }`}
+                      >
+                        {activeFilter.reSeatVerified
+                          ? ms.peakDipSheet.reSeatVerifiedBadge
+                          : ms.peakDipSheet.reSeatButton}
+                      </button>
+                    </div>
 
                     <button
                       type="button"

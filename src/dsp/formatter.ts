@@ -4,7 +4,8 @@
  */
 
 import type { ConsolidationResult } from '../types/index.ts';
-import { interpolateLogLinear, roundTo1Decimal } from './grid.ts';
+import { cascadeMagnitudeDb, DEFAULT_SAMPLE_RATE } from './biquad.ts';
+import { computeAutoPreamp, floorToStep, interpolateLogLinear, roundTo1Decimal } from './grid.ts';
 
 /**
  * Standard 127-band Wavelet / AutoEq GraphicEQ frequency grid (20 Hz to 19,871 Hz).
@@ -84,4 +85,119 @@ export function formatWaveletGraphicEQ(
   }
 
   return `GraphicEQ: ${pairs.join('; ')}`;
+}
+
+export interface HardwareQuantizationSpec {
+  gainStepDb?: number;
+  qStep?: number;
+  freqStepHz?: number;
+  preampStepDb?: number;
+}
+
+export interface QuantizedPEQResult {
+  filters: ConsolidationResult['filters'];
+  preampDb: number;
+  quantizationRmseDb: number;
+  quantizationMaxErrorDb: number;
+}
+
+function roundToStep(value: number, step: number): number {
+  if (!Number.isFinite(value) || !Number.isFinite(step) || step <= 0) return value;
+  const r = Math.round(value / step) * step;
+  const clean = Math.round(r * 1e6) / 1e6;
+  return Object.is(clean, -0) || clean === 0 ? 0 : clean;
+}
+
+/**
+ * Quantizes a consolidated PEQ filter bank to a hardware device's exact step resolution
+ * (e.g. Qudelix 5K / Equalizer APO: 1 Hz, 0.1 dB gain, 0.01 Q), recomputes safe downward-floored
+ * preamp from the quantized response, and reports post-quantization error vs the unquantized PEQ.
+ */
+export function quantizePEQForHardware(
+  result: Pick<ConsolidationResult, 'preampDb' | 'filters'>,
+  freqs: Float64Array,
+  spec: HardwareQuantizationSpec = {},
+  sampleRate: number = DEFAULT_SAMPLE_RATE,
+): QuantizedPEQResult {
+  const gainStep = spec.gainStepDb ?? 0.1;
+  const qStep = spec.qStep ?? 0.01;
+  const freqStep = spec.freqStepHz ?? 1;
+  const preampStep = spec.preampStepDb ?? 0.1;
+
+  const quantizedFilters = result.filters.map((f) => ({
+    ...f,
+    fc: Math.max(20, Math.min(20000, roundToStep(f.fc, freqStep))),
+    gain: roundToStep(f.gain, gainStep),
+    q: Math.max(0.1, roundToStep(f.q, qStep)),
+  }));
+
+  const origResp = cascadeMagnitudeDb(result.filters, freqs, sampleRate);
+  const quantResp = cascadeMagnitudeDb(quantizedFilters, freqs, sampleRate);
+
+  let sse = 0;
+  let maxErr = 0;
+  for (let i = 0; i < freqs.length; i++) {
+    const diff = Math.abs((origResp[i] ?? 0) - (quantResp[i] ?? 0));
+    sse += diff * diff;
+    if (diff > maxErr) maxErr = diff;
+  }
+
+  const rawPreamp = computeAutoPreamp(quantResp, 0.5);
+  const preampDb = rawPreamp < 0 ? floorToStep(rawPreamp, preampStep) : 0;
+
+  return {
+    filters: quantizedFilters,
+    preampDb,
+    quantizationRmseDb: freqs.length > 0 ? Math.sqrt(sse / freqs.length) : 0,
+    quantizationMaxErrorDb: maxErr,
+  };
+}
+
+/**
+ * Formats a ConsolidationResult into Poweramp Equalizer Parametric JSON array format
+ * (root array with neutral Bass/Treble tone slots + parametric bands:
+ *  type 3 = Peaking, type 4 = Low Shelf, type 5 = High Shelf).
+ */
+export function formatPowerampEQJson(
+  presetName: string,
+  result: Pick<ConsolidationResult, 'preampDb' | 'filters'>,
+): string {
+  const cleanName = presetName.trim() || 'Bijak Laras PEQ';
+  const activeFilters = result.filters.filter((f) => f.enabled && Math.abs(f.gain) >= 0.05);
+
+  const bands: Array<{
+    type: number;
+    channels: number;
+    frequency: number;
+    q: number;
+    gain: number;
+    color: number;
+  }> = [
+    // Poweramp reserves slot 0 (Bass tone) and slot 1 (Treble tone); keep both neutral at 0 dB
+    { type: 0, channels: 0, frequency: 90, q: 0.8, gain: 0, color: 0 },
+    { type: 1, channels: 0, frequency: 10000, q: 0.6, gain: 0, color: 0 },
+  ];
+
+  for (const f of activeFilters) {
+    const typeCode = f.type === 'LSC' ? 4 : f.type === 'HSC' ? 5 : 3;
+    bands.push({
+      type: typeCode,
+      channels: 0,
+      frequency: Math.round(f.fc),
+      q: Number(f.q.toFixed(2)),
+      gain: Number(roundTo1Decimal(f.gain).toFixed(1)),
+      color: 0,
+    });
+  }
+
+  const payload = [
+    {
+      name: cleanName,
+      preamp: activeFilters.length === 0 ? 0 : Number(roundTo1Decimal(result.preampDb).toFixed(1)),
+      parametric: true,
+      bands,
+    },
+  ];
+
+  return JSON.stringify(payload, null, 2);
 }

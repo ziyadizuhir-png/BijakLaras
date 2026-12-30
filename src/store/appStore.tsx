@@ -112,14 +112,18 @@ import {
 } from '../db/index.ts';
 import { useI18n } from '../i18n/index.tsx';
 import {
+  abandonNativeAudioFocus,
   clearNativeDatabaseMirror,
   clearPersistedReferenceTrack,
   loadPersistedReferenceTrack,
   mirrorDatabaseToNativeStorage,
   persistReferenceTrack,
   recoverDatabaseFromNativeMirrorIfEmpty,
+  requestNativeAudioFocus,
   setNativeKeepAwake,
+  subscribeNativeAudioGuard,
   updatePersistedReferenceLoopWindows,
+  type NativeAudioRouteInfo,
 } from '../native/index.ts';
 
 export type AppTab = 'laras' | 'iem' | 'mysound';
@@ -207,6 +211,8 @@ export interface AppState {
   isPlaying: boolean;
   currentTimeSec: number;
   engineStatus: AudioEngineStatus;
+  /** Active Android audio output route (null on Web/PWA). */
+  nativeAudioRoute: NativeAudioRouteInfo | null;
   errorMessage: string | null;
   toastMessage: string | null;
 }
@@ -410,6 +416,7 @@ const initialState: AppState = {
   isPlaying: false,
   currentTimeSec: 0,
   engineStatus: INITIAL_ENGINE_STATUS,
+  nativeAudioRoute: null,
   errorMessage: null,
   toastMessage: null,
 };
@@ -461,7 +468,7 @@ type Action =
   | {
       type: 'UPDATE_LAYER_B';
       id: string;
-      patch: Partial<Pick<LayerBFilter, 'fc' | 'gain' | 'q' | 'enabled'>>;
+      patch: Partial<Pick<LayerBFilter, 'fc' | 'gain' | 'q' | 'enabled' | 'reSeatVerified'>>;
     }
   | { type: 'TOGGLE_LAYER_B'; id: string }
   | { type: 'DELETE_LAYER_B'; id: string }
@@ -485,6 +492,7 @@ type Action =
   | { type: 'SET_PLAYING'; isPlaying: boolean }
   | { type: 'SET_CURRENT_TIME'; sec: number }
   | { type: 'SYNC_ENGINE_STATUS'; status: AudioEngineStatus }
+  | { type: 'SET_NATIVE_AUDIO_ROUTE'; route: NativeAudioRouteInfo | null }
   | { type: 'ADD_SESSION_LOCAL'; session: SessionRecord; resetLayerA?: boolean }
   | { type: 'REMOVE_SESSION_LOCAL'; sessionId: string }
   | { type: 'SET_ERROR'; message: string | null }
@@ -860,6 +868,8 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, currentTimeSec: action.sec };
     case 'SYNC_ENGINE_STATUS':
       return { ...state, engineStatus: action.status };
+    case 'SET_NATIVE_AUDIO_ROUTE':
+      return { ...state, nativeAudioRoute: action.route };
     case 'ADD_SESSION_LOCAL': {
       const nextLayerA = action.resetLayerA ? DEFAULT_LAYER_A : state.layerA;
       return {
@@ -920,7 +930,7 @@ export interface AppStoreContextValue {
   ) => LayerBFilter | null;
   updateLayerBFilter: (
     id: string,
-    patch: Partial<Pick<LayerBFilter, 'fc' | 'gain' | 'q' | 'enabled'>>,
+    patch: Partial<Pick<LayerBFilter, 'fc' | 'gain' | 'q' | 'enabled' | 'reSeatVerified'>>,
   ) => void;
   toggleLayerBFilter: (id: string) => void;
   deleteLayerBFilter: (id: string) => void;
@@ -1004,10 +1014,17 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     sweepGenRef.current = new BijakLarasSweepGenerator(engineRef.current);
   }
 
+  const sweepPlayingRef = useRef<boolean>(false);
+  const toastCopyRef = useRef(t.storeToasts);
+  toastCopyRef.current = t.storeToasts;
+
   useEffect(() => {
     const gen = sweepGenRef.current;
     if (!gen) return;
-    return gen.subscribe((next) => setSweepState(next));
+    return gen.subscribe((next) => {
+      sweepPlayingRef.current = next.isPlaying;
+      setSweepState(next);
+    });
   }, []);
 
   // Keep Android screen awake during active Peak & Dip sweeps so tones never drop mid-test
@@ -1030,6 +1047,37 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       toastTimerRef.current = null;
     }, 2600);
   }, []);
+
+  // Android AudioGuard: auto-pause music & stop sweep on headphone/DAC unplug or focus loss,
+  // and keep the subtle Android-only audio route pill synchronized (no-op on Web/PWA).
+  useEffect(() => {
+    const handleInterruption = (toastMessage: string) => {
+      const engine = engineRef.current;
+      const wasActive = sweepPlayingRef.current || Boolean(engine?.getStatus().isPlaying);
+      sweepGenRef.current?.stop();
+      engine?.pause();
+      void abandonNativeAudioFocus();
+      dispatch({ type: 'SET_PLAYING', isPlaying: false });
+      if (engine) {
+        dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
+      }
+      if (wasActive) {
+        showToast(toastMessage);
+      }
+    };
+
+    return subscribeNativeAudioGuard({
+      onRouteChanged: (route) => {
+        dispatch({ type: 'SET_NATIVE_AUDIO_ROUTE', route });
+      },
+      onBecomingNoisy: () => {
+        handleInterruption(toastCopyRef.current.audioUnpluggedToast);
+      },
+      onAudioFocusLost: () => {
+        handleInterruption(toastCopyRef.current.audioFocusLostToast);
+      },
+    });
+  }, [showToast]);
 
   const clearError = useCallback(() => {
     dispatch({ type: 'SET_ERROR', message: null });
@@ -1482,17 +1530,24 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       clearSmartLoopCache();
       sweepGenRef.current?.dispose();
       void engineRef.current?.dispose();
+      void abandonNativeAudioFocus();
     };
   }, [flushPendingWrites]);
 
   const stopSweep = useCallback(() => {
     sweepGenRef.current?.stop();
+    if (!engineRef.current?.getStatus().isPlaying) {
+      void abandonNativeAudioFocus();
+    }
   }, []);
 
   const pauseMusic = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
     engine.pause();
+    if (!sweepPlayingRef.current) {
+      void abandonNativeAudioFocus();
+    }
     dispatch({ type: 'SET_PLAYING', isPlaying: false });
     dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
   }, []);
@@ -1994,6 +2049,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     if (!engine || !state.track) return;
     sweepGenRef.current?.stop();
     if (!engine.getStatus().isPlaying) {
+      void requestNativeAudioFocus();
       await engine.play();
       dispatch({ type: 'SET_PLAYING', isPlaying: true });
       dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
@@ -2007,9 +2063,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SET_ERROR', message: null });
       if (state.isPlaying) {
         engine.pause();
+        if (!sweepPlayingRef.current) {
+          void abandonNativeAudioFocus();
+        }
         dispatch({ type: 'SET_PLAYING', isPlaying: false });
       } else {
         sweepGenRef.current?.stop();
+        void requestNativeAudioFocus();
         await engine.play();
         dispatch({ type: 'SET_PLAYING', isPlaying: true });
       }
@@ -2091,10 +2151,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           engine.pause();
           dispatch({ type: 'SET_PLAYING', isPlaying: false });
         }
+        void requestNativeAudioFocus();
         await gen.start(fcHz, toneMode);
         dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
       } catch (err) {
         gen.stop();
+        void abandonNativeAudioFocus();
         engine.releaseTunedSweepLock(true);
         engine.updateRouting({ auditionMode: prevAuditionMode });
         engine.setRefinementHeadroomLock(prevHeadroomLocked);
@@ -2236,7 +2298,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const updateLayerBFilter = useCallback(
-    (id: string, patch: Partial<Pick<LayerBFilter, 'fc' | 'gain' | 'q' | 'enabled'>>) => {
+    (
+      id: string,
+      patch: Partial<Pick<LayerBFilter, 'fc' | 'gain' | 'q' | 'enabled' | 'reSeatVerified'>>,
+    ) => {
       draftDirtyRef.current = true;
       dispatch({ type: 'UPDATE_LAYER_B', id, patch });
     },

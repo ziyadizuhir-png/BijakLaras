@@ -38,6 +38,8 @@ export interface LayerBFilter extends PEQFilter {
     center: number;
     high: number;
   };
+  /** Optional 1-tap Re-Seat check confirming a 6–14 kHz resonance persists after removing & re-inserting the IEM. */
+  reSeatVerified?: boolean;
 }
 
 /**

@@ -64,6 +64,11 @@ export function buildWaveletFilename(iemName: string, mode: ConsolidationMode): 
   return `${base}-${MODE_FILENAME_SLUG[mode]}-wavelet.txt`;
 }
 
+export function buildPowerampFilename(iemName: string, mode: ConsolidationMode): string {
+  const base = sanitizeExportFilename(iemName);
+  return `${base}-${MODE_FILENAME_SLUG[mode]}-poweramp.json`;
+}
+
 export function buildMySoundTargetFilename(rigType: RigType): string {
   return `bijak-laras-mysound-${sanitizeExportFilename(rigType)}.txt`;
 }

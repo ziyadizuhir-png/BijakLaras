@@ -210,12 +210,36 @@ export function LarasScreen() {
                   <span>
                     {srKhz} KHZ · {engineModeLabel}
                   </span>
+                  {state.nativeAudioRoute && (
+                    <span
+                      className={`rounded-full px-1.5 py-[1px] text-[9px] font-semibold tracking-[0.06em] border shrink-0 ${
+                        state.nativeAudioRoute.isSpeaker || state.nativeAudioRoute.isBluetooth
+                          ? 'bg-[var(--color-caution)]/14 border-[var(--color-caution)]/35 text-[var(--color-caution)]'
+                          : 'bg-[var(--color-verified)]/14 border-[var(--color-verified)]/30 text-[var(--color-verified)]'
+                      }`}
+                    >
+                      {state.nativeAudioRoute.label}
+                    </span>
+                  )}
                   <span className="text-[var(--color-paper)]">· {t.laras.changeTrack}</span>
                 </>
               ) : (
-                <span className="truncate">
-                  {t.laras.loadTrack} · {t.laras.noTrackHint}
-                </span>
+                <>
+                  {state.nativeAudioRoute && (
+                    <span
+                      className={`rounded-full px-1.5 py-[1px] text-[9px] font-semibold tracking-[0.06em] border shrink-0 ${
+                        state.nativeAudioRoute.isSpeaker || state.nativeAudioRoute.isBluetooth
+                          ? 'bg-[var(--color-caution)]/14 border-[var(--color-caution)]/35 text-[var(--color-caution)]'
+                          : 'bg-[var(--color-verified)]/14 border-[var(--color-verified)]/30 text-[var(--color-verified)]'
+                      }`}
+                    >
+                      {state.nativeAudioRoute.label}
+                    </span>
+                  )}
+                  <span className="truncate">
+                    {t.laras.loadTrack} · {t.laras.noTrackHint}
+                  </span>
+                </>
               )}
             </span>
           </button>
