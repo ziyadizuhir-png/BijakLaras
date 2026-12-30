@@ -3,6 +3,8 @@ name: Build Android APK
 on:
   push:
     branches: ['main']
+  pull_request:
+    branches: ['main']
   workflow_dispatch:
 
 permissions:
@@ -14,42 +16,113 @@ concurrency:
 
 jobs:
   build-apk:
+    # PRs use a disposable key, never the permanent signing secrets.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
-
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
-
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Set monotonic version code
+        run: |
+          echo "BIJAK_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/bijak-laras-release.jks" >> "$GITHUB_ENV"
 
-      - name: Build Android web bundle & sync Capacitor
-        run: npm run cap:sync
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run cap:sync
 
-      - name: Assemble Debug APK
+      - name: Generate disposable signing credentials for PR validation
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          pass="$(openssl rand -hex 24)"
+          echo "::add-mask::$pass"
+          export TEST_PASS="$pass"
+          keytool -genkeypair -keystore "$ANDROID_KEYSTORE_PATH" -storetype JKS \
+            -storepass:env TEST_PASS -keypass:env TEST_PASS -alias disposable \
+            -keyalg RSA -keysize 2048 -validity 30 -dname "CN=CI test"
+          {
+            echo "ANDROID_KEYSTORE_PASSWORD=$pass"
+            echo "ANDROID_KEY_PASSWORD=$pass"
+            echo "ANDROID_KEY_ALIAS=disposable"
+          } >> "$GITHUB_ENV"
+          fp="$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -storetype JKS \
+                -storepass:env TEST_PASS -alias disposable | sha256sum | cut -d' ' -f1)"
+          echo "ANDROID_SIGNING_SHA256=$fp" >> "$GITHUB_ENV"
+
+      - name: Load permanent signing credentials (main only)
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          EXPECTED_SHA: ${{ vars.ANDROID_SIGNING_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_BASE64" || -z "$STORE_PASS" || -z "$KEY_PASS" || -z "$KEY_ALIAS" || -z "$EXPECTED_SHA" ]]; then
+            echo "::error::Signing not configured. Run scripts/setup-signing.py on the owner's computer first."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          export STORE_PASS
+          fp="$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -storetype JKS \
+                -storepass:env STORE_PASS -alias "$KEY_ALIAS" | sha256sum | cut -d' ' -f1)"
+          if [[ "$fp" != "$EXPECTED_SHA" ]]; then
+            echo "::error::Signing certificate differs from the pinned certificate."
+            exit 1
+          fi
+          {
+            echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASS"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASS"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "ANDROID_SIGNING_SHA256=$EXPECTED_SHA"
+          } >> "$GITHUB_ENV"
+
+      - name: Assemble signed APK
         working-directory: android
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
-      - name: Rename APK for download
+      - name: Verify signature and package identity
+        shell: bash
         run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          sdk_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          "$sdk_tools/apksigner" verify --verbose --print-certs "$apk" | tee /tmp/apk-signature.txt
+          fp="$(sed -nE 's/^(Signer #[0-9]+|V[0-9]+ Signer):? certificate SHA-256 digest: ([[:xdigit:]]+)$/\2/p' /tmp/apk-signature.txt | tr '[:upper:]' '[:lower:]' | sort -u)"
+          [[ "$fp" == "$ANDROID_SIGNING_SHA256" ]]
+          grep -Fx 'Number of signers: 1' /tmp/apk-signature.txt
+          "$sdk_tools/aapt" dump badging "$apk" | grep -F "package: name='my.bijaklaras.app' versionCode='$BIJAK_VERSION_CODE'"
           mkdir -p apk-out
-          cp android/app/build/outputs/apk/debug/app-debug.apk apk-out/BijakLaras-v2.5.0-beta-debug.apk
+          cp "$apk" "apk-out/BijakLaras-release-$BIJAK_VERSION_CODE.apk"
+          cp /tmp/apk-signature.txt apk-out/signature.txt
 
-      - name: Upload BijakLaras APK Artifact
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$ANDROID_KEYSTORE_PATH"
+
+      - name: Upload permanent-signed APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: BijakLaras-v2.5.0-beta-debug-apk
-          path: apk-out/BijakLaras-v2.5.0-beta-debug.apk
+          name: BijakLaras-release-${{ env.BIJAK_VERSION_CODE }}
+          path: apk-out/
           retention-days: 30
