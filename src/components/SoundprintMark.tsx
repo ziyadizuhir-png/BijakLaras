@@ -1,4 +1,4 @@
-import soundprintIconSrc from '../assets/soundprint-icon.png';
+const soundprintIconSrc = import.meta.env.BASE_URL + 'icon.svg';
 
 export interface SoundprintAppIconProps {
   size?: number;
@@ -7,8 +7,8 @@ export interface SoundprintAppIconProps {
 }
 
 /**
- * Authentic Bijak Laras Soundprint app icon emblem (warm ivory acoustic ridges
- * on deep matte obsidian with a single restrained Signal Red focal dot).
+ * Bijak Laras B with three slider tracks
+ * on matte black with one red handle.
  */
 export function SoundprintAppIcon({
   size = 36,

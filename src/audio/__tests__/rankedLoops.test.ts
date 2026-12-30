@@ -38,3 +38,28 @@ describe('ranked Smart Loop', () => {
     await expect(scanTracks([...files,files[0]!],scan,()=>true)).rejects.toThrow();
   });
 });
+
+it('reuses prepared clips and weights with song-relative times, without a decoder', async () => {
+  const { prepareTrack } = await import('../preparedTrack.ts');
+  const { BijakLarasAudioEngine } = await import('../audioEngine.ts');
+  const makeBuffer = (_count: number, length: number, sampleRate: number) => {
+    const pcm = Float32Array.from({ length }, (_, i) => .1 * Math.sin(i * .3));
+    return { numberOfChannels: 1, length, sampleRate, duration: length / sampleRate,
+      getChannelData: () => pcm } as unknown as AudioBuffer;
+  };
+  const ctx = {createBuffer: makeBuffer} as unknown as AudioContext;
+  const win = {startSec: 1, endSec: 2};
+  const other = {startSec: 2, endSec: 3};
+  const prepared = prepareTrack(ctx, makeBuffer(1, rate * 5, rate),
+    {bass: win, vocal: other, treble: win, full: other}, new Float64Array([80,1500,8000]));
+  const engine = new BijakLarasAudioEngine();
+  for (const key of ['bass','vocal','treble','full','bass'] as const) {
+    const meta = await engine.activateClip('local.wav', prepared, key);
+    expect(meta?.durationSec).toBe(5);
+    expect(engine.getAudioBuffer()).toBe(prepared.clips[key].buffer);
+    expect(engine.getCurrentTimeSec()).toBe(prepared.clips[key].startSec);
+    expect(engine.getActiveSpectrumWeights()).toBe(prepared.clips[key].weights);
+  }
+  engine.setLoopWindow(2, 3, true);
+  expect(engine.getAudioBuffer()).toBe(prepared.clips.full.buffer);
+});

@@ -29,6 +29,8 @@ export const ms = {
   },
 
   laras: {
+    trackSet: 'Lagu dimuatkan',
+    preparing: 'Menyediakan petikan',
     maxTracks: 'Pilih maksimum 3 lagu serentak.',
     skippedTracks: 'Fail senyap atau tidak disokong telah dilangkau.',
     rankedError: 'Gagal membaca set lagu. Cuba pilih semula.',

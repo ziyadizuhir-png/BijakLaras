@@ -51,6 +51,7 @@ export function LarasScreen() {
     loadAudioFile,
     listeningSet,
     rankedBusy,
+    scanProgress,
     selectRankedLoop,
     togglePlayPause,
     seekTrack,
@@ -201,7 +202,7 @@ export function LarasScreen() {
               className="min-w-0 flex-1 text-left py-0.5 rounded-xl hover:opacity-90 active:scale-[0.99] transition"
             >
               <span aria-live="polite" className="block text-[17px] font-semibold tracking-[-0.015em] text-[var(--color-text-primary)] truncate">
-                {rankedBusy ? t.laras.smartLoopAnalyzingToast : state.track ? state.track.name : t.laras.pickSet}
+                {rankedBusy && scanProgress ? `${t.laras.preparing} · ${scanProgress}` : state.track ? state.track.name : t.laras.pickSet}
               </span>
               <span className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] tracking-[0.09em] uppercase text-[var(--color-text-muted)] truncate max-w-full">
                 <span
@@ -341,6 +342,28 @@ export function LarasScreen() {
           </div>
 
         </div>
+
+        {listeningSet && (
+          <details className="rounded-2xl bg-[var(--color-surface-1)] px-3">
+            <summary className="cursor-pointer py-3 text-sm">
+              {t.laras.trackSet} · <b>{listeningSet.tracks.length}/3</b>
+              <span className="float-right font-mono">{loopPills.find(p => p.id === listeningSet.category)?.label}</span>
+            </summary>
+            {listeningSet.tracks.map((track, index) => {
+              const rank = rankTracks(listeningSet.tracks, listeningSet.category).indexOf(track);
+              return (
+                <button type="button" key={index} disabled={rankedBusy}
+                  aria-pressed={track === listeningSet.current}
+                  className="flex w-full items-center gap-3 min-h-11 text-left text-sm aria-pressed:text-[var(--color-signal)]"
+                  onClick={() => void selectRankedLoop(listeningSet.category, rank)}>
+                  <span>0{index + 1}</span>
+                  <span className="flex-1 break-all">{track.file.name}</span>
+                  <span>#{rank + 1}</span>
+                </button>
+              );
+            })}
+          </details>
+        )}
 
         {/* Visually Subordinate Slim Master Volume Bar (Zero dB Readouts) */}
         <SlimVolumeBar value={state.masterVolumeNorm} onChange={setMasterVolumeNorm} />
