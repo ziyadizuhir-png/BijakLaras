@@ -188,13 +188,14 @@ export function LarasScreen() {
         <div className="flex items-center gap-3">
           <button
             type="button"
+            title={state.track ? t.laras.changeTrack : t.laras.loadTrack}
             onClick={() => fileInputRef.current?.click()}
             className="min-w-0 flex-1 text-left py-0.5 rounded-xl hover:opacity-90 active:scale-[0.99] transition"
           >
             <span className="block text-[14.5px] font-semibold tracking-[-0.015em] text-[var(--color-text-primary)] truncate">
               {state.track ? state.track.name : t.laras.noTrackTitle}
             </span>
-            <span className="mt-0.5 inline-flex items-center gap-1.5 font-mono text-[10px] tracking-[0.09em] uppercase text-[var(--color-text-muted)] truncate max-w-full">
+            <span className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] tracking-[0.09em] uppercase text-[var(--color-text-muted)] truncate max-w-full">
               <span
                 className={`h-1.5 w-1.5 rounded-full shrink-0 ${
                   state.isPlaying
@@ -207,12 +208,12 @@ export function LarasScreen() {
               />
               {state.track ? (
                 <>
-                  <span>
-                    {srKhz} KHZ · {engineModeLabel}
+                  <span className="shrink-0">
+                    {srKhz} KHZ <span className="sr-only">· {engineModeLabel}</span>
                   </span>
                   {state.nativeAudioRoute && (
                     <span
-                      className={`rounded-full px-1.5 py-[1px] text-[9px] font-semibold tracking-[0.06em] border shrink-0 ${
+                      className={`rounded-full px-1.5 py-[1px] text-[9px] font-semibold tracking-[0.06em] border min-w-0 truncate max-w-[50%] ${
                         state.nativeAudioRoute.isSpeaker || state.nativeAudioRoute.isBluetooth
                           ? 'bg-[var(--color-caution)]/14 border-[var(--color-caution)]/35 text-[var(--color-caution)]'
                           : 'bg-[var(--color-verified)]/14 border-[var(--color-verified)]/30 text-[var(--color-verified)]'
@@ -221,13 +222,16 @@ export function LarasScreen() {
                       {state.nativeAudioRoute.label}
                     </span>
                   )}
-                  <span className="text-[var(--color-paper)]">· {t.laras.changeTrack}</span>
+                  <span className="sr-only">{t.laras.changeTrack}</span>
+                  <svg aria-hidden="true" className="shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+                    <path d="M3 19V5h7l2 3h9v11z" />
+                  </svg>
                 </>
               ) : (
                 <>
                   {state.nativeAudioRoute && (
                     <span
-                      className={`rounded-full px-1.5 py-[1px] text-[9px] font-semibold tracking-[0.06em] border shrink-0 ${
+                      className={`rounded-full px-1.5 py-[1px] text-[9px] font-semibold tracking-[0.06em] border min-w-0 truncate max-w-[50%] ${
                         state.nativeAudioRoute.isSpeaker || state.nativeAudioRoute.isBluetooth
                           ? 'bg-[var(--color-caution)]/14 border-[var(--color-caution)]/35 text-[var(--color-caution)]'
                           : 'bg-[var(--color-verified)]/14 border-[var(--color-verified)]/30 text-[var(--color-verified)]'

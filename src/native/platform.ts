@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '../diagnostics/log.ts';
 /**
  * Safe Capacitor native platform bridge for Bijak Laras.
  *
@@ -156,6 +157,7 @@ export function registerNativeLifecycle(handlers: NativeLifecycleHandlers): () =
   });
 
   void CapApp.addListener('appStateChange', ({ isActive }) => {
+    recordDiagnostic('app.lifecycle', { state: isActive ? 'active' : 'background' });
     if (!isActive) {
       handlers.onAppBackground();
     }

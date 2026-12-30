@@ -130,12 +130,12 @@ export function AppShell({ children }: AppShellProps) {
         {/* Active Screen */}
         <main className="flex-1 min-h-0 overflow-hidden flex flex-col">{children}</main>
 
-        {/* Subtle Non-Blocking Warm-Paper Toast (Top Dynamic Pill — never blocks bottom CTAs) */}
+        {/* Keep player title clear and let touches pass through */}
         {state.toastMessage && (
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-[72px] z-20 max-w-[90%] rounded-full bg-[var(--color-paper)] px-4 py-1.5 text-[12px] font-semibold text-[var(--color-canvas)] shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-center"
+            className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[calc(5rem+env(safe-area-inset-bottom))] w-max z-20 max-w-[90%] rounded-full bg-[var(--color-paper)] px-4 py-1.5 text-[12px] font-semibold text-[var(--color-canvas)] shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-center"
           >
             {state.toastMessage}
           </div>

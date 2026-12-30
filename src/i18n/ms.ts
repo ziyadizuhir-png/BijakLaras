@@ -521,6 +521,8 @@ export const ms = {
     sweepStartError: 'Gagal memulakan nada sweep.',
     layerBAddError: 'Gagal menambah penapis Peak & Dip.',
     audioUnpluggedToast: 'Audio dijeda — fon kepala/DAC tercabut.',
-    audioFocusLostToast: 'Audio dijeda — fokus audio diambil aplikasi lain.',
+    audioFocusLostToast: 'Main balik terganggu.',
+    audioFocusTransientToast: 'Audio terganggu seketika. Tekan Main untuk sambung.',
+    audioFocusDeniedToast: 'Audio tidak tersedia. Cuba lagi.',
   },
 } as const;

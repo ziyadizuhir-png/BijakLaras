@@ -15,6 +15,8 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __IS_ANDROID_BUILD__: JSON.stringify(isAndroidBuild),
+    __BIJAK_BUILD__: JSON.stringify(process.env.BIJAK_VERSION_CODE && process.env.GITHUB_SHA
+      ? process.env.BIJAK_VERSION_CODE + "-" + process.env.GITHUB_SHA.slice(0, 12) : "local"),
   },
   plugins: [
     react(),

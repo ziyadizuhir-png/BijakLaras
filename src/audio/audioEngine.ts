@@ -1,3 +1,4 @@
+import { recordDiagnostic } from '../diagnostics/log.ts';
 /**
  * Bijak Laras Shared-Bus Web Audio API Engine.
  *
@@ -302,21 +303,27 @@ export class BijakLarasAudioEngine {
   private externalPlaybackListener: ((isPlaying: boolean, currentTimeSec: number) => void) | null =
     null;
   private readonly mediaSession: MediaSessionBridge;
+  public externalPlayRequest: (() => void) | null = null;
 
   constructor() {
     this.mediaSession = new MediaSessionBridge({
+      currentPosition: () => this.getCurrentTimeSec(),
       play: () => {
+        recordDiagnostic('audio.media_action', { action: 'play' });
         if (!this.audioBuffer || this.isPlaying) return;
+        if (this.externalPlayRequest) return this.externalPlayRequest();
         void this.play().then(() => {
           this.externalPlaybackListener?.(this.isPlaying, this.getCurrentTimeSec());
         });
       },
       pause: () => {
+        recordDiagnostic('audio.media_action', { action: 'pause' });
         if (!this.isPlaying) return;
         this.pause();
         this.externalPlaybackListener?.(false, this.getCurrentTimeSec());
       },
       stop: () => {
+        recordDiagnostic('audio.media_action', { action: 'stop' });
         if (!this.isPlaying) return;
         this.pause();
         this.externalPlaybackListener?.(false, this.getCurrentTimeSec());
@@ -411,6 +418,10 @@ export class BijakLarasAudioEngine {
 
     const ctx = new AudioCtxCtor();
     this.ctx = ctx;
+    recordDiagnostic('audio.context', { state: ctx.state, sampleRate: ctx.sampleRate });
+    ctx.addEventListener('statechange', () => {
+      recordDiagnostic('audio.context', { state: ctx.state, sampleRate: ctx.sampleRate, playing: this.isPlaying });
+    });
 
     // Attempt to load exact RBJ AudioWorkletProcessor via local Blob URL
     let workletReady = false;
@@ -432,6 +443,7 @@ export class BijakLarasAudioEngine {
       );
     }
     this.usingWorklet = workletReady;
+    recordDiagnostic('audio.engine', { worklet: workletReady, sampleRate: ctx.sampleRate });
 
     // Input bus nodes
     this.trackTrimGain = ctx.createGain();
@@ -722,6 +734,7 @@ export class BijakLarasAudioEngine {
     this.playOffsetSec = startAt;
     this.playStartedAtCtxTime = startAtCtx;
     this.isPlaying = true;
+    recordDiagnostic('audio.play', { position: startAt, sampleRate: ctx.sampleRate, worklet: this.usingWorklet });
     this.mediaSession.playing();
     this.mediaSession.setPosition({ duration, position: startAt });
   }
@@ -731,6 +744,7 @@ export class BijakLarasAudioEngine {
     this.playOffsetSec = this.getCurrentTimeSec();
     this.stopSourceNode();
     this.isPlaying = false;
+    recordDiagnostic('audio.pause', { position: this.playOffsetSec });
     this.mediaSession.paused();
     if (this.audioBuffer) {
       this.mediaSession.setPosition({

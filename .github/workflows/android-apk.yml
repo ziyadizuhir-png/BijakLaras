@@ -123,6 +123,42 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: BijakLaras-release-${{ env.BIJAK_VERSION_CODE }}
+          name: bijak-laras-verified-apk
           path: apk-out/
           retention-days: 30
+
+  publish-release:
+    needs: build-apk
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified APK
+        uses: actions/download-artifact@v4
+        with:
+          name: bijak-laras-verified-apk
+          path: apk-out
+      - name: Publish verified APK directly
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')" != "$GITHUB_SHA" ]]; then
+            echo "Main has moved; skipping the superseded release."
+            exit 0
+          fi
+          code="$((100000 + GITHUB_RUN_NUMBER))"
+          tag="android-$code"
+          cp "apk-out/BijakLaras-release-$code.apk" BijakLaras.apk
+          sha256sum BijakLaras.apk > BijakLaras.apk.sha256
+          # Never replace the signed asset on a rerun.
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists. Keeping the published APK intact."
+            exit 0
+          fi
+          gh release create "$tag" BijakLaras.apk BijakLaras.apk.sha256 apk-out/signature.txt \
+            --target "$GITHUB_SHA" --title "Bijak Laras · Android $code" \
+            --notes "Verified signed APK. Build $code. Download BijakLaras.apk directly." --latest

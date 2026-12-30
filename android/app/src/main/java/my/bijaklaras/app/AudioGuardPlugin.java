@@ -12,6 +12,7 @@ import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import java.util.List;
 
@@ -51,7 +52,6 @@ public class AudioGuardPlugin extends Plugin {
 
         registerNoisyReceiver(context);
         registerDeviceCallback();
-        initFocusListener();
     }
 
     private void registerNoisyReceiver(Context context) {
@@ -89,11 +89,17 @@ public class AudioGuardPlugin extends Plugin {
         deviceCallbackRegistered = true;
     }
 
-    private void initFocusListener() {
+    private void initFocusListener(final int requestId) {
         focusChangeListener = focusChange -> {
+            Log.d("AudioGuard", "id=" + requestId + " change=" + focusChange);
+            JSObject change = new JSObject();
+            change.put("requestId", requestId);
+            change.put("focusChange", focusChange);
+            notifyListeners("audioFocusChanged", change);
             if (focusChange == AudioManager.AUDIOFOCUS_LOSS
                     || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
                 JSObject payload = new JSObject();
+                payload.put("requestId", requestId);
                 payload.put("focusChange", focusChange);
                 payload.put("permanent", focusChange == AudioManager.AUDIOFOCUS_LOSS);
                 notifyListeners("audioFocusLost", payload);
@@ -103,6 +109,7 @@ public class AudioGuardPlugin extends Plugin {
 
     private JSObject buildRoutePayload() {
         JSObject out = new JSObject();
+        out.put("sdk", Build.VERSION.SDK_INT);
         if (audioManager == null) {
             out.put("route", "unknown");
             out.put("label", "Audio");
@@ -194,12 +201,16 @@ public class AudioGuardPlugin extends Plugin {
     @PluginMethod
     public void requestAudioFocus(PluginCall call) {
         JSObject result = new JSObject();
-        if (audioManager == null || focusChangeListener == null) {
+        if (audioManager == null) {
             result.put("granted", false);
             call.resolve(result);
             return;
         }
 
+        // Release any previous request before replacing the listener reference.
+        releaseFocusRequest();
+        final int requestId = call.getInt("requestId", 0);
+        initFocusListener(requestId);
         int status;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             AudioAttributes attrs = new AudioAttributes.Builder()
@@ -221,24 +232,31 @@ public class AudioGuardPlugin extends Plugin {
             );
         }
 
+        Log.d("AudioGuard", "id=" + requestId + " request=" + status);
+        result.put("status", status);
+        if (status != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) releaseFocusRequest();
         result.put("granted", status == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
         call.resolve(result);
     }
 
     @PluginMethod
     public void abandonAudioFocus(PluginCall call) {
+        Log.d("AudioGuard", "abandon");
+        releaseFocusRequest();
+        call.resolve();
+    }
+
+    private void releaseFocusRequest() {
         if (audioManager != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (focusRequest != null) {
-                    audioManager.abandonAudioFocusRequest(focusRequest);
-                    focusRequest = null;
-                }
+                if (focusRequest != null) audioManager.abandonAudioFocusRequest(focusRequest);
             } else if (focusChangeListener != null) {
                 //noinspection deprecation
                 audioManager.abandonAudioFocus(focusChangeListener);
             }
         }
-        call.resolve();
+        focusRequest = null;
+        focusChangeListener = null;
     }
 
     @Override
@@ -256,17 +274,7 @@ public class AudioGuardPlugin extends Plugin {
             audioManager.unregisterAudioDeviceCallback(deviceCallback);
             deviceCallbackRegistered = false;
         }
-        if (audioManager != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (focusRequest != null) {
-                    audioManager.abandonAudioFocusRequest(focusRequest);
-                    focusRequest = null;
-                }
-            } else if (focusChangeListener != null) {
-                //noinspection deprecation
-                audioManager.abandonAudioFocus(focusChangeListener);
-            }
-        }
+        releaseFocusRequest();
         super.handleOnDestroy();
     }
 }

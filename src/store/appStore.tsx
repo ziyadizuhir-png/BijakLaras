@@ -1,3 +1,4 @@
+import { errorKind, recordDiagnostic } from '../diagnostics/log.ts';
 import {
   createContext,
   useCallback,
@@ -1023,6 +1024,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const gen = sweepGenRef.current;
     if (!gen) return;
     return gen.subscribe((next) => {
+      if (sweepPlayingRef.current !== next.isPlaying) {
+        recordDiagnostic(next.isPlaying ? 'sweep.start' : 'sweep.stop');
+      }
       sweepPlayingRef.current = next.isPlaying;
       setSweepState(next);
     });
@@ -1052,10 +1056,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   // Android AudioGuard: auto-pause music & stop sweep on headphone/DAC unplug or focus loss,
   // and keep the subtle Android-only audio route pill synchronized (no-op on Web/PWA).
   useEffect(() => {
-    const handleInterruption = (toastMessage: string) => {
+    const handleInterruption = (toastMessage: string, reason: "focus" | "unplug") => {
       playbackFocusSeqRef.current++;
       const engine = engineRef.current;
       const wasActive = sweepPlayingRef.current || Boolean(engine?.getStatus().isPlaying);
+      recordDiagnostic('audio.interrupted', { reason, playing: Boolean(engine?.getStatus().isPlaying), sweep: sweepPlayingRef.current, position: engine?.getStatus().currentTimeSec });
       sweepGenRef.current?.stop();
       engine?.pause();
       void abandonNativeAudioFocus();
@@ -1073,13 +1078,17 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_NATIVE_AUDIO_ROUTE', route });
       },
       onBecomingNoisy: () => {
-        handleInterruption(toastCopyRef.current.audioUnpluggedToast);
+        handleInterruption(toastCopyRef.current.audioUnpluggedToast, "unplug");
       },
-      onAudioFocusLost: () => {
-        handleInterruption(toastCopyRef.current.audioFocusLostToast);
+      onAudioFocusLost: (event) => {
+        handleInterruption(event.permanent ? toastCopyRef.current.audioFocusLostToast : toastCopyRef.current.audioFocusTransientToast, "focus");
       },
     });
   }, [showToast]);
+
+  useEffect(() => {
+    if (state.errorMessage) recordDiagnostic('app.error_state');
+  }, [state.errorMessage]);
 
   const clearError = useCallback(() => {
     dispatch({ type: 'SET_ERROR', message: null });
@@ -1489,6 +1498,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     engine.setExternalPlaybackListener((isPlaying, currentTimeSec) => {
       if (isPlaying) {
         sweepGenRef.current?.stop();
+      } else if (!sweepPlayingRef.current) {
+        void abandonNativeAudioFocus();
       }
       dispatch({ type: 'SET_PLAYING', isPlaying });
       dispatch({ type: 'SET_CURRENT_TIME', sec: currentTimeSec });
@@ -2045,6 +2056,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
     } catch (err) {
       if (seq !== trackLoadSeqRef.current) return;
+      recordDiagnostic('audio.load_error', { kind: errorKind(err) });
       const msg = err instanceof Error ? err.message : t.storeToasts.audioLoadError;
       dispatch({ type: 'SET_ERROR', message: msg });
       dispatch({ type: 'SET_LOOP_WINDOWS', windows: null, analyzing: false });
@@ -2060,7 +2072,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const granted = await requestNativeAudioFocus();
       if (!granted || focusSeq !== playbackFocusSeqRef.current) {
         if (!granted && focusSeq === playbackFocusSeqRef.current) {
-          showToast(toastCopyRef.current.audioFocusLostToast);
+          showToast(toastCopyRef.current.audioFocusDeniedToast);
         }
         return;
       }
@@ -2073,6 +2085,20 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
     }
   }, [state.track, showToast]);
+
+  // OS media controls must pass through the same focus gate as the Play button.
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.externalPlayRequest = () => {
+      if (sweepPlayingRef.current) return;
+      void ensureMusicPlaying().catch(() => {
+        void abandonNativeAudioFocus();
+        dispatch({ type: 'SET_ERROR', message: t.storeToasts.audioPlayError });
+      });
+    };
+    return () => { engine.externalPlayRequest = null; };
+  }, [ensureMusicPlaying, t]);
 
   const togglePlayPause = useCallback(async () => {
     const engine = engineRef.current;
@@ -2092,7 +2118,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         const granted = await requestNativeAudioFocus();
         if (!granted || focusSeq !== playbackFocusSeqRef.current) {
           if (!granted && focusSeq === playbackFocusSeqRef.current) {
-            showToast(toastCopyRef.current.audioFocusLostToast);
+            showToast(toastCopyRef.current.audioFocusDeniedToast);
           }
           dispatch({ type: 'SET_PLAYING', isPlaying: false });
           dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
@@ -2107,6 +2133,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
     } catch (err) {
+      recordDiagnostic('audio.play_error', { kind: errorKind(err) });
+      void abandonNativeAudioFocus();
       const msg = err instanceof Error ? err.message : t.storeToasts.audioPlayError;
       dispatch({ type: 'SET_ERROR', message: msg });
     }
@@ -2194,7 +2222,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'SET_PLAYING', isPlaying: false });
           dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
           if (!granted && focusSeq === playbackFocusSeqRef.current) {
-            showToast(toastCopyRef.current.audioFocusLostToast);
+            showToast(toastCopyRef.current.audioFocusDeniedToast);
           }
           return;
         }
@@ -2214,6 +2242,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'SET_AUDITION_MODE', mode: prevAuditionMode });
         dispatch({ type: 'SET_PLAYING', isPlaying: false });
         dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
+        recordDiagnostic('sweep.error', { kind: errorKind(err) });
         const msg = err instanceof Error ? err.message : t.storeToasts.sweepStartError;
         dispatch({ type: 'SET_ERROR', message: msg });
       }

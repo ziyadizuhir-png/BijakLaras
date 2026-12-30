@@ -11,6 +11,7 @@ import { usePwaStatus } from '../pwa/usePwaStatus.ts';
 import { useI18n } from '../i18n/index.tsx';
 import { APP_VERSION_LABEL } from '../version.ts';
 import { BottomSheet } from '../components/BottomSheet.tsx';
+import { DiagnosticPanel } from '../diagnostics/DiagnosticPanel.tsx';
 import { SoundprintAppIcon } from '../components/SoundprintMark.tsx';
 
 const RIG_OPTIONS: RigType[] = ['BK-5128', 'IEC-711', 'OTHER'];
@@ -444,6 +445,12 @@ export function SettingsSheet() {
           </div>
         )}
       </section>
+
+      <DiagnosticPanel open={open} snapshot={{
+        route: state.nativeAudioRoute?.route, sdk: state.nativeAudioRoute?.sdk,
+        playing: state.isPlaying, sampleRate: state.engineStatus.sampleRate,
+        worklet: state.engineStatus.usingWorklet, position: state.engineStatus.currentTimeSec,
+      }} />
 
       {/* 4. Aplikasi & Offline */}
       <section className="space-y-2.5 pt-2 border-t border-[var(--color-border-hairline)]">

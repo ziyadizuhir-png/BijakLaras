@@ -1,3 +1,4 @@
+import { recordDiagnostic, errorKind } from '../diagnostics/log.ts';
 /**
  * TypeScript bridge for the local Android `AudioGuard` Capacitor plugin.
  *
@@ -14,11 +15,18 @@ export interface NativeAudioRouteInfo {
   label: string;
   isSpeaker: boolean;
   isBluetooth: boolean;
+  sdk?: number;
+}
+
+interface FocusLoss {
+  requestId: number;
+  focusChange: number;
+  permanent: boolean;
 }
 
 interface AudioGuardPluginInterface {
   getAudioRoute(): Promise<NativeAudioRouteInfo>;
-  requestAudioFocus(): Promise<{ granted: boolean }>;
+  requestAudioFocus(options: { requestId: number }): Promise<{ granted: boolean; status?: number }>;
   abandonAudioFocus(): Promise<void>;
   addListener(
     eventName: 'audioBecomingNoisy',
@@ -29,8 +37,12 @@ interface AudioGuardPluginInterface {
     listenerFunc: (event: NativeAudioRouteInfo) => void,
   ): Promise<PluginListenerHandle>;
   addListener(
+    eventName: 'audioFocusChanged',
+    listenerFunc: (event: { requestId: number; focusChange: number }) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
     eventName: 'audioFocusLost',
-    listenerFunc: (event: { focusChange: number; permanent: boolean }) => void,
+    listenerFunc: (event: FocusLoss) => void,
   ): Promise<PluginListenerHandle>;
 }
 
@@ -43,34 +55,57 @@ function isAndroidNative(): boolean {
 export async function getNativeAudioRoute(): Promise<NativeAudioRouteInfo | null> {
   if (!isAndroidNative()) return null;
   try {
-    return await AudioGuard.getAudioRoute();
-  } catch {
+    const route = await AudioGuard.getAudioRoute();
+    recordDiagnostic('route.initial', { route: route.route, sdk: route.sdk });
+    return route;
+  } catch (error) {
+    recordDiagnostic('route.error', { kind: errorKind(error) });
     return null;
   }
 }
 
-export async function requestNativeAudioFocus(): Promise<boolean> {
-  if (!isAndroidNative()) return true;
-  try {
-    const res = await AudioGuard.requestAudioFocus();
-    return Boolean(res?.granted);
-  } catch {
-    return true;
-  }
+// One request per uninterrupted playback session. Invalidate synchronously
+// before releasing, since the bridge may still have old callbacks in flight.
+let nextRequestId = 0;
+let active: { id: number; result: Promise<boolean> } | null = null;
+
+export function requestNativeAudioFocus(): Promise<boolean> {
+  if (!isAndroidNative()) return Promise.resolve(true);
+  if (active) { recordDiagnostic('focus.reuse', { id: active.id }); return active.result; }
+  const id = ++nextRequestId;
+  recordDiagnostic('focus.request', { id });
+  const result = AudioGuard.requestAudioFocus({ requestId: id })
+    .then(({ granted, status }) => {
+      recordDiagnostic('focus.result', { id, granted, status, accepted: active?.id === id });
+      return active?.id === id && granted === true;
+    })
+    .catch(error => {
+      recordDiagnostic('focus.bridge_error', { id, reason: 'request', kind: errorKind(error) });
+      return false;
+    })
+    .then((granted) => {
+      if (!granted && active?.id === id) active = null;
+      return granted && active?.id === id;
+    });
+  active = { id, result };
+  return result;
 }
 
 export async function abandonNativeAudioFocus(): Promise<void> {
   if (!isAndroidNative()) return;
+  recordDiagnostic('focus.release', { id: active?.id });
+  active = null;
   try {
     await AudioGuard.abandonAudioFocus();
-  } catch {
+  } catch (error) {
+    recordDiagnostic('focus.bridge_error', { reason: 'release', kind: errorKind(error) });
     // Non-fatal
   }
 }
 
 export interface AudioGuardListeners {
   onBecomingNoisy: () => void;
-  onAudioFocusLost: () => void;
+  onAudioFocusLost: (event: FocusLoss) => void;
   onRouteChanged: (route: NativeAudioRouteInfo) => void;
 }
 
@@ -93,31 +128,46 @@ export function subscribeNativeAudioGuard(listeners: AudioGuardListeners): () =>
   });
 
   void AudioGuard.addListener('audioBecomingNoisy', () => {
-    if (!disposed) listeners.onBecomingNoisy();
+    if (!disposed) { recordDiagnostic('route.noisy'); listeners.onBecomingNoisy(); }
   })
     .then((h) => {
       if (disposed) void h.remove();
       else handles.push(h);
     })
-    .catch(() => {});
+    .catch(error => recordDiagnostic('focus.bridge_error', { reason: 'subscribe', kind: errorKind(error) }));
 
-  void AudioGuard.addListener('audioFocusLost', () => {
-    if (!disposed) listeners.onAudioFocusLost();
+  void AudioGuard.addListener('audioFocusChanged', (event) => {
+    if (!disposed) recordDiagnostic('focus.callback', {
+      id: event.requestId, change: event.focusChange, accepted: active?.id === event.requestId,
+    });
+  }).then(h => {
+    if (disposed) void h.remove();
+    else handles.push(h);
+  }).catch(error => recordDiagnostic('focus.bridge_error', { reason: 'subscribe', kind: errorKind(error) }));
+
+  void AudioGuard.addListener('audioFocusLost', (event) => {
+    const accepted = !disposed && !!active && event.requestId === active.id;
+    recordDiagnostic(accepted ? 'focus.loss' : 'focus.ignored', {
+      id: event.requestId, change: event.focusChange, permanent: event.permanent, accepted,
+    });
+    if (!accepted) return;
+    active = null;
+    listeners.onAudioFocusLost(event);
   })
     .then((h) => {
       if (disposed) void h.remove();
       else handles.push(h);
     })
-    .catch(() => {});
+    .catch(error => recordDiagnostic('focus.bridge_error', { reason: 'subscribe', kind: errorKind(error) }));
 
   void AudioGuard.addListener('audioRouteChanged', (route) => {
-    if (!disposed && route) listeners.onRouteChanged(route);
+    if (!disposed && route) { recordDiagnostic('route.changed', { route: route.route, sdk: route.sdk }); listeners.onRouteChanged(route); }
   })
     .then((h) => {
       if (disposed) void h.remove();
       else handles.push(h);
     })
-    .catch(() => {});
+    .catch(error => recordDiagnostic('focus.bridge_error', { reason: 'subscribe', kind: errorKind(error) }));
 
   return () => {
     disposed = true;
