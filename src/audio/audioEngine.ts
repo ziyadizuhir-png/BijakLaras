@@ -1,3 +1,5 @@
+import { deviceProbe } from './deviceProbe.ts';
+import { benchmarkFilters } from '../dsp/accuracy.ts';
 import { createIirRack } from './iirRack.ts';
 import type { PreparedTrack } from './preparedTrack.ts';
 import { recordDiagnostic } from '../diagnostics/log.ts';
@@ -1328,6 +1330,20 @@ export class BijakLarasAudioEngine {
       return pos;
     }
     return loopStart + ((pos - loopStart) % span);
+  }
+
+  public async checkDevice() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') throw new Error('Start playback first');
+    const worklet = this.usingWorklet;
+    const filters = benchmarkFilters();
+    const rack = worklet ? createWorkletRack(ctx,16,filters) : createIirRack(ctx,16);
+    try {
+      if (!worklet) rack.setFilters(filters,ctx.sampleRate);
+      return {worklet,...await deviceProbe(ctx,rack)};
+    } finally {
+      rack.dispose();
+    }
   }
 
   public captureMusicPath() {

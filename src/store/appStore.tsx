@@ -898,6 +898,7 @@ function reducer(state: AppState, action: Action): AppState {
 }
 
 export interface AppStoreContextValue {
+  checkDevice: BijakLarasAudioEngine['checkDevice'];
   captureMusicPath: BijakLarasAudioEngine['captureMusicPath'];
   state: AppState;
   sweepState: SweepGeneratorState;
@@ -2737,6 +2738,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppStoreContextValue>(
     () => ({
+      checkDevice: async () => {
+        if (!engineRef.current) throw new Error('Inactive engine');
+        return engineRef.current.checkDevice();
+      },
       captureMusicPath: () => engineRef.current?.captureMusicPath() ?? null,
       state,
       sweepState,
