@@ -44,3 +44,23 @@ it.each([44100, 48000, 96000])('isolates actual tonal seed and sliders from resi
     expect(v - reference.raw.meanDelta[i]!).toBeCloseTo(base.freqs[i]! < 150 ? 2 : 0, 6);
   });
 });
+
+it('keeps legacy and unchanged starts in Realized only, without inflating tonal or peak evidence', () => {
+  const anchor: IEMSessionSnapshot = { ...seededSession(0), iemId: 'anchor', startingMode: 'ief2025' };
+  const seed = seededSession(4);
+  const skipped: IEMSessionSnapshot[] = [
+    { ...seed, startingTarget: undefined },
+    { ...seed, startingMode: 'my_sound', startingTarget: undefined },
+    { ...seed, startingTarget: { ...seed.startingTarget!, rigType: 'IEC-711' } },
+    { ...seed, layerA: { bass: 0, vocal: 0, treble: 0 }, blindVerified: true },
+    { ...seed, layerA: { bass: 0, vocal: 0, treble: 0.4 } },
+  ].map((s, i) => ({ ...s, iemId: String(i), sessionId: String(i) } as IEMSessionSnapshot));
+  const run = (sessions: IEMSessionSnapshot[]) => personalTargets(sessions, 'BK-5128', base, 48000);
+  const result = run([anchor, ...skipped]);
+  expect(result.realized.iemCount).toBe(6);
+  expect(result.smooth.iemCount).toBe(1);
+  expect(result.smooth.meanDelta).toEqual(run([anchor]).smooth.meanDelta);
+  expect(result.smooth.effectiveSampleSize).toBe(1);
+  expect(run(skipped).smooth.iemCount).toBe(0);
+  expect(run([{ ...seed, layerA: { bass: -0.5, vocal: 0, treble: 0 } }]).smooth.iemCount).toBe(1);
+});

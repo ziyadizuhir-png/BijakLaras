@@ -76,7 +76,7 @@ export function MySoundScreen() {
     [state.sessions, selectedRig],
   );
 
-  const [curve, setCurve] = useState<"smooth" | "raw" | "realized">("smooth");
+  const [selectedCurve, setCurve] = useState<"smooth" | "raw" | "realized">("smooth");
   const targets = useMemo(() => {
     if (targetRef.isPlaceholder) return null;
     const sr = state.engineStatus.sampleRate;
@@ -85,6 +85,8 @@ export function MySoundScreen() {
     return personalTargets(snapshots, selectedRig, baseTarget, sr, [], targetChecksum);
   }, [targetRef, targetChecksum, rigSessions, selectedRig, state.engineStatus.sampleRate]);
 
+  const hasPreference = (targets?.smooth.iemCount ?? 0) > 0;
+  const curve = hasPreference ? selectedCurve : 'realized';
   const mySoundResult = targets?.[curve] ?? null;
   const summary = useMemo(
     () => (mySoundResult ? summarizeMySound(mySoundResult, locale) : null),
@@ -136,7 +138,7 @@ export function MySoundScreen() {
   ]);
 
   const handleExportMySoundTarget = async () => {
-    if (!targets || targetRef.isPlaceholder) return;
+    if (!targets || !hasPreference || targetRef.isPlaceholder) return;
     const content = buildMySoundTargetTxt(targets.smooth, {
       targetName: targetRef.name,
       targetChecksum: targetChecksum ?? undefined,
@@ -212,6 +214,11 @@ export function MySoundScreen() {
 
       {/* Main Scrollable Content */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-5 space-y-3">
+        {targets && targets.realized.iemCount > targets.smooth.iemCount && (
+          <p className="text-xs leading-relaxed text-[var(--color-caution)]">
+            {t.mySoundScreen.seedExcluded(targets.realized.iemCount - targets.smooth.iemCount)}
+          </p>
+        )}
         {targetRef.isPlaceholder ? (
           <section className="rounded-[24px] bg-[var(--color-surface-1)] bl-dot-matrix border border-[var(--color-border-hairline)] px-5 py-8 text-center flex flex-col items-center gap-3">
             <SoundprintAppIcon size={64} />
@@ -386,8 +393,9 @@ export function MySoundScreen() {
               <div className="grid grid-cols-3 gap-1 rounded-2xl p-1 bg-[var(--color-canvas)]">
                 {(['smooth','raw','realized'] as const).map(key => (
                   <button key={key} type="button" aria-pressed={curve===key}
+                    disabled={!hasPreference && key !== 'realized'}
                     onClick={()=>setCurve(key)}
-                    className="min-h-11 text-xs rounded-xl aria-pressed:bg-[var(--color-paper)] aria-pressed:text-[var(--color-canvas)]">
+                    className="min-h-11 text-xs rounded-xl disabled:opacity-40 aria-pressed:bg-[var(--color-paper)] aria-pressed:text-[var(--color-canvas)]">
                     {{smooth:'Smooth',raw:'Raw',realized:'Realized'}[key]}
                   </button>
                 ))}
@@ -411,7 +419,7 @@ export function MySoundScreen() {
               {curve === 'realized'
                 ? (locale === 'ms' ? 'Jalur menunjukkan variasi respons IEM sebelum Peak & Dip.' : 'The band shows IEM response spread before Peak & Dip.')
                 : (locale === 'ms' ? 'Jalur dan keyakinan tonal dikira sebelum potongan peak berulang.' : 'Spread and tonal confidence are calculated before recurring peak cuts.')}
-              {' '}{locale === 'ms' ? 'Eksport menggunakan Smooth. AutoEQ menimbang tona dan peak secara berasingan.' : 'Export uses Smooth. AutoEQ weights tone and peaks separately.'}
+              {hasPreference && ' '}{hasPreference && (locale === 'ms' ? 'Eksport menggunakan Smooth. AutoEQ menimbang tona dan peak secara berasingan.' : 'Export uses Smooth. AutoEQ weights tone and peaks separately.')}
             </p>
             {!!targets?.patterns.length && <details className="rounded-2xl bg-[var(--color-surface-1)] px-4 text-sm">
               <summary className="py-3 cursor-pointer">Personal Resonance · {targets.patterns.length}</summary>
@@ -437,7 +445,7 @@ export function MySoundScreen() {
                 : 'At 6 kHz and above, re-seat and verify the peak on two different IEMs before AutoEQ uses it. Dips stay on the original IEM.'}</p>
             </details>}
             {/* Actions: AutoEQ New IEM toward My Sound + Optional Export Target (.txt) */}
-            <section className="space-y-2 pt-0.5">
+            {hasPreference && <section className="space-y-2 pt-0.5">
               <button
                 type="button"
                 onClick={() =>
@@ -459,7 +467,7 @@ export function MySoundScreen() {
               <p className="text-[11px] leading-snug text-[var(--color-text-muted)] text-center pt-1">
                 {t.confirmSheet.multiTrackSealTip}
               </p>
-            </section>
+            </section>}
           </>
         )}
       </div>

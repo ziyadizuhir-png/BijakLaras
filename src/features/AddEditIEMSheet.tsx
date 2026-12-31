@@ -148,9 +148,8 @@ export function AddEditIEMSheet({
 
   const rigChangedWithHistory =
     Boolean(editingRecord) && hasConfirmedSessions && editingRecord?.rigType !== rigType;
-  const effectiveSelectedMode: StartingBaseMode =
-    canUseMySound || (editingRecord?.rigType === rigType && editingRecord.startingMode === 'mySound')
-      ? startingMode : 'ief2025';
+  const hasSavedStart = editingRecord?.rigType === rigType && editingRecord.startingMode === 'mySound';
+  const effectiveSelectedMode: StartingBaseMode = canUseMySound || hasSavedStart ? startingMode : 'ief2025';
 
   const handleSubmit = async () => {
     if (!parsedFR) {
@@ -242,8 +241,8 @@ export function AddEditIEMSheet({
             </div>
           )}
 
-          {/* Rig-Isolated Starting AutoEQ Base Selector (only when same-rig My Sound >= 1 IEM) */}
-          {canUseMySound && (
+          {/* A saved My Sound profile can still switch back to IEF for a fresh fit. */}
+          {(canUseMySound || hasSavedStart) && (
             <div className="space-y-1.5">
               <span className="block bl-mono-label">{ms.iemScreen.startingModeLabel}</span>
               <div className="grid grid-cols-2 gap-0.5 p-[3px] rounded-[15px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
@@ -269,7 +268,7 @@ export function AddEditIEMSheet({
                       : 'text-[var(--color-text-muted)] font-medium hover:text-[var(--color-text-primary)]'
                   }`}
                 >
-                  {ms.iemScreen.startingModeMySound(mySoundIemCount)}
+                  {ms.iemScreen.startingModeMySound(mySoundIemCount || editingRecord?.startingMySoundCount || 0)}
                 </button>
               </div>
 

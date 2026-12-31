@@ -410,6 +410,8 @@ export const ms = {
     statusVerified: 'Mantap',
     statusHighConfidence: 'Keyakinan Tinggi',
     nEffBadge: (nEff: number) => `N_eff ${nEff.toFixed(1)}`,
+    seedExcluded: (count: number) =>
+      `${count} IEM hanya dalam Realized. Sesi yang bermula daripada My Sound perlu rekod target asal dan perubahan sekurang-kurangnya 0.5 dB pada satu slider untuk dikira. Untuk sesi lama, pilih IEF 2025 dan tala semula.`,
     legacyExcludedBanner: (count: number) =>
       `${count} sesi legasi JM-1 diasingkan daripada purata IEF 2025 supaya profil My Sound kekal tepat.`,
     mismatchBanner: (mismatch: number, total: number) =>

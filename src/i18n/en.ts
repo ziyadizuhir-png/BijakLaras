@@ -412,6 +412,8 @@ export const en: AppDictionary = {
     statusVerified: 'Established',
     statusHighConfidence: 'High Confidence',
     nEffBadge: (nEff: number) => `N_eff ${nEff.toFixed(1)}`,
+    seedExcluded: (count: number) =>
+      `${count} IEM(s) in Realized only. My Sound starts need a saved target and a change of at least 0.5 dB on one slider to count. For older sessions, select IEF 2025 and retune.`,
     legacyExcludedBanner: (count: number) =>
       `${count} legacy JM-1 session${count > 1 ? 's were' : ' was'} excluded from the IEF 2025 average to keep your My Sound curve accurate.`,
     mismatchBanner: (mismatch: number, total: number) =>

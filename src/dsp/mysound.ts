@@ -740,9 +740,15 @@ export function personalTargets(
   checksum?: string | null,
 ) {
   const realized = computeMySound(sessions, rig, base, sr);
-  const valid = deduplicateSessionsByIEM(sessions, rig).filter(
-    (s) => !isLegacyJm1Session(s) && computeEffectiveSessionContribution(s).effectiveWeight > 0,
-  );
+  // Only independent votes may influence Smooth, Raw, confidence, or recurring
+  // peak evidence. Keep every eligible playback snapshot in Realized above.
+  const valid = deduplicateSessionsByIEM(sessions, rig).filter((s) => {
+    if (isLegacyJm1Session(s) || !computeEffectiveSessionContribution(s).countsAsIndependentVerified) {
+      return false;
+    }
+    const seeded = s.startingMode === 'mySound' || s.startingMode === 'my_sound';
+    return !seeded || s.startingTarget?.rigType === rig;
+  });
   const { freqs } = base;
   // Rebase the inherited tonal change onto the current reference. Realized FR
   // retains device residuals. Recurring cuts are evaluated separately below.
