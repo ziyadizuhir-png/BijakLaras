@@ -4,6 +4,12 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,14 +26,12 @@ import kotlin.math.*
 @Composable
 fun Loops(m:LabModel,ms:Boolean) {
     val song=m.song ?: return
-    if(m.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if(m.axis<0 || m.scanning) Row(Modifier.fillMaxWidth()) { m.songs.forEachIndexed { i,s ->
-        TextButton(onClick={ m.play(s,-1) },modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)) {
-            Text("0${i+1}    "+s.name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,
-                color=if(s.uri==song.uri) MaterialTheme.colorScheme.primary else Color.LightGray)
-            Text(if(s.clips.isNotEmpty()) "✓" else if(m.scanning) "…" else if(ms) "Lagu penuh" else "Whole")
-        }
+    if(m.scanning) {
+        Text((if(ms) "Menganalisis lagu" else "Analyzing music")+"  ·  ${m.songs.size}",style=MaterialTheme.typography.labelMedium)
+        LinearProgressIndicator(Modifier.fillMaxWidth())
     }
+    if(m.axis<0 || m.scanning) {
+        SongStrip(m.songs,song,-1,ms) { m.play(it,-1) }
     }
     if(m.scanning || m.songs.none { it.clips.isNotEmpty() }) return
     val names=listOf("Bass","Body",if(ms) "Vokal" else "Vocal","Treble","Full")
@@ -38,15 +42,8 @@ fun Loops(m:LabModel,ms:Boolean) {
         }
     }
     if(m.axis<0) return
-    Row(Modifier.fillMaxWidth()) { m.ranked(m.axis).forEachIndexed { i,s ->
-        val t=s.clips[m.axis].start/1000
-        TextButton(onClick={m.play(s,m.axis)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)) {
-            Text("#${i+1}    ${t/60}:${(t%60).toString().padStart(2,'0')}    "+s.name,
-                color=if(song.uri==s.uri) MaterialTheme.colorScheme.primary else Color.LightGray,
-                maxLines=1,overflow=TextOverflow.Ellipsis)
-        }
-    }
-    }
+    val axis=m.axis
+    SongStrip(m.ranked(axis),song,axis,ms) { m.play(it,axis) }
     Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
         TextButton(onClick={m.play(song,m.axis,m.offset-4000)}) { Text("−4 s") }
         Text("${m.offset/1000}s")
@@ -109,10 +106,10 @@ fun StudioPanel(m:LabModel,tab:Int,ms:Boolean,back:()->Unit) {
             Button(onClick={export("PEQ",p.apo())}) { Text(if(ms) "Eksport PEQ · APO" else "Export PEQ · APO") }
             HorizontalDivider()
             OutlinedTextField(name,{name=it.take(80)},label={Text(if(ms) "Nama IEM baharu" else "New IEM name")},singleLine=true)
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 rigs.forEach { FilterChip(selected=rig==it,onClick={rig=it},label={Text(it)}) }
             }
-            Row {
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
                 Button(enabled=name.isNotBlank(),onClick={m.add(listOf(Profile(name.trim(),rig)))}) { Text("+ IEM") }
                 TextButton(enabled=name.isNotBlank() && rig!="OTHER",onClick={
                     importName=name.trim(); importRig=rig; fr.launch(arrayOf("*/*"))
@@ -122,7 +119,7 @@ fun StudioPanel(m:LabModel,tab:Int,ms:Boolean,back:()->Unit) {
                 else "Beta fit · two columns Hz and dB, 40–8000 Hz. IEF 2025 by rig.")
             HorizontalDivider()
             Text(if(ms) "Import profil v2.5 / Lab. Nama sama dalam rig sama dilangkau." else "Import v2.5 / Lab profiles. Same name and rig skipped.")
-            Row {
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
                 TextButton(onClick={json.launch(arrayOf("*/*"))}) { Text("Import JSON") }
                 TextButton(onClick={export("Lab",backup(m.profiles),"json")}) { Text(if(ms) "Eksport Lab" else "Export Lab") }
             }
@@ -149,7 +146,7 @@ fun StudioPanel(m:LabModel,tab:Int,ms:Boolean,back:()->Unit) {
             if(full) {
                 val overlays=mutableListOf<Pair<String,List<Double?>>>("My Sound" to target,"IEF 2025" to ref)
                 if(p.rig==rigChoice && p.measured.isNotEmpty()) {
-                    Row {
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
                         FilterChip(selected=original,onClick={original=!original},label={Text(if(ms) "Asal IEM" else "Original")})
                         FilterChip(selected=tuned,onClick={tuned=!tuned},label={Text(if(ms) "Talaan IEM" else "Tuned")})
                     }
@@ -266,7 +263,7 @@ fun WorkflowSheet(m:LabModel,ms:Boolean,sheet:String,close:()->Unit) {
                 Text(if(ms) "Sandaran profil" else "Profile backup")
                 TextButton(onClick={json.launch(arrayOf("*/*"))}) { Text("Import JSON · v2.5 / Lab") }
                 TextButton(onClick={download("Lab",backup(m.profiles));close()}) { Text(if(ms) "Eksport Lab" else "Export Lab") }
-                Text("Bijak Laras Lab 0.3.1   ·   Kotlin + Rust")
+                Text("Bijak Laras Lab 0.3.2   ·   Kotlin + Rust")
             } else {
                 Text(p.name+"   ·   "+p.rig)
                 if(m.song!=null) Button(onClick={m.stopTone();if(m.playing) m.player.pause() else m.player.play()},enabled=!m.failed) {
@@ -319,6 +316,35 @@ fun WorkflowSheet(m:LabModel,ms:Boolean,sheet:String,close:()->Unit) {
             }
             Spacer(Modifier.height(16.dp))
         }
+        }
+    }
+}
+
+@Composable
+private fun SongStrip(songs:List<Song>,current:Song,axis:Int,ms:Boolean,select:(Song)->Unit) {
+    val scale=androidx.compose.ui.platform.LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap=6.dp
+        val cell=(maxWidth-gap*(songs.size-1))/songs.size.coerceAtLeast(1)
+        val width=maxOf(cell,(92*scale).dp)
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(gap)) {
+            songs.forEachIndexed { index,track ->
+                val active=current.uri==track.uri
+                val time=track.clips.getOrNull(axis)?.start?.div(1000)
+                val status=when {
+                    time!=null -> "#${index+1}   ${time/60}:${(time%60).toString().padStart(2,'0')}"
+                    else -> (if(ms) "Lagu " else "Track ")+(index+1)+if(track.clips.isNotEmpty()) "  ✓" else ""
+                }
+                val color=if(active) MaterialTheme.colorScheme.primary else Color(0xffb6bac3)
+                Surface(shape=MaterialTheme.shapes.medium,color=if(active) Color(0xff233347) else MaterialTheme.colorScheme.surface,
+                    modifier=Modifier.width(width).heightIn(min=50.dp)
+                        .selectable(selected=active,role=Role.RadioButton,onClick={select(track)})) {
+                    Column(Modifier.padding(horizontal=10.dp,vertical=6.dp)) {
+                        Text(status,fontSize=11.sp,color=color,fontWeight=FontWeight.SemiBold)
+                        Text(track.name,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
+                }
+            }
         }
     }
 }

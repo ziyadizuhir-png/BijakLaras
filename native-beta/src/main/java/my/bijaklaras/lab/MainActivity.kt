@@ -2,6 +2,11 @@ package my.bijaklaras.lab
 
 import androidx.lifecycle.viewModelScope
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -309,6 +314,7 @@ private fun Lab(model: LabModel) {
             kotlinx.coroutines.delay(300)
         }
     }
+    var resetAll by remember(model.index) { mutableStateOf(false) }
     var sheet by remember { mutableStateOf("") }
     var volume by remember { mutableFloatStateOf(player.volume) }
     val tabs=listOf(if(ms) "Laras" else "Tune","IEM","My Sound")
@@ -327,10 +333,20 @@ private fun Lab(model: LabModel) {
                 }
             }
             TextButton(onClick={model.ms=!ms;model.save()}) { Text(if(ms) "EN" else "BM") }
-            IconButton(onClick={sheet="settings"},modifier=Modifier.semantics { contentDescription=if(ms) "Tetapan" else "Settings" }) { Text("⚙",fontSize=24.sp,color=paper) }
+            IconButton(onClick={sheet="settings"},modifier=Modifier.semantics { contentDescription=if(ms) "Tetapan" else "Settings" }) { Canvas(Modifier.size(21.dp)) {
+                val r=size.minDimension/2
+                drawCircle(muted,r*0.72f,style=androidx.compose.ui.graphics.drawscope.Stroke(1.7.dp.toPx()))
+                drawCircle(muted,r*0.26f,style=androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx()))
+                repeat(8) { n ->
+                    val a=n*PI/4
+                    val unit=Offset(cos(a).toFloat(),sin(a).toFloat())
+                    drawLine(muted,center+unit*(r*0.73f),center+unit*(r*0.96f),2.5.dp.toPx(),StrokeCap.Round)
+                }
+            } }
         }
+        val scrolls=listOf(rememberScrollState(),rememberScrollState(),rememberScrollState())
         key(tab) {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=6.dp),
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scrolls[tab]).padding(horizontal=16.dp,vertical=6.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
             if(model.message.isNotEmpty()) TextButton(onClick={model.message=""}) { Text(model.message+"  ×") }
             if(tab!=0) Text(tabs[tab],color=paper,fontSize=30.sp,fontWeight=FontWeight.Bold)
@@ -340,18 +356,31 @@ private fun Lab(model: LabModel) {
                     Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp)) {
                         Row(verticalAlignment=Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).clickable { choose.launch(arrayOf("audio/*")) }.heightIn(min=48.dp)) {
-                                Text("SMART LOOP    ${model.songs.size} / 3   ＋",fontSize=11.sp,letterSpacing=1.sp)
+                                Text("SMART LOOP   ·   ${model.songs.size}/3   ＋",fontSize=11.sp,letterSpacing=1.sp)
                                 Text(model.title.ifEmpty { if(ms) "Pilih lagu" else "Open music" },fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
                             }
-                            Button(onClick={if(model.title.isEmpty()) choose.launch(arrayOf("audio/*")) else if(model.playing) player.pause() else player.play()},
+                            Button(modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).semantics {
+                                    contentDescription=if(model.title.isEmpty()) (if(ms) "Pilih lagu" else "Choose music")
+                                        else if(model.playing) (if(ms) "Jeda" else "Pause") else if(ms) "Main" else "Play"
+                                },contentPadding=PaddingValues(12.dp),onClick={if(model.title.isEmpty()) choose.launch(arrayOf("audio/*")) else if(model.playing) player.pause() else player.play()},
                                 enabled=!model.failed,colors=ButtonDefaults.buttonColors(containerColor=night,contentColor=paper)) {
-                                Text(if(model.title.isEmpty()) "+" else if(model.playing) (if(ms) "Jeda" else "Pause") else if(ms) "Main" else "Play")
+                                Canvas(Modifier.size(20.dp)) {
+                                    val w=size.width
+                                    if(model.title.isEmpty()) {
+                                        drawLine(paper,Offset(w/2,0f),Offset(w/2,w),2.dp.toPx(),StrokeCap.Round)
+                                        drawLine(paper,Offset(0f,w/2),Offset(w,w/2),2.dp.toPx(),StrokeCap.Round)
+                                    } else if(model.playing) {
+                                        for(x in listOf(0.3f,0.7f)) drawLine(paper,Offset(w*x,0.14f*w),Offset(w*x,0.86f*w),4.dp.toPx(),StrokeCap.Round)
+                                    } else drawPath(androidx.compose.ui.graphics.Path().apply {
+                                        moveTo(w*0.2f,w*0.05f);lineTo(w*0.94f,w*0.5f);lineTo(w*0.2f,w*0.95f);this.close()
+                                    },paper)
+                                }
                             }
                         }
                         if(model.failed) Text(if(ms) "Gagal main. Tekan tajuk untuk tukar lagu." else "Playback failed. Tap title to change track.")
                         if(duration>0) {
                             Row(verticalAlignment=Alignment.CenterVertically) {
-                                Text(clock(position),fontSize=12.sp)
+                                Text(clock(dragging?.let { (it*duration).toLong() } ?: position),fontSize=12.sp)
                                 Box(Modifier.weight(1f).padding(horizontal=8.dp),contentAlignment=Alignment.Center) {
                                 Canvas(Modifier.fillMaxWidth().height(42.dp)) {
                                     val progress=dragging ?: (position.toFloat()/duration).coerceIn(0f,1f)
@@ -362,7 +391,10 @@ private fun Lab(model: LabModel) {
                                             size.width/170,Offset(size.width*(i+0.5f)/54,size.height/2+j*size.height/13))
                                     }
                                 }
-                                Slider(value=dragging ?: (position.toFloat()/duration).coerceIn(0f,1f),modifier=Modifier.fillMaxWidth(),
+                                Slider(value=dragging ?: (position.toFloat()/duration).coerceIn(0f,1f),modifier=Modifier.fillMaxWidth().semantics {
+                                        contentDescription=if(ms) "Kedudukan lagu" else "Track position"
+                                        stateDescription=clock(dragging?.let { (it*duration).toLong() } ?: position)
+                                    },
                                     onValueChange={ dragging=it },onValueChangeFinished={
                                         dragging?.let { player.seekTo((it*duration).toLong()) }; dragging=null
                                     },colors=SliderDefaults.colors(thumbColor=Color.Transparent,activeTrackColor=Color.Transparent,inactiveTrackColor=Color.Transparent))
@@ -374,7 +406,7 @@ private fun Lab(model: LabModel) {
                 }
                 if(model.song!=null) Row(verticalAlignment=Alignment.CenterVertically) {
                     Text("Vol",color=muted,fontSize=12.sp)
-                    Slider(value=volume,onValueChange={volume=it; player.volume=it},modifier=Modifier.weight(1f).padding(horizontal=10.dp))
+                    Slider(value=volume,onValueChange={volume=it; player.volume=it},modifier=Modifier.weight(1f).padding(horizontal=10.dp).semantics { contentDescription=if(ms) "Kelantangan" else "Volume" })
                     Text("${round(volume*100).toInt()}%",color=muted,fontSize=12.sp)
                 }
                 Loops(model,ms)
@@ -385,18 +417,13 @@ private fun Lab(model: LabModel) {
                         val high=if(ms) listOf("Padat","Tebal","Dekat","Cerah") else listOf("Punchy","Full","Forward","Bright")
                         labels.forEachIndexed { i,label ->
                             if(i!=1 || body) {
-                                val value=model.gains[i]
-                                Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.heightIn(min=34.dp)) {
-                                    Text(label,Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=18.sp)
-                                    Text(if(value==0f) "Neutral" else if(value<0) low[i] else high[i],color=if(value==0f) muted else ice,fontSize=13.sp)
+                                key(i) {
+                                    TuningControl(i,label,low[i],high[i],model.gains[i],model.enabled,ms) { gain ->
+                                        val next=if(gain==0f) resetAxis(model.gains,i)
+                                            else model.gains.toMutableList().apply { this[i]=gain }
+                                        if(next!=model.gains) model.update(next)
+                                    }
                                 }
-                                val limit=if(value<0) -ranges[i].start else ranges[i].endInclusive
-                                Slider(value=value/limit,enabled=model.enabled,valueRange=-1f..1f,
-                                    modifier=Modifier.semantics { contentDescription=label },
-                                    onValueChange={ v ->
-                                        val gain=v*(if(v<0) -ranges[i].start else ranges[i].endInclusive)
-                                        model.update(model.gains.toMutableList().apply { this[i]=round(gain*4)/4 })
-                                    })
                                 if(i!=3) HorizontalDivider(color=Color.White.copy(alpha=0.09f))
                             }
                         }
@@ -404,9 +431,11 @@ private fun Lab(model: LabModel) {
                 }
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text("EQ",color=paper)
-                    Switch(model.enabled,{model.update(on=it)},Modifier.padding(horizontal=8.dp))
+                    Switch(model.enabled,{model.update(on=it)},Modifier.padding(horizontal=8.dp).semantics { contentDescription="EQ" })
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick={model.update(flat)}) { Text("Reset") }
+                    TextButton(enabled=model.gains!=flat,onClick={resetAll=true}) {
+                        Text(if(ms) "Set semula semua" else "Reset all")
+                    }
                 }
             }
         }
@@ -421,8 +450,8 @@ private fun Lab(model: LabModel) {
         HorizontalDivider(color=slate)
         Row(Modifier.fillMaxWidth()) {
             tabs.forEachIndexed { i,label ->
-                val ink=if(i==tab) ice else muted
-                Column(Modifier.weight(1f).clickable { tab=i }.padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                val ink by animateColorAsState(if(i==tab) ice else muted,tween(140),label="tab")
+                Column(Modifier.weight(1f).selectable(selected=i==tab,role=Role.Tab,onClick={tab=i}).padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                     Canvas(Modifier.size(22.dp)) {
                         val w=size.width
                         for(j in 0..2) {
@@ -438,10 +467,17 @@ private fun Lab(model: LabModel) {
                         }
                     }
                     Text(label,color=ink,fontSize=12.sp)
+                    Canvas(Modifier.size(5.dp)) { if(tab==i) drawCircle(ink) }
                 }
             }
         }
     }
+    if(resetAll) AlertDialog(onDismissRequest={resetAll=false},
+        title={Text(if(ms) "Set semula semua slider?" else "Reset all sliders?")},
+        text={Text(if(ms) "Semua slider kembali neutral. Penapis IEM dan Peak & Dip kekal."
+            else "All sliders return to neutral. IEM and Peak & Dip filters stay unchanged.")},
+        confirmButton={TextButton(onClick={resetAll=false;model.update(flat)}) { Text(if(ms) "Set semula" else "Reset") }},
+        dismissButton={TextButton(onClick={resetAll=false}) { Text(if(ms) "Batal" else "Cancel") }})
     if(sheet.isNotEmpty()) WorkflowSheet(model,ms,sheet,::close)
 }
 

@@ -11,9 +11,10 @@ android {
         minSdk 26
         targetSdk 36
         versionCode = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
-        versionName '0.3.1-native'
+        versionName '0.3.2-native'
     }
     buildFeatures { compose true }
+    testOptions { unitTests.includeAndroidResources = true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -37,6 +38,9 @@ tasks.register('rustAndroid', Exec) {
 }
 tasks.named('preBuild') { dependsOn 'copyIcon', 'rustAndroid' }
 dependencies {
+    testDebugImplementation "org.robolectric:robolectric:4.15.1"
+    testDebugImplementation "androidx.compose.ui:ui-test-junit4"
+    debugImplementation "androidx.compose.ui:ui-test-manifest"
     testImplementation "junit:junit:4.13.2"
     testImplementation "org.json:json:20240303"
     implementation platform('androidx.compose:compose-bom:2025.09.00')
