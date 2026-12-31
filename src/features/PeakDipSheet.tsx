@@ -511,7 +511,7 @@ export function PeakDipSheet() {
             {state.engineStatus.refinementHeadroomLocked
               ? ms.peakDipSheet.headroomLockedPill
               : state.preview10Band
-                ? ms.peakDipSheet.preview10Pill
+                ? ms.peqCard.branchPreview(state.exportConstraints.maxBands, !state.exportConstraints.allowShelves)
                 : ms.peakDipSheet.postEqPill}
           </div>
           {state.layerBBypassed && sweepState.isPlaying && (
