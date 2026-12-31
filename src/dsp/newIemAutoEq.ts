@@ -3,12 +3,8 @@
  * Connects `computeDampenedTarget` (mysound.ts) with `fitAutoEQ` (autoeq.ts),
  * enforcing strict `rigType` isolation and > 5.5 kHz HpTF safety caps.
  *
- * ANTI-DRIFT GUARANTEE:
- *   When starting from `My Sound`, `Layer 0` fits `RawFR -> dampenedMySound`.
- *   Future `computeMySound` aggregations continue subtracting `baseTarget` (`IEF Preference 2025`)
- *   from `EffectiveFR = normalize1kHz(RawFR + H_Layer0 + H_LayerA)`, so
- *   `PersonalDelta = EffectiveFR - BaseTarget` preserves the true realized preference
- *   without resetting or double-counting.
+ * Persist targetUsed with the matching base and resonance. personalTargets
+ * learns from that snapshot and Layer A. Realized retains the actual fit error.
  *
  * Pure TypeScript — zero React, DOM, window, or Web Audio dependencies.
  */

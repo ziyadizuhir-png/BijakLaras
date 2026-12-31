@@ -744,22 +744,17 @@ export function personalTargets(
     (s) => !isLegacyJm1Session(s) && computeEffectiveSessionContribution(s).effectiveWeight > 0,
   );
   const { freqs } = base;
-  // IEF starts have a known neutral intention. For historical My Sound starts
-  // the seed wasn't saved, so retain its estimated broad response below 8 kHz.
+  // Rebase the inherited tonal change onto the current reference. Realized FR
+  // retains device residuals. Recurring cuts are evaluated separately below.
   const isolated = valid.map((s) => {
+    const seed = s.startingTarget;
     const seeded = s.startingMode === 'mySound' || s.startingMode === 'my_sound';
-    const estimated = seeded
-      ? interpolateLogLinear(
-          s.rawFR.freqs,
-          computeEffectiveFR(s.rawFR, s.layer0Filters, { bass: 0, vocal: 0, treble: 0 }, sr),
-          freqs,
-        ).spl
-      : null;
-    const spl = base.spl.map((v, i) =>
-      estimated
-        ? v + (estimated[i]! - v) * Math.max(0, Math.min(1, (10000 - freqs[i]!) / 2000))
-        : v,
-    );
+    let spl = base.spl;
+    if (seeded && seed && seed.rigType === rig) {
+      const tonal = seed.targetDb.map((v, i) => v - seed.baseDb[i]! - seed.resonanceDb[i]!);
+      const delta = interpolateLogLinear(seed.freqs, tonal, freqs).spl;
+      spl = base.spl.map((v, i) => v + delta[i]!);
+    }
     return { ...s, rawFR: { ...s.rawFR, freqs, spl }, layer0Filters: [] };
   });
   // Do not subtract an IEM error from the isolated preference. Reduce its
