@@ -1,7 +1,7 @@
 import { createOutputProtection, createWorkletRack, type BijakLarasAudioEngine } from './audioEngine.ts';
 import { createIirRack } from './iirRack.ts';
 import { registerRbjEqWorklet } from './rbjEqWorklet.ts';
-import { inspectImpulse } from './impulse.ts';
+import { inspectImpulse, probeSize } from './impulse.ts';
 import type { PEQFilter } from '../types/index.ts';
 
 type Snapshot = NonNullable<ReturnType<BijakLarasAudioEngine['captureMusicPath']>>;
@@ -10,7 +10,7 @@ type Snapshot = NonNullable<ReturnType<BijakLarasAudioEngine['captureMusicPath']
 // burst exercises the nonlinear output stage without driving the live context.
 export async function checkMusicPath(path: Snapshot) {
   const {rate, worklet, tonal, local, gains, expectedGain, branch} = path;
-  const size = 2 ** Math.ceil(Math.log2(rate));
+  const size = probeSize(rate,[...tonal,...local]);
   const start = Math.ceil(rate / 2);
   const burst = start + size;
   const ctx = new OfflineAudioContext(2, burst + rate, rate);

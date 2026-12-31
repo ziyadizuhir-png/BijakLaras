@@ -1,13 +1,13 @@
 import { createWorkletRack } from './audioEngine.ts';
 import { registerRbjEqWorklet } from './rbjEqWorklet.ts';
 import { createIirRack } from './iirRack.ts';
-import { inspectImpulse } from './impulse.ts';
+import { inspectImpulse, probeSize } from './impulse.ts';
 import type { PEQFilter } from '../types/index.ts';
 
 // Render without touching the playback context. A full-length source keeps
 // Chromium from cutting short the IIR tail after the impulse.
 export async function checkRender(rate:number, worklet:boolean, tonal:PEQFilter[], local:PEQFilter[]) {
-  const size = 2 ** Math.ceil(Math.log2(rate));
+  const size = probeSize(rate,[...tonal,...local]);
   const offset = Math.ceil(rate / 128) * 128;
   const ctx = new OfflineAudioContext(2,size + offset,rate);
   const url = worklet ? await registerRbjEqWorklet(ctx) : null;
