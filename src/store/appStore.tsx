@@ -826,7 +826,7 @@ function reducer(state: AppState, action: Action): AppState {
             layerBBypassed: state.layerBBypassed,
           },
         auditionMode: 'tuned',
-        preview10Band: false,
+        preview10Band: true, consolidationMode: 'full',
         layerBBypassed: false,
       };
     case 'RELEASE_SWEEP_LOCK': {
@@ -2414,8 +2414,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const prevHeadroomLocked = engine.isRefinementHeadroomLocked();
       try {
         dispatch({ type: 'SET_ERROR', message: null });
-        // Tuned Sweep Lock: save prior preview10Band / layerBBypassed and force Full Engine (L0 + LA + LB)
-        engine.engageTunedSweepLock();
+        // Keep sweep on the fitted hardware path.
+        engine.engageTunedSweepLock(true);
         dispatch({ type: 'ENGAGE_SWEEP_LOCK' });
         if (state.isPlaying) {
           engine.pause();
@@ -2426,7 +2426,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         if (!granted || focusSeq !== playbackFocusSeqRef.current) {
           engine.releaseTunedSweepLock(true);
           engine.updateRouting({ auditionMode: prevAuditionMode });
-          engine.setRefinementHeadroomLock(prevHeadroomLocked);
+          engine.setRefinementHeadroomLock(prevHeadroomLocked, true);
           dispatch({ type: 'RELEASE_SWEEP_LOCK' });
           dispatch({ type: 'SET_AUDITION_MODE', mode: prevAuditionMode });
           dispatch({ type: 'SET_PLAYING', isPlaying: false });
@@ -2447,7 +2447,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         void abandonNativeAudioFocus();
         engine.releaseTunedSweepLock(true);
         engine.updateRouting({ auditionMode: prevAuditionMode });
-        engine.setRefinementHeadroomLock(prevHeadroomLocked);
+        engine.setRefinementHeadroomLock(prevHeadroomLocked, true);
         dispatch({ type: 'RELEASE_SWEEP_LOCK' });
         dispatch({ type: 'SET_AUDITION_MODE', mode: prevAuditionMode });
         dispatch({ type: 'SET_PLAYING', isPlaying: false });
@@ -2483,7 +2483,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const setRefinementHeadroomLock = useCallback((locked: boolean) => {
     const engine = engineRef.current;
     if (!engine) return;
-    engine.setRefinementHeadroomLock(locked);
+    if (locked) {
+      dispatch({ type: 'SET_CONSOLIDATION_MODE', mode: 'full' });
+      dispatch({ type: 'SET_PREVIEW_10_BAND', enabled: true });
+      dispatch({ type: 'SET_AUDITION_MODE', mode: 'tuned' });
+    }
+    engine.setRefinementHeadroomLock(locked, true);
     dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
   }, []);
 

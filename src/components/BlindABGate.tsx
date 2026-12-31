@@ -41,8 +41,7 @@ export interface BlindABGateProps {
  *  - Automatically selects the most relevant Smart Loop excerpt and starts playback.
  *  - Uses a symmetrical 36 ms midpoint fade (`pulseBlindSwitchTransition`) on slot switches
  *    so identical slots (catch trials / ABX X === A) never reveal a click/transition cue.
- *  - Strictly isolates Layer B (`layerBBypassed = true`) during comparison so only
- *    Base (`Layer 0` / `raw`) vs `Layer 0 + Layer A` tonal taste is evaluated.
+ *  - Compares the reference against the fitted hardware PEQ.
  */
 export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
   const {
@@ -84,7 +83,7 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
   });
   const [abxGuess, setAbxGuess] = useState<'A' | 'B' | null>(null);
 
-  const [auditionScope] = useState(() => createBlindAuditionScope(state, applyAuditionRouting));
+  const [auditionScope] = useState(() => createBlindAuditionScope(state, applyAuditionRouting, true));
   const prevLoopPresetRef = useRef<BlindABExcerptPreset>(state.activeLoopPreset);
 
   const currentTrial = trials[trialIndex];
@@ -96,7 +95,7 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
   const expected = testMode === "pick"
     ? currentTrial && activeSlot && getBlindABSlotRouting(currentTrial,activeSlot)
     : currentAbxTrial && getABXSlotRouting(currentAbxTrial,activeAbxSlot);
-  const ready = !!expected && blindRouteReady(state.engineStatus,expected.auditionMode);
+  const ready = !!expected && blindRouteReady(state.engineStatus,expected.auditionMode, true);
   const isActivelyAudible =
     ready && hasTrack && state.isPlaying && state.masterVolumeNorm > 0 && state.errorMessage === null;
 

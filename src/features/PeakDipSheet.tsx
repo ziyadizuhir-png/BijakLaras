@@ -364,7 +364,6 @@ export function PeakDipSheet() {
     if (state.layerBBypassed) {
       setLayerBBypassed(false);
     }
-    setPreview10Band(false);
     setRefinementHeadroomLock(true);
 
     const created = addLayerBFilter(kind, targetFc, overrides);
@@ -434,10 +433,11 @@ export function PeakDipSheet() {
     setLocalSweepBounds(null);
     setExpandedFilterId(null);
     setRefinementHeadroomLock(false);
+    setConsolidationMode('full');
     applyAuditionRouting({
       auditionMode: 'tuned',
       layerBBypassed: bypassLayerB,
-      preview10Band: false,
+      preview10Band: !bypassLayerB,
     });
     if (state.track) {
       await ensureMusicPlaying();

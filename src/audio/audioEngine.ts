@@ -139,6 +139,13 @@ interface FilterRackHandle {
 /** Extra headroom (dB) reserved while Peak & Dip headroom lock is active so +4 dB Isi Dip never clips. */
 export const REFINEMENT_DIP_HEADROOM_RESERVE_DB = 4.0;
 
+// Round toward more attenuation if subtracting the reserve rounded upward.
+function reserveHardwareHeadroom(base: number) {
+  const reserved = base - REFINEMENT_DIP_HEADROOM_RESERVE_DB;
+  return reserved + REFINEMENT_DIP_HEADROOM_RESERVE_DB > base
+    ? reserved - Math.abs(reserved) * Number.EPSILON : reserved;
+}
+
 const PARAM_TAU_SEC = 0.02;
 const CROSSFADE_SEC = 0.022;
 const SWEEP_FADE_SEC = 0.025;
@@ -279,6 +286,7 @@ export class BijakLarasAudioEngine {
   private loudnessMatchMode: LoudnessMatchMode = 'auto';
   private manualMatchDb = 0;
   private refinementHeadroomLocked = false;
+  private hardwareRefinement = false;
   private tunedSweepLockSnapshot: { preview10Band: boolean; layerBBypassed: boolean } | null = null;
   private lockedBranchAPreampDb: number | null = null;
   private lockedAbMatchDb: number | null = null;
@@ -1008,10 +1016,9 @@ export class BijakLarasAudioEngine {
   /**
    * Engages Tuned Sweep Lock (v1.0.2) when starting a resonance sweep or recheck:
    *  - Saves the previous `preview10Band` and `layerBBypassed` flags once per sweep session.
-   *  - Forces Full Engine (`auditionMode = 'tuned'`, `preview10Band = false`, `layerBBypassed = false`)
-   *    so sweeps always pass through active Layer 0 + A + B.
+   *  - Use the selected hardware fit when requested, or the direct reference for diagnostics.
    */
-  public engageTunedSweepLock(): { preview10Band: boolean; layerBBypassed: boolean } {
+  public engageTunedSweepLock(hardware = false): { preview10Band: boolean; layerBBypassed: boolean } {
     if (this.tunedSweepLockSnapshot === null) {
       this.tunedSweepLockSnapshot = {
         preview10Band: this.preview10Band,
@@ -1020,7 +1027,7 @@ export class BijakLarasAudioEngine {
     }
     this.updateRouting({
       auditionMode: 'tuned',
-      preview10Band: false,
+      preview10Band: hardware,
       layerBBypassed: false,
     });
     return { ...this.tunedSweepLockSnapshot };
@@ -1048,19 +1055,19 @@ export class BijakLarasAudioEngine {
    * Locks a static temporary headroom/preamp & A/B match reference during Peak/Dip refinement:
    *  - Reserves an extra `-4.0 dB` (`REFINEMENT_DIP_HEADROOM_RESERVE_DB`) so live +4 dB Isi Dip
    *    auditions never clip or trigger the safety limiter even near maximum volume.
-   *  - Prevents Layer B gain edits from shifting auto-preamp or A/B loudness match mid-audition.
-   *  - Forces direct live Branch A audition (bypassing 10-band consolidated preview).
-   *  - Defers auto-preamp & 10-band consolidation recalculation until unlocked (`locked = false`).
+   *  - Hardware edits keep fitting, with frozen match and attenuation-only safety adjustments.
+   *  - Direct reference edits defer fitting until unlock.
    */
-  public setRefinementHeadroomLock(locked: boolean): void {
+  public setRefinementHeadroomLock(locked: boolean, hardware = false): void {
     if (this.refinementHeadroomLocked === locked) return;
+    this.hardwareRefinement = locked && hardware;
 
     if (locked) {
       if (!this.lastSnapshot) {
         this.applyRoutingToGraph();
       }
-      const basePreampDb = this.lastSnapshot?.branches.fullEngine.preampDb ?? 0;
-      this.lockedBranchAPreampDb = basePreampDb - REFINEMENT_DIP_HEADROOM_RESERVE_DB;
+      const basePreampDb = this.lastSnapshot?.branches[hardware ? "preview10Band" : "fullEngine"].preampDb ?? 0;
+      this.lockedBranchAPreampDb = hardware ? reserveHardwareHeadroom(basePreampDb) : basePreampDb - REFINEMENT_DIP_HEADROOM_RESERVE_DB;
       this.lockedAbMatchDb = this.lastSnapshot?.active.abMatchDb ?? 0;
       this.lockedMusicMakeupDb = this.computePeakSafeMakeupDb();
       this.refinementHeadroomLocked = true;
@@ -1133,11 +1140,11 @@ export class BijakLarasAudioEngine {
     this.routingApplyCount++;
     const sampleRate = this.ctx?.sampleRate ?? 48000;
 
-    // Headroom-locked refinement path:
+    // Direct headroom-locked refinement path:
     //  - Keep static preamp & A/B loudness match frozen so ear comparisons are not fooled
     //  - Audition Layer B directly on Branch A (never 10-band consolidated preview)
     //  - Defer heavy consolidation & auto-preamp recalculation until confirmation/unlock
-    if (this.refinementHeadroomLocked) {
+    if (this.refinementHeadroomLocked && !this.hardwareRefinement) {
       if (
         !this.ctx ||
         !this.branchAPreamp ||
@@ -1236,6 +1243,10 @@ export class BijakLarasAudioEngine {
       manualMatchDb: this.manualMatchDb,
     });
     this.lastSnapshot = snapshot;
+    if (this.hardwareRefinement) {
+      this.lockedBranchAPreampDb = Math.min(this.lockedBranchAPreampDb ?? 0,
+        reserveHardwareHeadroom(snapshot.branches.preview10Band.preampDb));
+    }
 
     if (
       !this.ctx ||
@@ -1289,7 +1300,7 @@ export class BijakLarasAudioEngine {
 
     // Configure Branch B (Pratonton PEQ 10-Band)
     this.branchBPreamp.gain.setTargetAtTime(
-      dbToLinear(snapshot.branches.preview10Band.preampDb),
+      dbToLinear(this.lockedBranchAPreampDb ?? snapshot.branches.preview10Band.preampDb),
       now,
       PARAM_TAU_SEC,
     );
@@ -1307,7 +1318,7 @@ export class BijakLarasAudioEngine {
 
     // Apply A/B Loudness Match gain and music-only EQ floor makeup gain
     this.abLoudnessMatchGain.gain.setTargetAtTime(
-      dbToLinear(snapshot.active.abMatchDb),
+      dbToLinear(this.lockedAbMatchDb ?? snapshot.active.abMatchDb),
       now,
       PARAM_TAU_SEC,
     );
@@ -1369,7 +1380,7 @@ export class BijakLarasAudioEngine {
 
   public getStatus(): AudioEngineStatus {
     const snap = this.lastSnapshot;
-    const activeBranch: ActiveBranchKey = this.refinementHeadroomLocked
+    const activeBranch: ActiveBranchKey = this.refinementHeadroomLocked && !this.hardwareRefinement
       ? this.layerBBypassed
         ? 'layerBBypass'
         : 'fullEngine'
@@ -1380,14 +1391,14 @@ export class BijakLarasAudioEngine {
       musicMakeupDb: 20 * Math.log10(Math.max(1e-12, this.musicMakeupGain?.gain.value ?? 1)),
       limiterReductionDb: this.safetyLimiter?.reduction ?? 0,
       activePreampDb: this.lockedBranchAPreampDb ?? snap?.active.preampDb ?? 0,
-      blindDeltaDb: snap ? snap.branches.layerBBypass.midbandLoudnessDb -
+      blindDeltaDb: snap ? snap.branches[this.preview10Band ? "preview10Band" : "layerBBypass"].midbandLoudnessDb -
         snap.branches.ief2025Base.midbandLoudnessDb : undefined,
       sampleRate: this.ctx?.sampleRate ?? 48000,
       usingWorklet: this.usingWorklet,
       activeBranch,
       auditionMode: this.auditionMode,
       layerBBypassed: this.layerBBypassed,
-      preview10Band: this.refinementHeadroomLocked ? false : this.preview10Band,
+      preview10Band: this.refinementHeadroomLocked && !this.hardwareRefinement ? false : this.preview10Band,
       tuningContext: this.tuningContext,
       loudnessMatchMode: this.loudnessMatchMode,
       manualMatchDb: this.manualMatchDb,

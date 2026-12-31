@@ -338,7 +338,7 @@ export function ConfirmPreviewSheet() {
             <button
               type="button"
               disabled={sessionSaved}
-              onClick={() => setShowBlindTest(true)}
+              onClick={() => { setSaveAsNeutralChoice(false); setConsolidationMode('full'); setShowBlindTest(true); }}
               className="w-full rounded-[22px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] px-4 py-3.5 flex items-center gap-3 text-left hover:border-[var(--color-border-strong)] active:scale-[0.99] transition disabled:opacity-40"
             >
               <span className="h-9 w-9 rounded-[11px] bg-[var(--color-surface-2)] border border-[var(--color-border-hairline)] flex items-center justify-center shrink-0 text-[var(--color-paper)]">

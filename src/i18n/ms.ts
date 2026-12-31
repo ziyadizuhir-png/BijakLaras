@@ -79,12 +79,12 @@ export const ms = {
     catchTrialHint:
       'Satu pusingan kawalan mungkin sengaja sama — pilih Tiada Beza jika tiada perbezaan didengar.',
     flatLayerANotice:
-      'Semua 3 slider Laras masih di Neutral (0 dB), jadi Pilihan A dan B akan berbunyi sama. Anda boleh terus langkau ujian buta.',
+      'Semua slider di Neutral. PEQ masih boleh berbeza daripada rujukan.',
     excerptLabel: 'Potongan Ujian',
     autoExcerptBadge: (presetLabel: string) => `Potongan Auto · ${presetLabel}`,
     autoExcerptAnalyzing: 'Potongan Auto · Menganalisis…',
     tasteIsolationNote:
-      'Ujian cita rasa ini membandingkan Asas vs Laras sahaja (Peak & Dip dimatikan sementara).',
+      'Ujian ini membandingkan rujukan dengan PEQ termasuk pembetulan Peak & Dip yang muat dalam had band.',
     trialProgress: (current: number, total: number) => `Pusingan ${current}/${total}`,
     optionA: 'Pilihan A',
     optionB: 'Pilihan B',

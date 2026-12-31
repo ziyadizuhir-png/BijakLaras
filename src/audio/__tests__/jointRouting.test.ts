@@ -39,3 +39,40 @@ it('preserves representable custom Q boundaries after decimal quantization', () 
   });
   expect(result.filters.map(f=>f.q)).toEqual([0.55,2.3]);
 });
+
+import { BijakLarasAudioEngine } from '../audioEngine.ts';
+import { blindRouteReady, createBlindAuditionScope, createBlindABSession, createBlindABXSession,
+  getBlindABSlotRouting, getABXSlotRouting } from '../blindAB.ts';
+
+it('refits a locked hardware sweep and compares that PEQ against the reference in Pick and ABX', () => {
+  const engine = new BijakLarasAudioEngine();
+  const eqState = { layerA:{bass:2,vocal:1,treble:-1}, layerBFilters:[local], layer0Filters:[],
+    freqs:target.freqs, joint:{raw,target} };
+  engine.updateRouting({eqState, preview10Band:true, auditionMode:'tuned',
+    exportConstraints:EXPORT_HARDWARE_PRESETS.tws5pk, loudnessMatchMode:'manual'});
+  engine.engageTunedSweepLock(true);
+  engine.setRefinementHeadroomLock(true,true);
+  const count = engine.getConsolidationComputeCount();
+  const locked = engine.getStatus().activePreampDb!;
+  engine.setEqState({...eqState, layerBFilters:[{...local,gain:-4}]});
+  expect(engine.getConsolidationComputeCount()).toBeGreaterThan(count);
+  expect(engine.getStatus().activeBranch).toBe('preview10Band');
+  expect(engine.getStatus().activePreampDb).toBeLessThanOrEqual(locked);
+  engine.setRefinementHeadroomLock(false);
+  engine.releaseTunedSweepLock(true);
+  expect(engine.getStatus().activePreampDb!).toBeGreaterThanOrEqual(locked + 4);
+  engine.updateRouting({tuningContext:'compareAB'});
+  const scope = createBlindAuditionScope(engine.getStatus(),route=>engine.updateRouting(route),true);
+  scope.start();
+  const routes = [
+    ...createBlindABSession(false).flatMap(t=>[getBlindABSlotRouting(t,'A'),getBlindABSlotRouting(t,'B')]),
+    ...createBlindABXSession(false).map(t=>getABXSlotRouting(t,'X')),
+  ];
+  for (const route of routes) {
+    scope.audition(route);
+    expect(blindRouteReady(engine.getStatus(),route.auditionMode,true)).toBe(true);
+    expect(blindRouteReady(engine.getStatus(),route.auditionMode)).toBe(false);
+  }
+  scope.restore();
+  expect(engine.getStatus()).toMatchObject({activeBranch:'preview10Band',loudnessMatchMode:'manual'});
+});

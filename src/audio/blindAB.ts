@@ -80,9 +80,9 @@ export interface BlindABXEvaluation {
 
 export interface BlindABSlotRouting {
   auditionMode: AuditionMode;
-  /** Strictly true during Blind A/B & ABX taste tests so Layer B never skews tonal preference. */
-  layerBBypassed: true;
-  preview10Band: false;
+  /** Hardware comparisons include the fitted local corrections. */
+  layerBBypassed: boolean;
+  preview10Band: boolean;
   /** Never let an unmatched level reveal which slot is playing. */
   loudnessMatchMode: 'auto';
 }
@@ -102,6 +102,7 @@ type BlindAuditionRestoreRouting = {
 export function createBlindAuditionScope(
   initial: Pick<BlindAuditionRestoreRouting, 'layerBBypassed' | 'preview10Band' | 'loudnessMatchMode'>,
   apply: (routing: BlindABSlotRouting | BlindAuditionRestoreRouting) => void,
+  hardware = false,
 ) {
   const restoreRouting: BlindAuditionRestoreRouting = {
     auditionMode: 'tuned',
@@ -113,7 +114,7 @@ export function createBlindAuditionScope(
   return {
     start() { active = true; },
     audition(routing: BlindABSlotRouting) {
-      if (active) apply(routing);
+      if (active) apply(hardware ? { ...routing, preview10Band: true, layerBBypassed: false } : routing);
     },
     restore(): boolean {
       if (!active) return false;
@@ -634,8 +635,8 @@ export function resolveRecommendedBlindABLoopPreset(
 // comparison. The tolerance refers to estimated programme levels, not SPL.
 export function blindRouteReady(status: Pick<import('./audioEngine.ts').AudioEngineStatus,
   'activeBranch'|'tuningContext'|'loudnessMatchMode'|'layerBBypassed'|'preview10Band'|'blindDeltaDb'>,
-  expected: AuditionMode) {
-  return status.activeBranch === (expected === 'tuned' ? 'layerBBypass' : expected)
+  expected: AuditionMode, hardware = false) {
+  return status.activeBranch === (expected === 'tuned' ? (hardware ? 'preview10Band' : 'layerBBypass') : expected)
     && status.tuningContext === 'compareAB' && status.loudnessMatchMode === 'auto'
-    && status.layerBBypassed && !status.preview10Band && Math.abs(status.blindDeltaDb ?? Infinity) <= .5;
+    && status.layerBBypassed === !hardware && status.preview10Band === hardware && Math.abs(status.blindDeltaDb ?? Infinity) <= .5;
 }

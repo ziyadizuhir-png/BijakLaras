@@ -81,12 +81,12 @@ export const en: AppDictionary = {
     catchTrialHint:
       'One control trial may intentionally match — choose No Difference if both sound identical.',
     flatLayerANotice:
-      'All 3 tuning sliders are still at Neutral (0 dB), so Option A and B will sound identical. You can skip the blind test.',
+      'All sliders are neutral. The fitted PEQ can still differ from the reference.',
     excerptLabel: 'Test Excerpt',
     autoExcerptBadge: (presetLabel: string) => `Auto Excerpt · ${presetLabel}`,
     autoExcerptAnalyzing: 'Auto Excerpt · Analyzing…',
     tasteIsolationNote:
-      'This taste check compares Base vs Layer A only (Peak & Dip is temporarily bypassed).',
+      'This compares the reference with the fitted PEQ including active Peak & Dip corrections within the band limit.',
     trialProgress: (current: number, total: number) => `Trial ${current}/${total}`,
     optionA: 'Option A',
     optionB: 'Option B',
