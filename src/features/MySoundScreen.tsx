@@ -87,7 +87,9 @@ export function MySoundScreen() {
 
   const hasPreference = (targets?.smooth.iemCount ?? 0) > 0;
   const curve = hasPreference ? selectedCurve : 'realized';
-  const mySoundResult = targets?.[curve] ?? null;
+  const graphResult = targets?.[curve] ?? null;
+  // Realized includes historical fits that cannot establish a tonal preference.
+  const mySoundResult = curve === 'realized' ? targets?.smooth : graphResult;
   const summary = useMemo(
     () => (mySoundResult ? summarizeMySound(mySoundResult, locale) : null),
     [mySoundResult, locale],
@@ -236,7 +238,7 @@ export function MySoundScreen() {
               {t.mySoundScreen.openSettingsButton}
             </button>
           </section>
-        ) : !mySoundResult || mySoundResult.iemCount === 0 || !summary ? (
+        ) : !graphResult || graphResult.iemCount === 0 || !mySoundResult || !summary ? (
           <section className="rounded-[24px] bg-[var(--color-surface-1)] bl-dot-matrix border border-[var(--color-border-hairline)] px-5 py-8 text-center flex flex-col items-center gap-3">
             <SoundprintAppIcon size={64} />
             <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--color-text-primary)]">
@@ -260,6 +262,7 @@ export function MySoundScreen() {
           </section>
         ) : (
           <>
+            {hasPreference && <>
             {/* Soundprint Dot-Matrix Aura Hero Card */}
             <section className="rounded-[24px] bg-[var(--color-surface-1)] bl-dot-matrix border border-[var(--color-border-hairline)] p-4 text-center space-y-2.5">
               <SoundprintAura
@@ -333,6 +336,8 @@ export function MySoundScreen() {
               ))}
             </section>
 
+            </>}
+
             {/* Interactive High-DPI Log-FR Graph Card */}
             <section className="rounded-[24px] bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -401,7 +406,7 @@ export function MySoundScreen() {
                 ))}
               </div>
               <LogFRCanvas
-                result={mySoundResult}
+                result={graphResult}
                 viewMode={viewMode}
                 rawIemSpl={rawOverlaySpl}
                 tunedIemSpl={tunedOverlaySpl}
