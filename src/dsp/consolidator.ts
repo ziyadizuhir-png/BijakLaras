@@ -18,7 +18,7 @@ import type {
   LayerBFilter,
   PEQFilter,
 } from '../types/index.ts';
-import { roundTo1Decimal } from './grid.ts';
+import { floorToStep, roundTo1Decimal } from './grid.ts';
 import { buildIntendedTarget, type JointSource } from './intended.ts';
 import { fitTargetResponsePEQ, AUTOEQ_HPTF_MAX_GAIN_DB, AUTOEQ_TRANSITION_END_HZ,
   AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB, type BandBounds } from './autoeq.ts';
@@ -862,10 +862,10 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
   resultFilters = resultFilters.map(f => ({
     ...f,
     fc: Math.round(f.fc),
-    gain: clampVal(roundTo1Decimal(f.gain), Math.ceil(constraints.minGain * 10) / 10,
-      Math.floor(constraints.maxGain * 10) / 10),
-    q: clampVal(Math.round(f.q * 100) / 100, Math.ceil(constraints.minQ * 100) / 100,
-      Math.floor(constraints.maxQ * 100) / 100),
+    gain: clampVal(roundTo1Decimal(f.gain), -floorToStep(-constraints.minGain, 0.1),
+      floorToStep(constraints.maxGain, 0.1)),
+    q: clampVal(Math.round(f.q * 100) / 100, -floorToStep(-constraints.minQ, 0.01),
+      floorToStep(constraints.maxQ, 0.01)),
   })).filter(f => f.gain !== 0);
   const consolidatedResp = cascadeMagnitudeDb(resultFilters, freqs, sampleRate);
   const preampDb = computeFilterChainAutoPreamp(

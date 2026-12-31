@@ -1408,19 +1408,22 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     select: (enabled: boolean) => setJointMeasurement(enabled ? jointSource.raw : undefined),
   } : undefined, [jointSource, joint]);
 
+  const [saveAsNeutralChoice,setSaveAsNeutralChoice] = useState(false);
   // Deferred EQ inputs for reactive PEQ consolidation so slider drags stay smooth
   const deferredLayerA = useDeferredValue(state.layerA);
   const deferredLayerB = useDeferredValue(effectiveLayerB);
 
   // Reactive hardware-aware Personal PEQ consolidation (NEVER depends on masterVolumeNorm or listeningTrimDb!)
   const consolidationResult = useMemo<ConsolidationResult>(() => {
+    const selected = selectPreview(deferredLayerA, deferredLayerB, state.consolidationMode,
+      state.activeSheet === 'confirm' && saveAsNeutralChoice);
     return consolidatePEQ({
       joint,
       layer0Filters,
-      layerA: deferredLayerA,
+      layerA: selected.layerA,
       layerBFilters: deferredLayerB,
       freqs: DSP_FREQS,
-      mode: state.consolidationMode,
+      mode: selected.mode,
       constraints: state.exportConstraints,
       sampleRate: state.engineStatus.sampleRate,
     });
@@ -1429,12 +1432,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     layer0Filters,
     deferredLayerA,
     deferredLayerB,
+    state.activeSheet,
+    saveAsNeutralChoice,
     state.consolidationMode,
     state.exportConstraints,
     state.engineStatus.sampleRate,
   ]);
 
-  const [saveAsNeutralChoice,setSaveAsNeutralChoice] = useState(false);
   const neutralPreview = state.activeSheet === 'confirm' && saveAsNeutralChoice && state.preview10Band;
   // Synchronize EQ & routing state to the Web Audio engine atomically (single graph update per change)
   useEffect(() => {

@@ -30,3 +30,12 @@ it.each([44100,48000,96000])('routes the rounded hardware cascade and exports it
     }
   }
 });
+
+it('preserves representable custom Q boundaries after decimal quantization', () => {
+  const result = consolidatePEQ({
+    freqs:target.freqs, layer0Filters:[], layerA:{bass:0,vocal:0,treble:0}, mode:'sweepOnly',
+    layerBFilters:[{ ...local, q:0.55 },{ ...local, id:'second', q:2.3 }],
+    constraints:{presetId:'custom',minQ:0.55,maxQ:2.3},
+  });
+  expect(result.filters.map(f=>f.q)).toEqual([0.55,2.3]);
+});
