@@ -22,6 +22,7 @@ import {
   computeKWeightingPower,
   computeLayerAResponse,
   consolidatePEQ,
+  type JointSource,
   DEFAULT_PREAMP_MARGIN_DB,
   DEFAULT_SAMPLE_RATE,
   layerAToFilters,
@@ -82,6 +83,7 @@ export interface RoutingBranchConfig {
 }
 
 export interface RoutingSnapshotInput {
+  joint?: JointSource;
   layer0Filters: readonly PEQFilter[];
   layerA: LayerAState;
   layerBFilters: readonly LayerBFilter[];
@@ -580,6 +582,7 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
   const consolidation =
     precomputedConsolidation ??
     consolidatePEQ({
+      joint: input.joint,
       layer0Filters,
       layerA,
       layerBFilters,

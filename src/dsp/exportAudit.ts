@@ -9,7 +9,7 @@ import type { ConsolidationResult, PEQFilter } from '../types/index.ts';
 // preamp here, so compare shapes anchored at 1 kHz over its actual grid span.
 export function auditExport(result: Pick<ConsolidationResult,'preampDb'|'filters'>,
   audit: ReturnType<typeof auditPEQ>, wavelet: string, rate:number) {
-  const {freqs,actual,expected} = audit;
+  const {freqs,actual} = audit;
   function check(filters:PEQFilter[], gain:number) {
     const curve = cascadeMagnitudeDb(filters,freqs,rate).map(v=>v+gain);
     return {error:deviation(freqs,curve,actual.map(v=>v+result.preampDb)),
@@ -32,6 +32,6 @@ export function auditExport(result: Pick<ConsolidationResult,'preampDb'|'filters
   const grid = Float64Array.from(pairs,p=>p[0]!);
   const hz = freqs.filter(f=>f>=grid[0]! && f<=grid[grid.length-1]!);
   const estimate = interpolateLogLinear(grid,Float64Array.from(pairs,p=>p[1]!),hz).spl;
-  const reference = interpolateLogLinear(freqs,expected,hz).spl;
+  const reference = interpolateLogLinear(freqs,actual,hz).spl;
   return {txt,poweramp,wavelet:deviation(hz,normalizeAtFrequency(hz,estimate),normalizeAtFrequency(hz,reference))};
 }

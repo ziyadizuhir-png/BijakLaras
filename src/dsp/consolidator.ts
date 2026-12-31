@@ -18,6 +18,7 @@ import type {
   LayerBFilter,
   PEQFilter,
 } from '../types/index.ts';
+import { roundTo1Decimal } from './grid.ts';
 import { buildIntendedTarget, type JointSource } from './intended.ts';
 import { fitTargetResponsePEQ, AUTOEQ_HPTF_MAX_GAIN_DB, AUTOEQ_TRANSITION_END_HZ,
   AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB, type BandBounds } from './autoeq.ts';
@@ -33,7 +34,7 @@ export const MAX_PEQ_BANDS = 10 as const;
 export const TONAL_SKIP_THRESHOLD_DB = 0.15;
 export const HEADROOM_WARNING_THRESHOLD_DB = -6.0;
 export const DEFAULT_PREAMP_MARGIN_DB = 0.5;
-export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1.2';
+export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1.3';
 
 const LOG2_10K_OVER_6K = Math.log2(10000 / 6000);
 const LOG2_20K_OVER_10K = Math.log2(20000 / 10000);
@@ -856,6 +857,16 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
     resultFilters = resultFilters.slice(0, maxBands);
   }
 
+  // The direct pass-through path can contain fractional Fc, Q and gain.
+  // Quantize before calculating error, preamp, playback, and the saved snapshot.
+  resultFilters = resultFilters.map(f => ({
+    ...f,
+    fc: Math.round(f.fc),
+    gain: clampVal(roundTo1Decimal(f.gain), Math.ceil(constraints.minGain * 10) / 10,
+      Math.floor(constraints.maxGain * 10) / 10),
+    q: clampVal(Math.round(f.q * 100) / 100, Math.ceil(constraints.minQ * 100) / 100,
+      Math.floor(constraints.maxQ * 100) / 100),
+  })).filter(f => f.gain !== 0);
   const consolidatedResp = cascadeMagnitudeDb(resultFilters, freqs, sampleRate);
   const preampDb = computeFilterChainAutoPreamp(
     resultFilters,

@@ -33,6 +33,7 @@ import type {
 } from '../types/index.ts';
 import {
   buildStartingLayer0,
+  type JointSource,
   editLayerBFilter,
   computeBaseResponseAcrossBand,
   computeBaseResponseAtFc,
@@ -793,6 +794,7 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         preview10Band: action.enabled,
+        layerBBypassed: action.enabled ? false : state.layerBBypassed,
         ...(state.activeSheet !== 'peakDip' ? { sweepLockRestore: null } : {}),
       };
     case 'SET_LAYER_B_STRENGTH': {
@@ -924,6 +926,7 @@ export interface AppStoreContextValue {
   hasLayer0Active: boolean;
   layerBStale: boolean;
   consolidationResult: ConsolidationResult;
+  jointControl?: { source?: JointSource; select: (enabled: boolean) => void };
   newIemWizardPreset: NewIemWizardPreset | null;
   getMySoundForRig: (rigType: RigType) => RigMySoundInfo;
   openNewIemWizard: (preset?: NewIemWizardPreset) => void;
@@ -1383,6 +1386,28 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const tuningContext: TuningAudioContext =
     state.activeSheet === 'confirm' ? 'compareAB' : 'liveLaras';
 
+  // A Joint Fit belongs to this particular measurement and starting reference.
+  // Never guess a missing historical My Sound target from the current profile.
+  const { rawFR, startingTarget, startingMode } = state.activeIem;
+  const jointSource = useMemo<JointSource | undefined>(() => {
+    if (!rawFR || activeTargetRef.isPlaceholder || rawFR.rigType !== activeTargetRef.rigType ||
+        (startingMode === 'mySound' && !startingTarget)) return undefined;
+    const reference = resolveBaseTarget(activeTargetRef, DEFAULT_DF_MODIFIER, state.engineStatus.sampleRate);
+    if (startingTarget && (startingTarget.rigType !== rawFR.rigType ||
+        startingTarget.freqs.length !== rawFR.freqs.length ||
+        !startingTarget.freqs.every((f, i) => f === rawFR.freqs[i]))) return undefined;
+    const target = startingTarget
+      ? { ...reference, freqs: rawFR.freqs, spl: Float64Array.from(startingTarget.targetDb) }
+      : reference;
+    return { raw: rawFR, target };
+  }, [rawFR, startingTarget, startingMode, activeTargetRef, state.engineStatus.sampleRate]);
+  const [jointMeasurement, setJointMeasurement] = useState<FRCurve>();
+  const joint = jointMeasurement === rawFR ? jointSource : undefined;
+  const jointControl = useMemo(() => jointSource ? {
+    source: joint,
+    select: (enabled: boolean) => setJointMeasurement(enabled ? jointSource.raw : undefined),
+  } : undefined, [jointSource, joint]);
+
   // Deferred EQ inputs for reactive PEQ consolidation so slider drags stay smooth
   const deferredLayerA = useDeferredValue(state.layerA);
   const deferredLayerB = useDeferredValue(effectiveLayerB);
@@ -1390,6 +1415,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   // Reactive hardware-aware Personal PEQ consolidation (NEVER depends on masterVolumeNorm or listeningTrimDb!)
   const consolidationResult = useMemo<ConsolidationResult>(() => {
     return consolidatePEQ({
+      joint,
       layer0Filters,
       layerA: deferredLayerA,
       layerBFilters: deferredLayerB,
@@ -1399,6 +1425,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       sampleRate: state.engineStatus.sampleRate,
     });
   }, [
+    joint,
     layer0Filters,
     deferredLayerA,
     deferredLayerB,
@@ -1417,6 +1444,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const selected = selectPreview(state.layerA,effectiveLayerB,state.consolidationMode,neutralPreview);
     engine.updateRouting({
       eqState: {
+        joint,
         layer0Filters,
         layerA: selected.layerA,
         layerBFilters: effectiveLayerB,
@@ -1433,6 +1461,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     });
     dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
   }, [
+    joint,
     layer0Filters,
     state.layerA,
     neutralPreview,
@@ -2626,6 +2655,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         ? state.consolidationMode
         : 'tasteOnly';
       const consolidated = consolidatePEQ({
+        joint,
         layer0Filters,
         layerA: savedLayerA,
         layerBFilters: effectiveLayerB,
@@ -2640,7 +2670,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         filters: consolidated.filters.map((f) => ({ ...f })),
         preampDb: consolidated.preampDb,
         sampleRate: sr,
-        solverVersion: PEQ_CONSOLIDATOR_VERSION,
+        solverVersion: consolidated.allocationStrategy === 'joint'
+          ? PEQ_CONSOLIDATOR_VERSION + '-joint' : PEQ_CONSOLIDATOR_VERSION,
         bandCount: consolidated.bandCount,
         headroomWarning: consolidated.headroomWarning,
         rmseDb: consolidated.rmseDb,
@@ -2708,6 +2739,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       state.consolidationMode,
       state.exportConstraints,
       state.sessions.length,
+      joint,
       layer0Filters,
       activeTargetRef,
       activeTargetChecksum,
@@ -2795,6 +2827,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       hasLayer0Active,
       layerBStale,
       consolidationResult,
+      jointControl,
       newIemWizardPreset,
       getMySoundForRig,
       openNewIemWizard,
@@ -2870,6 +2903,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       hasLayer0Active,
       layerBStale,
       consolidationResult,
+      jointControl,
       newIemWizardPreset,
       getMySoundForRig,
       openNewIemWizard,

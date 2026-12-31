@@ -52,6 +52,8 @@ export function IEMDetailSheet({
     setConsolidationMode,
     setExportConstraints,
     setPreview10Band,
+    jointControl,
+    effectiveLayerB,
     setAuditionMode,
   } = useAppStore();
   const { locale, t: ms } = useI18n();
@@ -121,7 +123,7 @@ export function IEMDetailSheet({
   const cardLayerB = viewingConfirmed
     ? latestSession.layerB
     : isActiveIem
-      ? state.layerB
+      ? effectiveLayerB
       : record?.draftLayerB ?? [];
   const canLivePreview = isActiveIem && !viewingConfirmed;
   const cardMode = canLivePreview ? state.consolidationMode : localMode;
@@ -230,6 +232,7 @@ export function IEMDetailSheet({
             iemId={record.id}
             iemName={record.name}
             isActiveIem={canLivePreview}
+            jointControl={canLivePreview ? jointControl : undefined}
             layer0Filters={cardLayer0}
             layerA={cardLayerA}
             layerBFilters={cardLayerB}

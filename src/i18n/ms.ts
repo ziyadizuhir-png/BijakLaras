@@ -472,8 +472,11 @@ export const ms = {
     rmseLimited: 'Terhad',
     rmseLimitedHint:
       'Ralat padanan > 2.0 dB — pertimbangkan buang penapis Peak/Dip kurang penting untuk beri lebih slot tona.',
-    waveletDiffNote:
-      'Eksport Wavelet menggunakan respons penuh sebelum konsolidasi band, jadi ia boleh sedikit berbeza daripada PEQ 10-band/5-band.',
+    jointFallback: 'Joint Fit tidak tersedia untuk padanan ini. Pratonton dan eksport menggunakan padanan asal.',
+    jointHint: 'PEQ dipadankan terus kepada sasaran akhir. Pilih Pratonton PEQ untuk dengar hasilnya. RMSE di bawah dibandingkan dengan sasaran ini.',
+    matchHint: 'PEQ meniru respons enjin bagi mod dipilih. Joint Fit boleh mengubah bunyi.',
+    graphLegend: 'Hijau ialah PEQ. Garis putus-putus ialah respons enjin bagi mod dipilih.',
+    waveletDiffNote: 'Wavelet menggunakan bentuk PEQ pada 127 frekuensi. Peak sempit mungkin berbeza.',
     snapshotMeta: (sampleRate: number, solverVersion: string) =>
       `Snapshot muktamad · ${sampleRate} Hz · ${solverVersion}`,
     copyPeq: 'Salin PEQ',

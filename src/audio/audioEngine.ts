@@ -37,6 +37,7 @@ import type {
 import {
   buildConsolidationSignature,
   consolidatePEQ,
+  type JointSource,
   createLogGrid,
   DEFAULT_EXPORT_CONSTRAINTS,
   DEFAULT_LAYER_A,
@@ -83,6 +84,7 @@ export interface LoadedTrackMeta {
 }
 
 export interface EqEngineInput {
+  joint?: JointSource;
   layer0Filters: readonly PEQFilter[];
   layerA: LayerAState;
   layerBFilters: readonly LayerBFilter[];
@@ -1196,6 +1198,7 @@ export class BijakLarasAudioEngine {
     }
 
     const consolidationInput = {
+      joint: this.eqState.joint,
       layer0Filters: this.eqState.layer0Filters,
       layerA: this.eqState.layerA,
       layerBFilters: this.eqState.layerBFilters,

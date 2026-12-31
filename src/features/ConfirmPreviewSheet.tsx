@@ -34,6 +34,7 @@ export function ConfirmPreviewSheet() {
     hasLayer0Active,
     setActiveSheet,
     setPreview10Band,
+    jointControl,
     saveAsNeutralChoice,
     setSaveAsNeutralChoice,
     setAuditionMode,
@@ -377,6 +378,7 @@ export function ConfirmPreviewSheet() {
             headingLevel={2}
             iemId={state.activeIem.id ?? 'active'}
             iemName={state.activeIem.name.trim() || 'IEM'}
+            jointControl={jointControl}
             isActiveIem={true}
             layer0Filters={layer0Filters}
             layerA={previewLayerA}

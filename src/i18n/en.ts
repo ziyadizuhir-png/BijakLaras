@@ -474,8 +474,11 @@ export const en: AppDictionary = {
     rmseLimited: 'Limited',
     rmseLimitedHint:
       'Fit error > 2.0 dB — consider removing less critical Peak/Dip filters to free up tonal slots.',
-    waveletDiffNote:
-      'Wavelet export uses the full pre-consolidation response, so it may differ slightly from 10-band/5-band PEQ.',
+    jointFallback: 'Joint Fit is unavailable for this fit. Preview and export use the original fit.',
+    jointHint: 'PEQ fits the final target directly. Choose PEQ Preview to hear it. RMSE below is relative to this target.',
+    matchHint: 'PEQ matches the engine response for the selected mode. Joint Fit may sound different.',
+    graphLegend: 'Green shows PEQ. The dashed line shows the engine response for the selected mode.',
+    waveletDiffNote: 'Wavelet samples the PEQ shape at 127 frequencies. Narrow peaks may differ.',
     snapshotMeta: (sampleRate: number, solverVersion: string) =>
       `Frozen snapshot · ${sampleRate} Hz · ${solverVersion}`,
     copyPeq: 'Copy PEQ',

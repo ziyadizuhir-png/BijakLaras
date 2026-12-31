@@ -111,6 +111,7 @@ export function PeakDipSheet() {
     setConsolidationMode,
     setExportConstraints,
     setPreview10Band,
+    jointControl,
     setAuditionMode,
     applyAuditionRouting,
     ensureMusicPlaying,
@@ -1475,6 +1476,7 @@ export function PeakDipSheet() {
       <PersonalPEQCard
         iemId={state.activeIem.id ?? 'active'}
         iemName={state.activeIem.name.trim() || 'IEM Aktif'}
+        jointControl={jointControl}
         isActiveIem={true}
         layer0Filters={layer0Filters}
         layerA={state.layerA}

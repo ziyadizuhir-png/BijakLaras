@@ -18,7 +18,7 @@ import {
   buildPowerampFilename,
   buildWaveletFilename,
   classifyRmseQuality,
-  computeModeResponseForWavelet,
+  type JointSource,
   consolidatePEQ,
   DEFAULT_SAMPLE_RATE,
   EXPORT_HARDWARE_PRESETS,
@@ -46,6 +46,7 @@ export interface PersonalPEQCardProps {
   onModeChange: (mode: ConsolidationMode) => void;
   constraints?: ExportHardwareConstraints;
   onConstraintsChange?: (constraints: ExportHardwareConstraints) => void;
+  jointControl?: { source?: JointSource; select: (enabled: boolean) => void };
   preview10Band?: boolean;
   onPreview10BandChange?: (enabled: boolean) => void;
   compact?: boolean;
@@ -74,7 +75,7 @@ function rmseBadgeClass(tier: RmseQualityTier): string {
  *  - Export-only hardware profile selector: Standard 10-Band | TWS 5-Band PK | Custom
  *  - Conditional `Penuh` | `Laras` | `Peak/Dip` switcher (rendered ONLY when active Layer B exists)
  *  - Live `Enjin Penuh` vs Hardware-Synced PEQ Preview toggle when viewing the active IEM
- *  - Honest RMSE quality badge + 1-line Wavelet pre-consolidation note
+ *  - Honest RMSE quality badge + Wavelet interpolation estimate
  *  - 1-tap Salin PEQ, Muat Turun AutoEq .txt, and Eksport Wavelet 127-band GraphicEQ .txt
  */
 export function PersonalPEQCard({
@@ -89,6 +90,7 @@ export function PersonalPEQCard({
   onModeChange,
   constraints,
   onConstraintsChange,
+  jointControl,
   preview10Band = false,
   onPreview10BandChange,
   compact = false,
@@ -201,6 +203,7 @@ export function PersonalPEQCard({
     }
 
     return consolidatePEQ({
+      joint: jointControl?.source,
       layer0Filters,
       layerA,
       layerBFilters,
@@ -210,6 +213,7 @@ export function PersonalPEQCard({
       constraints: hardwareConstraints,
     });
   }, [
+    jointControl,
     usingFrozenSnapshot,
     frozenSnapshot,
     activeLayerB.length,
@@ -256,10 +260,15 @@ export function PersonalPEQCard({
     void saveExport(filename, peqText);
   };
 
-  const waveletText = useMemo(()=>formatWaveletGraphicEQ(freqs,computeModeResponseForWavelet({
-    layer0Filters,layerA,layerBFilters,freqs,mode:effectiveMode,sampleRate:fitRate,
-  })),[layer0Filters,layerA,layerBFilters,freqs,effectiveMode,fitRate]);
-  const exported = useMemo(()=>auditExport(result,audit,waveletText,fitRate),[result,audit,waveletText,fitRate]);
+  const waveletText = useMemo(() => formatWaveletGraphicEQ(audit.freqs, audit.actual), [audit]);
+  const exported = useMemo(() => auditExport(result, audit,
+    waveletText, fitRate), [result, audit, waveletText, fitRate]);
+  const jointFit = result.allocationStrategy === 'joint' ||
+    (usingFrozenSnapshot && frozenSnapshot?.solverVersion.endsWith('-joint'));
+  const range = Math.ceil(Math.max(1, ...audit.actual.map(Math.abs), ...audit.expected.map(Math.abs)));
+  const points = (db: Float64Array) => Array.from(db, (v,i) =>
+    (300 * Math.log(audit.freqs[i]! / 20) / Math.log(1000)).toFixed(2) + ',' +
+    (54 - 50 * v / range).toFixed(2)).join(' ');
 
   const handleDownloadWavelet = () => {
     const content = waveletText;
@@ -543,6 +552,19 @@ export function PersonalPEQCard({
         </div>
       )}
 
+      {jointControl && effectiveMode !== 'sweepOnly' && (
+        <div className="text-xs text-[var(--color-text-muted)]">
+          <label className="flex min-h-11 items-center gap-2 text-[var(--color-paper)]">
+            <input type="checkbox" checked={!!jointControl.source}
+              onChange={e => jointControl.select(e.target.checked)} />
+            Joint Fit
+          </label>
+          {jointControl.source && !jointFit
+            ? <p role="status" className="text-[var(--color-caution)]">{t.peqCard.jointFallback}</p>
+            : <p>{jointFit ? t.peqCard.jointHint : t.peqCard.matchHint}</p>}
+        </div>
+      )}
+
       {/* Live Hardware-Synced PEQ Preview Audition Toggle */}
       {isActiveIem && onPreview10BandChange ? (
         <div className="grid grid-cols-2 gap-0.5 p-[3px] rounded-[14px] bg-[var(--color-canvas)] border border-[var(--color-border-hairline)]">
@@ -659,6 +681,14 @@ export function PersonalPEQCard({
 
       <details className="text-xs text-[var(--color-text-muted)]">
         <summary className="min-h-11 py-3 cursor-pointer">{locale === "en" ? "Verify PEQ fit" : "Semak padanan PEQ"}</summary>
+        <p>{locale === 'en' ? 'EQ before preamp' : 'EQ sebelum preamp'} · ±{range} dB</p>
+        <svg viewBox="0 0 300 108" role="img" aria-label={t.peqCard.graphLegend}>
+          <path d="M0 54H300" stroke="currentColor" opacity=".35" />
+          <polyline points={points(audit.expected)} stroke="currentColor" strokeDasharray="4 3" fill="none" />
+          <polyline points={points(audit.actual)} stroke="var(--color-verified)" fill="none" />
+        </svg>
+        <div className="flex justify-between"><span>20 Hz</span><span>20 kHz</span></div>
+        <p>{t.peqCard.graphLegend}</p>
         <p>192 PPO · {fitRate} Hz · Δ Max {audit.error.max.toFixed(2)} dB @ {Math.round(audit.error.worstHz)} Hz</p>
         {audit.hasLocal && <p>Peak & Dip · Δ Max @ Fc {audit.localMax.toFixed(2)} dB</p>}
         <p className="mt-2">{locale === 'en' ? 'Predicted rounding error vs PEQ' : 'Ramalan ralat pembundaran berbanding PEQ'}</p>
@@ -666,7 +696,7 @@ export function PersonalPEQCard({
           <p key={name} className={r.peak>0?'text-[var(--color-caution)]':''}>
             {name} · Δ Max {r.error.max.toFixed(3)} dB · Peak {r.peak.toFixed(2)} dB
           </p>)}
-        <p>Wavelet · {locale === 'en' ? 'Estimated shape vs selected mode' : 'Anggaran bentuk berbanding mod dipilih'}
+        <p>Wavelet · {locale === 'en' ? 'Estimated shape vs PEQ' : 'Anggaran bentuk berbanding PEQ'}
           {' · log-linear @ 1 kHz · Δ Max '}{exported.wavelet.max.toFixed(2)} dB @ {Math.round(exported.wavelet.worstHz)} Hz</p>
         {result.bandCount>0 && <Measurement key={JSON.stringify([fitRate,result.filters])}
           rate={fitRate} filters={result.filters} />}
@@ -681,7 +711,7 @@ export function PersonalPEQCard({
               {rmseLabel}
             </span>
             <span className="text-[var(--color-text-muted)]">
-              {t.peqCard.fitAccuracy(result.rmseDb, result.maxErrorDb)}
+              {jointFit ? 'Joint Fit · ' : ''}{t.peqCard.fitAccuracy(result.rmseDb, result.maxErrorDb)}
             </span>
           </div>
           {rmseTier === 'limited' && (
