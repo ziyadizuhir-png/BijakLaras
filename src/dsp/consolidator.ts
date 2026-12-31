@@ -18,7 +18,9 @@ import type {
   LayerBFilter,
   PEQFilter,
 } from '../types/index.ts';
-import { fitTargetResponsePEQ, type BandBounds } from './autoeq.ts';
+import { buildIntendedTarget, type JointSource } from './intended.ts';
+import { fitTargetResponsePEQ, AUTOEQ_HPTF_MAX_GAIN_DB, AUTOEQ_TRANSITION_END_HZ,
+  AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB, type BandBounds } from './autoeq.ts';
 import {
   cascadeMagnitudeDb,
   computeFilterChainAutoPreamp,
@@ -202,6 +204,7 @@ function serializeFiltersForSignature(filters: readonly PEQFilter[]): string {
 }
 
 export interface ConsolidatePEQInput {
+  joint?: JointSource;
   layer0Filters: readonly PEQFilter[];
   layerA: LayerAState;
   layerBFilters: readonly LayerBFilter[];
@@ -217,6 +220,10 @@ export function buildConsolidationSignature(input: ConsolidatePEQInput): string 
   const gridSig = getFreqGridSignature(input.freqs);
   const c = sanitizeExportConstraints(input.constraints);
   const constraintSig = `${c.presetId}:${c.maxBands}:${c.allowShelves ? 1 : 0}:${c.minGain}:${c.maxGain}:${c.minQ}:${c.maxQ}:${c.preampStepDb ?? 0.1}`;
+  const source = input.joint && input.mode !== 'sweepOnly'
+    ? [input.joint.raw, input.joint.target].map(c =>
+      [c.rigType, c.minMeasuredHz, c.maxMeasuredHz, getFreqGridSignature(c.freqs), c.spl.join(',')].join(':')).join('|')
+    : '';
   const layerASig =
     la.schema === 'v1_4slider'
       ? `A:v1:${la.bass},${la.legacyTilt ?? 0},${la.vocal},${la.legacyAir ?? 0}`
@@ -227,6 +234,7 @@ export function buildConsolidationSignature(input: ConsolidatePEQInput): string 
     sr,
     gridSig,
     constraintSig,
+    source,
     layerASig,
     `L0:${serializeFiltersForSignature(input.layer0Filters)}`,
     `LB:${serializeFiltersForSignature(input.layerBFilters)}`,
@@ -348,6 +356,46 @@ function computeErrorStats(
     weightedRmseDb: Math.sqrt(wSse / Math.max(wSum, 1e-12)),
     localResonanceErrorDb: localCount > 0 ? Math.sqrt(localSse / localCount) : 0,
   };
+}
+
+// Solve the device and manual tonal response together. Local bands are fixed
+// variables, so they do not consume a second fit or invite a compensating boost.
+function jointFit(source: JointSource, layerA: LayerAState, local: readonly LayerBFilter[],
+  freqs: Float64Array, sampleRate: number, constraints: ExportHardwareConstraints) {
+  const budget = constraints.maxBands - local.length;
+  if (budget <= 0 || source.raw.freqs.length !== freqs.length ||
+      source.target.freqs.length !== freqs.length ||
+      !freqs.every((f,i) => f === source.raw.freqs[i] && f === source.target.freqs[i])) return null;
+  const intent = buildIntendedTarget(source, layerA, local, sampleRate);
+  if (!intent) return null;
+  const { prepared, tonal, taste } = intent;
+  const { rawError, smoothError, weights, fitOptions } = prepared;
+  const hardware = makeTonalBoundsFn(constraints);
+  const filters = fitTargetResponsePEQ(freqs, tonal, {
+    ...fitOptions, maxFilters: budget, idPrefix: 'joint', allowShelves: constraints.allowShelves,
+    weights: buildPerceptualConsolidationWeights(freqs),
+    combinedResponseCap: { ...fitOptions.combinedResponseCap!, referenceDb: taste },
+    boundsForFc: (fc, type) => {
+      const b = hardware(fc, type);
+      const safe = prepared.boundsForFc(fc, type);
+      // Keep broad manual shelves available even outside measured coverage.
+      return { ...b, minGain: Math.max(b.minGain, safe.minGain),
+        maxGain: Math.min(b.maxGain, safe.maxGain),
+        maxQ: Math.max(b.minQ, Math.min(b.maxQ, safe.maxQ)) };
+    },
+  });
+  // High minimum Q on a custom device can make the safe bounds infeasible.
+  if (filters.some(f => f.q > prepared.boundsForFc(f.fc, f.type).maxQ + 0.005)) return null;
+  const rendered = cascadeMagnitudeDb(filters, freqs, sampleRate);
+  for (let i = 0; i < freqs.length; i++) {
+    const correction = rendered[i]! - taste[i]!;
+    if (!Number.isFinite(correction) ||
+        (freqs[i]! >= AUTOEQ_TRANSITION_END_HZ && Math.abs(correction) > AUTOEQ_HPTF_MAX_GAIN_DB + 1e-4)) return null;
+    if (weights[i]! && rawError[i]! > AUTOEQ_HPTF_MAX_GAIN_DB &&
+        rawError[i]! - smoothError[i]! > AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB &&
+        correction > Math.max(0, smoothError[i]!) + AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB) return null;
+  }
+  return { filters, target: intent.total };
 }
 
 function fitTonalIntoBudget(
@@ -719,10 +767,19 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
   let tonalBudget = 0;
   let tonalSlotsExhausted = false;
   let dialedOnTunedCurve = false;
-  let allocationStrategy: 'hybrid' | 'adaptive' = 'hybrid';
+  let allocationStrategy: ConsolidationResult['allocationStrategy'] = 'hybrid';
   let targetResp: Float64Array = new Float64Array(n);
 
-  if (mode === 'full') {
+  const local = mode === 'full' ? activeLayerB : [];
+  const joint = input.joint && mode !== 'sweepOnly'
+    ? jointFit(input.joint, layerA, local, freqs, sampleRate, constraints) : null;
+  if (joint) {
+    allocationStrategy = 'joint';
+    reservedLayerBCount = local.length;
+    tonalBudget = maxBands - local.length;
+    resultFilters = local.length ? [...joint.filters, ...exactActiveB] : joint.filters;
+    targetResp = joint.target;
+  } else if (mode === 'full') {
     reservedLayerBCount = exactActiveB.length;
     tonalBudget = Math.max(0, maxBands - reservedLayerBCount);
     tonalSlotsExhausted = reservedLayerBCount >= maxBands;

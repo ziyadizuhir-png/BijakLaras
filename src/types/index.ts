@@ -152,7 +152,7 @@ export interface ConsolidationResult {
   /** Local RMSE inside active Layer B resonance -3 dB bandwidths (0 when no active Layer B). */
   localResonanceErrorDb?: number;
   /** Allocation strategy selected for this export ('hybrid' fast-path or 'adaptive' constrained fallback). */
-  allocationStrategy?: 'hybrid' | 'adaptive';
+  allocationStrategy?: 'hybrid' | 'adaptive' | 'joint';
 }
 
 /**

@@ -58,6 +58,8 @@ export interface CombinedResponseCap {
   minHz: number;
   maxAbsDb: number;
   penaltyWeight?: number;
+  /** Manual response excluded from the device correction ceiling. */
+  referenceDb?: Float64Array;
 }
 
 export interface DipProtectionConfig {
@@ -212,7 +214,7 @@ function computeCandidateObjective(
     const capWeight = cap.penaltyWeight ?? 200;
     const limit = cap.maxAbsDb;
     for (let i = capStartIdx; i < n; i++) {
-      const combined = Math.abs((otherResp[i] ?? 0) + (candResp[i] ?? 0));
+      const combined = Math.abs((otherResp[i] ?? 0) + (candResp[i] ?? 0) - (cap.referenceDb?.[i] ?? 0));
       if (combined > limit) {
         const excess = combined - limit;
         cost += capWeight * excess * excess;
@@ -238,7 +240,7 @@ function computeCombinedCapPenalty(
   const capWeight = cap.penaltyWeight ?? 200;
   const limit = cap.maxAbsDb;
   for (let i = capStartIdx; i < totalResp.length; i++) {
-    const combined = Math.abs(totalResp[i] ?? 0);
+    const combined = Math.abs((totalResp[i] ?? 0) - (cap.referenceDb?.[i] ?? 0));
     if (combined > limit) {
       const excess = combined - limit;
       penalty += capWeight * excess * excess;
@@ -335,7 +337,7 @@ function enforceCombinedResponseCap(
     let worstIdx = -1;
     let worstAbs = cap.maxAbsDb;
     for (let i = capStartIdx; i < n; i++) {
-      const a = Math.abs(combined[i] ?? 0);
+      const a = Math.abs((combined[i] ?? 0) - (cap.referenceDb?.[i] ?? 0));
       if (a > worstAbs + 1e-4) {
         worstAbs = a;
         worstIdx = i;
@@ -345,7 +347,7 @@ function enforceCombinedResponseCap(
       break;
     }
 
-    const excessSign = (combined[worstIdx] ?? 0) >= 0 ? 1 : -1;
+    const excessSign = (combined[worstIdx] ?? 0) >= (cap.referenceDb?.[worstIdx] ?? 0) ? 1 : -1;
     // Prefer attenuating high-frequency filters first; fall back to any filter contributing same-sign excess
     let bestFilterIdx = -1;
     let bestContribution = 0;
