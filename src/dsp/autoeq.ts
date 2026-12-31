@@ -7,6 +7,7 @@
  */
 
 import type { FilterType, FRCurve, PEQFilter } from '../types/index.ts';
+import { trebleEvidence } from './trebleEvidence.ts';
 import { biquadCoeffs, DEFAULT_SAMPLE_RATE } from './biquad.ts';
 import {
   computeBandMedian,
@@ -1101,6 +1102,17 @@ export function fitAutoEQ(
   };
   const seed = fitTargetResponsePEQ(freqs, desiredError, fitOptions);
   if (!seed.length || options.baselineOnly) return seed;
+
+  // Only adjust the broad treble objective during refinement. Keep the
+  // original taper, gain ceiling and low Q bounds for the final cascade.
+  for (let i=0;i<n;i++) {
+    const h=freqs[i]!;
+    if (h<AUTOEQ_TRANSITION_END_HZ || !weights[i]) continue;
+    const support=trebleEvidence(freqs,rawError,h,covMinHz,smoothMaxHz);
+    const broad=desiredError[i]!;
+    if (support*broad>0) weights[i] = weights[i]!*(1+Math.abs(support));
+    else weights[i] = weights[i]!*.5;
+  }
 
   // Refine the actual quantized cascade, leaving the shared export fitter alone.
   const phi = freqs.map(h => Math.sin(Math.PI*h/sampleRate)**2);
