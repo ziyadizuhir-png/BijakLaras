@@ -593,6 +593,7 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
   const makePostPreamp = (
     filters: PEQFilter[],
     resp: Float64Array,
+    hardwarePreamp?: number,
   ): {
     filters: PEQFilter[];
     preampDb: number;
@@ -600,7 +601,7 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
     midbandDb: number;
     maxPostPreampPeakDb: number;
   } => {
-    const preampDb = computeFilterChainAutoPreamp(
+    const preampDb = hardwarePreamp ?? computeFilterChainAutoPreamp(
       filters,
       freqs,
       sampleRate,
@@ -624,7 +625,7 @@ export function buildRoutingSnapshot(input: RoutingSnapshotInput): RoutingSnapsh
   const ief2025Branch = makePostPreamp(activeLayer0, respLayer0);
   const layerBBypassBranch = makePostPreamp([...activeLayer0, ...activeLayerA], respTonal);
   const fullBranch = makePostPreamp([...activeLayer0, ...activeLayerA, ...activeLayerB], respFull);
-  const preview10Branch = makePostPreamp(consolidation.filters, resp10Band);
+  const preview10Branch = makePostPreamp(consolidation.filters, resp10Band, consolidation.preampDb);
 
   // Align audition modes to the lowest post-preamp midband floor so A/B matching
   // NEVER amplifies any branch above its Auto-Preamp headroom ceiling (abMatchDb <= 0).

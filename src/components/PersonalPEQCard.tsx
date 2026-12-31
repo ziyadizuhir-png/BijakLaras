@@ -1,3 +1,4 @@
+import { auditPEQ } from '../dsp/peqAudit.ts';
 import { useMemo, useState } from 'react';
 import type {
   ConfirmedPEQSnapshot,
@@ -218,6 +219,10 @@ export function PersonalPEQCard({
     hardwareConstraints,
   ]);
 
+  const fitRate = frozenSnapshot?.sampleRate ?? sampleRate;
+  const audit = useMemo(()=>auditPEQ({layer0Filters,layerA,layerBFilters,
+    mode:effectiveMode,sampleRate:fitRate},result.filters),
+    [layer0Filters,layerA,layerBFilters,effectiveMode,fitRate,result]);
   const peqText = useMemo(() => formatAutoEqPEQ(result), [result]);
   const rmseTier = classifyRmseQuality(result.rmseDb);
   const rmseLabel =
@@ -652,6 +657,11 @@ export function PersonalPEQCard({
         </div>
       )}
 
+      <details className="text-xs text-[var(--color-text-muted)]">
+        <summary className="min-h-11 py-3 cursor-pointer">{locale === "en" ? "Verify PEQ fit" : "Semak padanan PEQ"}</summary>
+        <p>192 PPO · {fitRate} Hz · Δ Max {audit.error.max.toFixed(2)} dB @ {Math.round(audit.error.worstHz)} Hz</p>
+        {audit.hasLocal && <p>Peak & Dip · Δ Max @ Fc {audit.localMax.toFixed(2)} dB</p>}
+      </details>
       {/* Honest RMSE Quality Indicator & Snapshot Metadata */}
       {effectiveMode !== 'sweepOnly' && result.bandCount > 0 && (
         <div className="space-y-1.5">
