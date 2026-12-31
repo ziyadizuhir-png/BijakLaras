@@ -7,7 +7,7 @@ import {
   type PointerEvent,
 } from 'react';
 import { rankTracks } from '../audio/rankedLoops.ts';
-import { LAYER_A_BOUNDS } from '../dsp/index.ts';
+import { EXPORT_HARDWARE_PRESETS, LAYER_A_BOUNDS } from '../dsp/index.ts';
 import { useAppStore, type LoopPreset } from '../store/appStore.tsx';
 import { useI18n } from '../i18n/index.tsx';
 import { SlimVolumeBar } from '../components/SlimVolumeBar.tsx';
@@ -44,6 +44,7 @@ export function LarasScreen() {
     state,
     layerBStale,
     setLayerAField,
+    setExportConstraints,
     setMasterVolumeNorm,
     setActiveSheet,
     selectLoopPreset,
@@ -427,6 +428,23 @@ export function LarasScreen() {
 
       {/* TACTILE 3-SLIDER PRECISION STUDIO CARD (Bass · Vocal · Treble — ZERO NUMBERS) */}
       <section className="flex-1 shrink-0 min-h-fit flex flex-col justify-between gap-2.5">
+        <label className="flex items-center justify-between gap-2 px-2 text-xs text-[var(--color-text-muted)]">
+          {t.peqCard.hardwareProfileLabel}
+          <select className="min-h-11 rounded-xl px-2 bg-[var(--color-surface-1)] text-[var(--color-paper)]"
+            value={state.exportConstraints.presetId}
+            onChange={e => {
+              const preset = e.target.value;
+              if (preset === 'standard10' || preset === 'protocolMicro8' || preset === 'tws5pk') {
+                setExportConstraints(EXPORT_HARDWARE_PRESETS[preset]);
+              }
+            }}>
+            <option value="standard10">{t.peqCard.presetStandard10}</option>
+            <option value="protocolMicro8">{t.peqCard.presetProtocolMicro8}</option>
+            <option value="tws5pk">{t.peqCard.presetTws5Pk}</option>
+            {state.exportConstraints.presetId === 'custom' &&
+              <option value="custom">{t.peqCard.presetCustom} · {state.exportConstraints.maxBands}</option>}
+          </select>
+        </label>
         <div className="grow px-2 py-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] flex flex-col justify-evenly divide-y divide-[var(--color-border-hairline)]">
           {LAYER_A_SLIDER_ORDER.map((axis) => (
             <div key={axis} className="py-1.5 first:pt-1 last:pb-1">
