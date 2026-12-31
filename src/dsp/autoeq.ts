@@ -887,21 +887,8 @@ function assertMatchingFrequencyGrids(rawFR: FRCurve, targetFR: FRCurve): void {
   }
 }
 
-/**
- * Fits Layer 0 AutoEQ filters (`rawFR -> targetFR`) obeying Bijak Laras HpTF & coverage rules:
- *  - Strict frequency-grid value validation (rejects misaligned grids even with equal lengths)
- *  - Measurement coverage mask: zero weight in flat-extrapolated regions outside [minMeasuredHz, maxMeasuredHz]
- *  - 20 Hz–5,000 Hz: full optimization (max Q = 4.0, gain -10.0 to +6.0 dB) with light Dip Protection
- *  - 5,000–5,500 Hz: smooth transition relaxing weight, maxQ, and gain limits
- *  - > 5,500 Hz: Gaussian-smoothed error (0.85 octave), low-Q broad restraint (Q <= 1.2)
- *    AND combined cascade response cap strictly within ±2.5 dB
- *  - Default max 8 filters, pruning filters with |gain| < 0.15 dB.
- */
-export function fitAutoEQ(
-  rawFR: FRCurve,
-  targetFR: FRCurve,
-  options: AutoEQOptions = {},
-): PEQFilter[] {
+/** Common alignment, measurement masks and safety bounds before any PEQ fitting. */
+export function prepareAutoEQ(rawFR: FRCurve, targetFR: FRCurve, options: AutoEQOptions = {}) {
   assertMatchingFrequencyGrids(rawFR, targetFR);
 
   const freqs = rawFR.freqs;
@@ -956,7 +943,7 @@ export function fitAutoEQ(
   }
 
   if (firstCoveredIdx < 0 || lastCoveredIdx < 0) {
-    return [];
+    return null;
   }
 
   // Midband Median (200–3,000 Hz) alignment removes constant-level bias caused by 1 kHz
@@ -1101,6 +1088,29 @@ export function fitAutoEQ(
       prominenceWeight: AUTOEQ_DIP_PROMINENCE_WEIGHT,
     },
   };
+  return { freqs, n, sampleRate, alignmentMode, covMinHz, covMaxHz, smoothMaxHz,
+    rawError, smoothError, desiredError, weights, boundsForFc, fitOptions };
+}
+
+/**
+ * Fits Layer 0 AutoEQ filters (`rawFR -> targetFR`) obeying Bijak Laras HpTF & coverage rules:
+ *  - Strict frequency-grid value validation (rejects misaligned grids even with equal lengths)
+ *  - Measurement coverage mask: zero weight in flat-extrapolated regions outside [minMeasuredHz, maxMeasuredHz]
+ *  - 20 Hz–5,000 Hz: full optimization (max Q = 4.0, gain -10.0 to +6.0 dB) with light Dip Protection
+ *  - 5,000–5,500 Hz: smooth transition relaxing weight, maxQ, and gain limits
+ *  - > 5,500 Hz: Gaussian-smoothed error (0.85 octave), low-Q broad restraint (Q <= 1.2)
+ *    AND combined cascade response cap strictly within ±2.5 dB
+ *  - Default max 8 filters, pruning filters with |gain| < 0.15 dB.
+ */
+export function fitAutoEQ(
+  rawFR: FRCurve,
+  targetFR: FRCurve,
+  options: AutoEQOptions = {},
+): PEQFilter[] {
+  const prepared = prepareAutoEQ(rawFR, targetFR, options);
+  if (!prepared) return [];
+  const { freqs, n, sampleRate, alignmentMode, covMinHz, covMaxHz, smoothMaxHz,
+    rawError, smoothError, desiredError, weights, boundsForFc, fitOptions } = prepared;
   const seed = fitTargetResponsePEQ(freqs, desiredError, fitOptions);
   if (!seed.length || options.baselineOnly) return seed;
 
