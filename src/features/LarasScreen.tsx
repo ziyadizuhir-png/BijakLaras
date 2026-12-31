@@ -43,6 +43,7 @@ export function LarasScreen() {
   const {
     state,
     layerBStale,
+    consolidationResult,
     setLayerAField,
     setExportConstraints,
     setMasterVolumeNorm,
@@ -429,7 +430,10 @@ export function LarasScreen() {
       {/* TACTILE 3-SLIDER PRECISION STUDIO CARD (Bass · Vocal · Treble — ZERO NUMBERS) */}
       <section className="flex-1 shrink-0 min-h-fit flex flex-col justify-between gap-2.5">
         <label className="flex items-center justify-between gap-2 px-2 text-xs text-[var(--color-text-muted)]">
-          {t.peqCard.hardwareProfileLabel}
+          <span>{t.peqCard.hardwareProfileLabel}<br />
+            {state.engineStatus.activeBranch === 'preview10Band'
+              ? (consolidationResult.allocationStrategy === 'joint' ? 'PEQ · Joint Fit' : 'PEQ')
+              : state.engineStatus.activeBranch}</span>
           <select className="min-h-11 rounded-xl px-2 bg-[var(--color-surface-1)] text-[var(--color-paper)]"
             value={state.exportConstraints.presetId}
             onChange={e => {

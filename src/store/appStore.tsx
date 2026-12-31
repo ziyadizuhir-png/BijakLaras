@@ -414,7 +414,7 @@ const initialState: AppState = {
   tunedAtLayerA: null,
   auditionMode: 'tuned',
   layerBBypassed: false,
-  preview10Band: false,
+  preview10Band: true,
   loudnessMatchMode: 'auto',
   manualMatchDb: 0,
   sweepLockRestore: null,
@@ -549,7 +549,7 @@ function reducer(state: AppState, action: Action): AppState {
         activeMySoundRig: action.activeMySoundRig,
         auditionMode: 'tuned',
         layerBBypassed: false,
-        preview10Band: false,
+        preview10Band: true,
       };
     case 'HYDRATE_FALLBACK':
       return {
@@ -560,6 +560,10 @@ function reducer(state: AppState, action: Action): AppState {
     case 'SET_TAB':
       return { ...state, activeTab: action.tab };
     case 'SET_SHEET':
+      if (action.sheet === 'none' || action.sheet === 'peakDip') {
+        return { ...state, activeSheet: action.sheet, auditionMode: 'tuned', layerBBypassed: false,
+          preview10Band: true, consolidationMode: 'full' };
+      }
       return { ...state, activeSheet: action.sheet };
     case 'SET_MY_SOUND_RIG':
       return { ...state, activeMySoundRig: action.rigType };
@@ -591,7 +595,7 @@ function reducer(state: AppState, action: Action): AppState {
         masterVolumeNorm: masterDbToSlider(trimDb),
         auditionMode: 'tuned',
         layerBBypassed: false,
-        preview10Band: false,
+        preview10Band: true,
         consolidationMode: 'full',
       };
     }
@@ -607,7 +611,7 @@ function reducer(state: AppState, action: Action): AppState {
         masterVolumeNorm: DEFAULT_MASTER_VOLUME_NORM,
         auditionMode: 'tuned',
         layerBBypassed: false,
-        preview10Band: false,
+        preview10Band: true,
       };
     case 'SET_CUSTOM_TARGETS': {
       const refitted = action.refitted;
@@ -645,6 +649,7 @@ function reducer(state: AppState, action: Action): AppState {
       });
       return {
         ...state,
+        preview10Band: true, consolidationMode: 'full', layerBBypassed: false, auditionMode: 'tuned',
         layerA: next,
         iems: patchActiveIemInList(state.iems, state.activeIem.id, {
           draftLayerA: next,
@@ -655,6 +660,7 @@ function reducer(state: AppState, action: Action): AppState {
     case 'RESET_LAYER_A':
       return {
         ...state,
+        preview10Band: true, consolidationMode: 'full', layerBBypassed: false, auditionMode: 'tuned',
         layerA: DEFAULT_LAYER_A,
         iems: patchActiveIemInList(state.iems, state.activeIem.id, {
           draftLayerA: DEFAULT_LAYER_A,
@@ -1401,11 +1407,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       : reference;
     return { raw: rawFR, target };
   }, [rawFR, startingTarget, startingMode, activeTargetRef, state.engineStatus.sampleRate]);
-  const [jointMeasurement, setJointMeasurement] = useState<FRCurve>();
-  const joint = jointMeasurement === rawFR ? jointSource : undefined;
+  const [matchedMeasurement, setMatchedMeasurement] = useState<FRCurve>();
+  const joint = matchedMeasurement === rawFR ? undefined : jointSource;
   const jointControl = useMemo(() => jointSource ? {
     source: joint,
-    select: (enabled: boolean) => setJointMeasurement(enabled ? jointSource.raw : undefined),
+    select: (enabled: boolean) => setMatchedMeasurement(enabled ? undefined : jointSource.raw),
   } : undefined, [jointSource, joint]);
 
   const [saveAsNeutralChoice,setSaveAsNeutralChoice] = useState(false);
@@ -1661,13 +1667,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'RELEASE_SWEEP_LOCK' });
       }
       if (state.activeSheet === 'confirm' && sheet !== 'confirm') {
-        if (saveAsNeutralChoice) dispatch({ type: 'SET_PREVIEW_10_BAND', enabled: false });
         setSaveAsNeutralChoice(false);
         dispatch({ type: 'SET_AUDITION_MODE', mode: 'tuned' });
       }
       dispatch({ type: 'SET_SHEET', sheet });
     },
-    [state.activeSheet, rankedBusy, saveAsNeutralChoice],
+    [state.activeSheet, rankedBusy],
   );
 
   const setActiveMySoundRig = useCallback(
