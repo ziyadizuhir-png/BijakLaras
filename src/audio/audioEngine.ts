@@ -231,6 +231,7 @@ export class BijakLarasAudioEngine {
   // Branch B: Pratonton PEQ 10-Band
   private branchBPreamp: GainNode | null = null;
   private branchB10BandRack: FilterRackHandle | null = null;
+  private sentPEQ: PEQFilter[] = [];
   private branchBCrossfade: GainNode | null = null;
 
   // Shared post-EQ monitoring chain
@@ -1305,6 +1306,7 @@ export class BijakLarasAudioEngine {
       PARAM_TAU_SEC,
     );
     this.branchB10BandRack.setFilters(snapshot.branches.preview10Band.filters, sampleRate);
+    this.sentPEQ = snapshot.branches.preview10Band.filters.map(f => ({...f}));
 
     // Smooth ~22ms crossfade between Branch A and Branch B
     const useBranchB = snapshot.activeBranch === 'preview10Band';
@@ -1358,6 +1360,15 @@ export class BijakLarasAudioEngine {
     } finally {
       rack.dispose();
     }
+  }
+
+  public captureActivePEQ() {
+    if (this.ctx?.state !== "running" || this.refinementHeadroomLocked ||
+        this.lastSnapshot?.activeBranch !== "preview10Band" ||
+        this.branchBCrossfade?.gain.value !== 1 || this.branchACrossfade?.gain.value !== 0 ||
+        !this.branchBPreamp) return null;
+    return { filters: this.sentPEQ, rate: this.ctx.sampleRate, worklet: this.usingWorklet,
+      preampDb: 20 * Math.log10(this.branchBPreamp.gain.value) };
   }
 
   public captureMusicPath() {

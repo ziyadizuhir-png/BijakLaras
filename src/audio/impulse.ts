@@ -34,5 +34,5 @@ export function inspectImpulse(samples: Float32Array, rate: number, filters: PEQ
   const index = Float64Array.from(bins).sort();
   const hz = index.map(i => step * i);
   const actual = index.map(i => 20 * Math.log10(Math.hypot(re[i]!, im[i]!) / amplitude));
-  return {hz, ...deviation(hz, actual, referenceDb(filters, hz, rate))};
+  return {hz, actual, ...deviation(hz, actual, referenceDb(filters, hz, rate))};
 }

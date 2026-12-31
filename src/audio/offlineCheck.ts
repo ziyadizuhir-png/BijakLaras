@@ -6,7 +6,8 @@ import type { PEQFilter } from '../types/index.ts';
 
 // Render without touching the playback context. A full-length source keeps
 // Chromium from cutting short the IIR tail after the impulse.
-export async function checkRender(rate:number, worklet:boolean, tonal:PEQFilter[], local:PEQFilter[]) {
+export async function checkRender(rate:number, worklet:boolean, tonal:PEQFilter[], local:PEQFilter[],
+  inspect?: (hz:Float64Array, actual:Float64Array)=>void) {
   const size = probeSize(rate,[...tonal,...local]);
   const offset = Math.ceil(rate / 128) * 128;
   const ctx = new OfflineAudioContext(2,size + offset,rate);
@@ -29,6 +30,7 @@ export async function checkRender(rate:number, worklet:boolean, tonal:PEQFilter[
     const rendered = await ctx.startRendering();
     const results = [0,1].map(ch=>inspectImpulse(rendered.getChannelData(ch).subarray(offset),
       rate,[...tonal,...local],.125));
+    for (const result of results) inspect?.(result.hz, result.actual);
     return results[0]!.max >= results[1]!.max ? results[0]! : results[1]!;
   } finally {
     if (url) URL.revokeObjectURL(url);

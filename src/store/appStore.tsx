@@ -918,6 +918,7 @@ function reducer(state: AppState, action: Action): AppState {
 
 export interface AppStoreContextValue {
   checkDevice: BijakLarasAudioEngine['checkDevice'];
+  captureActivePEQ: BijakLarasAudioEngine['captureActivePEQ'];
   captureMusicPath: BijakLarasAudioEngine['captureMusicPath'];
   state: AppState;
   sweepState: SweepGeneratorState;
@@ -1020,6 +1021,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [sweepState, setSweepState] = useState<SweepGeneratorState>(INITIAL_SWEEP_STATE);
   const [newIemWizardPreset, setNewIemWizardPreset] = useState<NewIemWizardPreset | null>(null);
   const engineRef = useRef<BijakLarasAudioEngine | null>(null);
+  const captureActivePEQ = useCallback(() => engineRef.current?.captureActivePEQ() ?? null, []);
   const sweepGenRef = useRef<BijakLarasSweepGenerator | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const [listeningSet, setListeningSet] = useState<ListeningSet | null>(null);
@@ -2828,6 +2830,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         if (!engineRef.current) throw new Error('Inactive engine');
         return engineRef.current.checkDevice();
       },
+      captureActivePEQ,
       captureMusicPath: () => engineRef.current?.captureMusicPath() ?? null,
       state,
       sweepState,

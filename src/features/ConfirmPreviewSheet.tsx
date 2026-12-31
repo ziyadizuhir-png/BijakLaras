@@ -1,3 +1,4 @@
+import { ActiveAudit } from './ActiveAudit.tsx';
 import { RenderReport } from './RenderReport.tsx';
 import { FitReport } from './FitReport.tsx';
 import { useEffect, useState } from 'react';
@@ -373,6 +374,7 @@ export function ConfirmPreviewSheet() {
 
           <FitReport />
           <RenderReport />
+          {open && <ActiveAudit />}
           {/* Full Hardware-Aware Personal PEQ Card */}
           <PersonalPEQCard
             headingLevel={2}

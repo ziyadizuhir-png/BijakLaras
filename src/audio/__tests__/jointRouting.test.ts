@@ -76,3 +76,17 @@ it('refits a locked hardware sweep and compares that PEQ against the reference i
   scope.restore();
   expect(engine.getStatus()).toMatchObject({activeBranch:'preview10Band',loudnessMatchMode:'manual'});
 });
+
+import { auditSerialized } from '../../dsp/exportAudit.ts';
+import { referenceDb } from '../../dsp/reference.ts';
+
+it('detects a different active rack or preamp even when both export formats agree', () => {
+  const result = {filters:[{...local,fc:6217,gain:-3,q:8}],preampDb:-2};
+  const hz = Float64Array.of(100,1000,6217);
+  const actual = referenceDb(result.filters,hz,48000);
+  for (const format of ['txt','poweramp'] as const) {
+    expect(auditSerialized(result,hz,actual,-2,48000)[format].error.max).toBeLessThan(1e-6);
+    expect(auditSerialized(result,hz,actual,-1,48000)[format].error.max).toBeCloseTo(1);
+    expect(auditSerialized(result,hz,new Float64Array(3),-2,48000)[format].error.max).toBeCloseTo(3);
+  }
+});

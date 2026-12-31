@@ -10,9 +10,20 @@ import type { ConsolidationResult, PEQFilter } from '../types/index.ts';
 export function auditExport(result: Pick<ConsolidationResult,'preampDb'|'filters'>,
   audit: ReturnType<typeof auditPEQ>, wavelet: string, rate:number) {
   const {freqs,actual} = audit;
+  const {txt,poweramp} = auditSerialized(result, freqs, actual, result.preampDb, rate);
+  const pairs = wavelet.slice('GraphicEQ: '.length).split('; ').map(s=>s.split(' ').map(Number));
+  const grid = Float64Array.from(pairs,p=>p[0]!);
+  const hz = freqs.filter(f=>f>=grid[0]! && f<=grid[grid.length-1]!);
+  const estimate = interpolateLogLinear(grid,Float64Array.from(pairs,p=>p[1]!),hz).spl;
+  const reference = interpolateLogLinear(freqs,actual,hz).spl;
+  return {txt,poweramp,wavelet:deviation(hz,normalizeAtFrequency(hz,estimate),normalizeAtFrequency(hz,reference))};
+}
+
+export function auditSerialized(result: Pick<ConsolidationResult,'preampDb'|'filters'>,
+  freqs:Float64Array, actual:Float64Array, activePreamp:number, rate:number) {
   function check(filters:PEQFilter[], gain:number) {
     const curve = cascadeMagnitudeDb(filters,freqs,rate).map(v=>v+gain);
-    return {error:deviation(freqs,curve,actual.map(v=>v+result.preampDb)),
+    return {error:deviation(freqs,curve,actual.map(v=>v+activePreamp)),
       peak:Math.max(...curve)};
   }
   const [header,...lines] = formatAutoEqPEQ(result).split('\n');
@@ -28,10 +39,5 @@ export function auditExport(result: Pick<ConsolidationResult,'preampDb'|'filters
     id:String(i),type:b.type===3?'PK':b.type===4?'LSC':'HSC',enabled:true,
     fc:b.frequency,q:b.q,gain:b.gain,
   })),preset!.preamp);
-  const pairs = wavelet.slice('GraphicEQ: '.length).split('; ').map(s=>s.split(' ').map(Number));
-  const grid = Float64Array.from(pairs,p=>p[0]!);
-  const hz = freqs.filter(f=>f>=grid[0]! && f<=grid[grid.length-1]!);
-  const estimate = interpolateLogLinear(grid,Float64Array.from(pairs,p=>p[1]!),hz).spl;
-  const reference = interpolateLogLinear(freqs,actual,hz).spl;
-  return {txt,poweramp,wavelet:deviation(hz,normalizeAtFrequency(hz,estimate),normalizeAtFrequency(hz,reference))};
+  return {txt,poweramp};
 }
