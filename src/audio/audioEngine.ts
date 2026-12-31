@@ -1,3 +1,4 @@
+import { createIirRack } from './iirRack.ts';
 import type { PreparedTrack } from './preparedTrack.ts';
 import { recordDiagnostic } from '../diagnostics/log.ts';
 /**
@@ -170,52 +171,6 @@ function createWorkletRack(ctx: AudioContext, maxSlots: number): FilterRackHandl
         node.disconnect();
       } catch {
         // Ignore already disconnected node
-      }
-    },
-  };
-}
-
-function createFallbackBiquadRack(ctx: AudioContext, maxSlots: number): FilterRackHandle {
-  const nodes: BiquadFilterNode[] = [];
-  for (let i = 0; i < maxSlots; i++) {
-    const b = ctx.createBiquadFilter();
-    b.type = 'peaking';
-    b.frequency.value = 1000;
-    b.Q.value = 1;
-    b.gain.value = 0;
-    if (i > 0) {
-      nodes[i - 1]!.connect(b);
-    }
-    nodes.push(b);
-  }
-
-  return {
-    input: nodes[0]!,
-    output: nodes[nodes.length - 1]!,
-    setFilters: (filters) => {
-      const now = ctx.currentTime;
-      const active = filters.filter((f) => f.enabled && Math.abs(f.gain) > 1e-9);
-      for (let i = 0; i < nodes.length; i++) {
-        const node = nodes[i]!;
-        const f = active[i];
-        if (!f) {
-          node.gain.setTargetAtTime(0, now, PARAM_TAU_SEC);
-          continue;
-        }
-        node.type = f.type === 'LSC' ? 'lowshelf' : f.type === 'HSC' ? 'highshelf' : 'peaking';
-        const safeFc = Math.min(Math.max(f.fc, 20), ctx.sampleRate * 0.48);
-        node.frequency.setTargetAtTime(safeFc, now, PARAM_TAU_SEC);
-        node.Q.setTargetAtTime(Math.max(f.q, 0.1), now, PARAM_TAU_SEC);
-        node.gain.setTargetAtTime(f.gain, now, PARAM_TAU_SEC);
-      }
-    },
-    dispose: () => {
-      for (const n of nodes) {
-        try {
-          n.disconnect();
-        } catch {
-          // Ignore
-        }
       }
     },
   };
@@ -450,14 +405,14 @@ export class BijakLarasAudioEngine {
       } catch (err) {
         if (import.meta.env.DEV) {
           console.warn(
-            '[Bijak Laras] AudioWorklet RBJ tidak tersedia, bertukar ke BiquadFilterNode native (kecerunan shelf S = 1.0).',
+            '[Bijak Laras] AudioWorklet RBJ tidak tersedia, bertukar ke IIR RBJ.',
             err,
           );
         }
       }
     } else if (import.meta.env.DEV) {
       console.warn(
-        '[Bijak Laras] AudioWorklet tidak disokong pelayar ini, menggunakan BiquadFilterNode native.',
+        '[Bijak Laras] AudioWorklet tidak disokong pelayar ini, menggunakan IIR RBJ.',
       );
     }
     this.usingWorklet = workletReady;
@@ -502,10 +457,10 @@ export class BijakLarasAudioEngine {
     this.branchAPreamp = ctx.createGain();
     this.branchATonalRack = workletReady
       ? createWorkletRack(ctx, 16)
-      : createFallbackBiquadRack(ctx, 16);
+      : createIirRack(ctx, 16);
     this.branchALayerBRack = workletReady
       ? createWorkletRack(ctx, 10)
-      : createFallbackBiquadRack(ctx, 10);
+      : createIirRack(ctx, 10);
     this.branchACrossfade = ctx.createGain();
     this.branchACrossfade.gain.value = 1;
 
@@ -518,7 +473,7 @@ export class BijakLarasAudioEngine {
     this.branchBPreamp = ctx.createGain();
     this.branchB10BandRack = workletReady
       ? createWorkletRack(ctx, Math.min(10, RBJ_WORKLET_MAX_SLOTS))
-      : createFallbackBiquadRack(ctx, 10);
+      : createIirRack(ctx, 10);
     this.branchBCrossfade = ctx.createGain();
     this.branchBCrossfade.gain.value = 0;
 
