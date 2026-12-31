@@ -34,6 +34,8 @@ export const AUTOEQ_DIP_PROMINENCE_HALF_BINS = 12; // 12 bins on 48-PPO grid = 1
 export type AutoEQAlignmentMode = 'midband_median' | '1khz';
 
 export interface AutoEQOptions {
+  /** Keep the original quantized solution for comparative benchmarks. */
+  baselineOnly?: boolean;
   maxFilters?: number;
   sampleRate?: number;
   idPrefix?: string;
@@ -1077,7 +1079,7 @@ export function fitAutoEQ(
     };
   };
 
-  return fitTargetResponsePEQ(freqs, desiredError, {
+  const fitOptions: GenericFitOptions = {
     maxFilters,
     sampleRate,
     idPrefix,
@@ -1096,5 +1098,68 @@ export function fitAutoEQ(
       prominenceThresholdDb: AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB,
       prominenceWeight: AUTOEQ_DIP_PROMINENCE_WEIGHT,
     },
-  });
+  };
+  const seed = fitTargetResponsePEQ(freqs, desiredError, fitOptions);
+  if (!seed.length || options.baselineOnly) return seed;
+
+  // Refine the actual quantized cascade, leaving the shared export fitter alone.
+  const phi = freqs.map(h => Math.sin(Math.PI*h/sampleRate)**2);
+  const bandResponse = (f: PEQFilter) => {
+    const out = new Float64Array(n);
+    evalBiquadFast(f,phi,sampleRate,out);
+    return out;
+  };
+  const filters = seed.slice();
+  const bands = filters.map(bandResponse);
+  let total = new Float64Array(n);
+  for (const band of bands) for (let i=0;i<n;i++) total[i] = total[i]! + band[i]!;
+  const protectedCost = (response:Float64Array) => {
+    // Keep the quantized solution from trading unweighted air for a smaller fit error.
+    let spill = 0;
+    for (let i=0;i<n;i++) if (!weights[i]) spill += response[i]!**2;
+    const residual = desiredError.map((v,i)=>v-response[i]!);
+    const offset = alignmentMode === 'midband_median'
+      ? computeBandMedian(freqs,residual,Math.max(200,covMinHz),Math.min(3000,covMaxHz)) : 0;
+    let error = 0;
+    for (let i=0;i<n;i++) error += weights[i]!*(residual[i]!-offset)**2;
+    return error + 2*spill +
+      computePositiveProminencePenalty(response,null,fitOptions.dipProtection);
+  };
+  // A local search must not increase the original boost on deep acoustic nulls.
+  const deep = Array.from(freqs.keys()).filter(i=>weights[i]!>0 && rawError[i]!>AUTOEQ_HPTF_MAX_GAIN_DB &&
+    rawError[i]! - smoothError[i]! > AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB);
+  const anchor = Math.max(0,freqs.findIndex(h=>h>=1000));
+  const increasesDip = (trial:Float64Array) => deep.some(i=>
+    trial[i]! - trial[anchor]! > total[i]! - total[anchor]! + 1e-8);
+  for (const step of [1/24,1/48,1/96]) {
+    for (let k=0;k<filters.length;k++) {
+      const f = filters[k]!;
+      const base = total.map((v,i)=>v-bands[k]![i]!);
+      let best = protectedCost(total) + computeDipProtectionPenalty(f,fitOptions.dipProtection);
+      for (const sign of [-1,1]) {
+        for (const candidate of [
+          {...f,fc:Math.round(f.fc*2**(sign*step))},
+          {...f,q:Math.round(f.q*(1+sign*step*2)*100)/100},
+          {...f,gain:roundTo1Decimal(f.gain+sign*.1)},
+        ]) {
+          const b = boundsForFc(candidate.fc,candidate.type);
+          if (candidate.fc<b.minFc || candidate.fc>b.maxFc ||
+              candidate.q<b.minQ || candidate.q>b.maxQ ||
+              candidate.gain<b.minGain || candidate.gain>b.maxGain ||
+              Math.abs(candidate.gain)<AUTOEQ_PRUNE_GAIN_DB) continue;
+          const band = bandResponse(candidate);
+          const trial = base.map((v,i)=>v+band[i]!);
+          if (trial.some((v,i)=>freqs[i]!>=AUTOEQ_TRANSITION_END_HZ && Math.abs(v)>AUTOEQ_HPTF_MAX_GAIN_DB)) continue;
+          const score = protectedCost(trial) + computeDipProtectionPenalty(candidate,fitOptions.dipProtection);
+          if (score < best - 1e-8 && !increasesDip(trial)) {
+            filters[k]=candidate;
+            bands[k]=band;
+            total=trial;
+            best=score;
+          }
+        }
+      }
+    }
+  }
+  return filters.sort((a,b)=>a.fc-b.fc);
 }
