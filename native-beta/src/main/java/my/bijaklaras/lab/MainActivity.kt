@@ -1,5 +1,7 @@
 package my.bijaklaras.lab
 
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -41,8 +43,6 @@ private val paper = Color(0xfff5f4ee)
 private val night = Color(0xff10141c)
 private val slate = Color(0xff1c2430)
 private val muted = Color(0xffb2bdcc)
-private val flat = listOf(0f, 0f, 0f, 0f)
-private val ranges = listOf(-6f..5f, -3f..3f, -3.5f..3.5f, -5f..6f)
 
 @UnstableApi
 class LabModel(app: Application) : AndroidViewModel(app) {
@@ -54,10 +54,6 @@ class LabModel(app: Application) : AndroidViewModel(app) {
                 .setEnableFloatOutput(false)
                 .setAudioProcessors(arrayOf(eq)).build()
     }
-    var gains by mutableStateOf(flat)
-        private set
-    var enabled by mutableStateOf(true)
-        private set
     var failed by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var title by mutableStateOf("")
@@ -74,20 +70,131 @@ class LabModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
-    fun update(newGains: List<Float> = gains, on: Boolean = enabled) {
-        gains = newGains
-        enabled = on
-        eq.gains = if (on) newGains else flat
-    }
+    private val prefs=app.getSharedPreferences("studio",Context.MODE_PRIVATE)
+    var profiles by mutableStateOf(prefs.getString("profiles",null)?.let { restore(it) }
+        ?: listOf(Profile("Lab",rigs.first())))
+    var index by mutableIntStateOf(prefs.getInt("active",0).coerceIn(profiles.indices))
+    val profile get()=profiles[index]
+    val gains get()=profile.draft.gains
+    var enabled by mutableStateOf(true)
+    var message by mutableStateOf("")
+    var songs by mutableStateOf(listOf<Song>())
+    var scanning by mutableStateOf(false)
+    var song by mutableStateOf<Song?>(null)
+    var axis by mutableIntStateOf(-1)
+    var offset by mutableLongStateOf(0L)
+    private var job:Job?=null
+    private var saveJob:Job?=null
+    var pending:Pair<String,String>?=null
+    init { eq.applyProfile(profile,true) }
 
-    fun load(uri: Uri) {
+    fun save() {
+        saveJob?.cancel()
+        prefs.edit().putString("profiles",backup(profiles)).putInt("active",index).apply()
+    }
+    fun select(i:Int) {
         player.pause()
-        failed = false
-        title = uri.lastPathSegment?.substringAfterLast('/') ?: "Audio"
-        player.setMediaItem(MediaItem.fromUri(uri))
-        player.prepare()
+        index=i
+        eq.applyProfile(profile,enabled)
+        save()
     }
-
+    fun edit(t:Tune) {
+        profiles=profiles.toMutableList().apply { set(index,profile.copy(draft=t)) }
+        eq.applyProfile(profile,enabled)
+        saveJob?.cancel()
+        saveJob=viewModelScope.launch { delay(400); save() }
+    }
+    fun update(newGains:List<Float> = gains,on:Boolean=enabled) {
+        enabled=on
+        edit(profile.draft.copy(gains=newGains))
+    }
+    fun confirm() {
+        profiles=profiles.toMutableList().apply { set(index,profile.copy(saved=profile.draft)) }
+        save()
+        message="✓ "+profile.name
+    }
+    fun add(items:List<Profile>) {
+        val incoming=items.distinctBy { it.name.trim().lowercase() to it.rig }.filter { p ->
+            profiles.none { it.rig==p.rig && it.name.trim().equals(p.name.trim(),true) }
+        }
+        if(incoming.isEmpty() || incoming.size+profiles.size>100) { message="IEM · duplicate / limit"; return }
+        val start=profiles.size
+        profiles=profiles+incoming
+        select(start)
+        message="✓ +${incoming.size} / ${items.size} IEM"
+    }
+    fun read(uri:Uri,fr:Pair<String,String>?) {
+        viewModelScope.launch {
+            try {
+                val items=withContext(Dispatchers.IO) {
+                    val ctx=getApplication<Application>()
+                    val text=ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { reader ->
+                        val buffer=CharArray(8192)
+                        buildString {
+                            while(true) {
+                                val n=reader.read(buffer)
+                                if(n<0) break
+                                require(length+n<=12_000_000)
+                                append(buffer,0,n)
+                            }
+                        }
+                    }
+                    if(fr==null) restore(text) else {
+                        val (name,rig)=fr
+                        val file="ief-preference-2025-"+(if(rig==rigs.first()) "5128" else "711")+".txt"
+                        val target=ctx.assets.open(file).bufferedReader().use { Curve(it.readText()) }
+                        listOf(Profile(name,rig,fit(Curve(text),target)))
+                    }
+                }
+                add(items)
+            } catch(e:Exception) { message="Import ✕ · format / data" }
+        }
+    }
+    fun write(uri:Uri?=null) {
+        val (name,content)=pending ?: return
+        pending=null
+        viewModelScope.launch {
+            message=try {
+                withContext(Dispatchers.IO) { getApplication<Application>().export(name,content,uri) }
+                "✓ "+(if(uri==null) "Downloads/BijakLaras/" else "")+name
+            } catch(e:Exception) { "Export ✕" }
+        }
+    }
+    fun load(uris:List<Uri>) {
+        if(uris.size !in 1..3) { message="Max 3"; return }
+        job?.cancel()
+        songs=uris.distinct().map { Song(it,it.lastPathSegment?.substringAfterLast('/') ?: "Audio") }
+        play(songs.first(),-1,resume=false)
+        scanning=true
+        job=viewModelScope.launch {
+            val ctx=getApplication<Application>()
+            try {
+                for((i,track) in songs.withIndex()) {
+                    val result=withContext(Dispatchers.IO) {
+                        val named=track.copy(name=ctx.label(track.uri))
+                        try { ctx.scan(named) } catch(e:Exception) { ensureActive(); named }
+                    }
+                    songs=songs.toMutableList().apply { set(i,result) }
+                    if(song?.uri==track.uri) { song=result; title=result.name }
+                }
+            } finally { if(isActive) scanning=false }
+        }
+    }
+    fun ranked(b:Int)=songs.filter { it.clips.isNotEmpty() }.sortedByDescending { it.clips[b].score }
+    fun play(track:Song,b:Int,start:Long=if(b<0) 0L else track.clips[b].start,resume:Boolean=player.playWhenReady) {
+        player.pause()
+        failed=false
+        title=track.name
+        song=track
+        axis=b
+        offset=start.coerceIn(0L,maxOf(0L,track.length-12000))
+        val item=MediaItem.Builder().setUri(track.uri)
+        if(b>=0 && track.length>12000) item.setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
+            .setStartPositionMs(offset).setEndPositionMs(offset+12000).build())
+        player.setMediaItem(item.build())
+        player.prepare()
+        if(resume) player.play()
+    }
     override fun onCleared() { player.release() }
 }
 
@@ -104,6 +211,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStop() {
         if (!isChangingConfigurations) model.player.pause()
+        model.save()
         super.onStop()
     }
 }
@@ -112,9 +220,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Lab(model: LabModel) {
     var ms by remember { mutableStateOf(true) }
-    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) model.load(it)
+    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        if (it.isNotEmpty()) model.load(it)
     }
+    var tab by remember { mutableIntStateOf(0) }
     val player = model.player
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
@@ -131,15 +240,24 @@ private fun Lab(model: LabModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("BIJAK LARAS   /   LAB", color = ice, fontSize = 12.sp, letterSpacing = 2.sp)
-                Text(if (ms) "Laras" else "Tune", color = paper, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                Text("BIJAK LARAS   /   LAB  0.2", color = ice, fontSize = 12.sp, letterSpacing = 2.sp)
+                Text(listOf(if (ms) "Laras" else "Tune","IEM","My Sound")[tab], color = paper, fontSize = 34.sp, fontWeight = FontWeight.Bold)
             }
             TextButton(onClick = { ms = !ms }) { Text(if (ms) "EN" else "BM") }
         }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+            listOf(if(ms) "Laras" else "Tune","IEM","My Sound").forEachIndexed { i,label ->
+                FilterChip(selected=tab==i,onClick={tab=i},label={Text(label)})
+            }
+        }
+        Text(model.profile.name+"   /   "+model.profile.rig,color=ice)
+        if(model.message.isNotEmpty()) TextButton(onClick={ model.message="" }) { Text(model.message+"   ×") }
+        StudioPanel(model,tab,ms) { tab=0 }
+        if(tab!=0) return@Column
         Surface(shape = MaterialTheme.shapes.extraLarge, color = paper, contentColor = night) {
             Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                Text(if (ms) "ULANG LAGU" else "REPEAT TRACK", fontSize = 11.sp, letterSpacing = 2.sp)
-                Text(player.mediaMetadata.title?.toString() ?: model.title.ifEmpty {
+                Text("SMART LOOP    /    ${model.songs.size} · 3", fontSize = 11.sp, letterSpacing = 2.sp)
+                Text(model.title.ifEmpty {
                     if (ms) "Pilih muzik sendiri" else "Choose your music"
                 }, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (duration > 0) {
@@ -163,6 +281,7 @@ private fun Lab(model: LabModel) {
                 if (model.failed) Text(if (ms) "Gagal main. Cuba fail stereo lain." else "Playback failed. Try another stereo file.")
             }
         }
+        Loops(model,ms)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (ms) "Pelarasan EQ" else "Apply EQ", Modifier.weight(1f), color = paper, fontSize = 18.sp)
             TextButton(onClick = { model.update(flat) }) { Text("Reset") }
@@ -185,7 +304,8 @@ private fun Lab(model: LabModel) {
                 }
             }
         }
-        Text(if (ms) "Gunakan butang volume telefon. Ruang kepala tetap 16 dB semasa EQ aktif dan tanpa EQ."
-            else "Use phone volume keys. Fixed 16 dB headroom with EQ on or off.", color = muted, fontSize = 13.sp)
+        Peaks(model,ms)
+        Button(onClick={ model.confirm() },modifier=Modifier.fillMaxWidth()) { Text(if(ms) "Sahkan untuk My Sound" else "Confirm for My Sound") }
+        Text("Preamp  −${16+model.profile.trim} dB  ·  EQ / Bypass",color=muted)
     }
 }

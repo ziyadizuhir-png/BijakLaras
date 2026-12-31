@@ -11,7 +11,7 @@ android {
         minSdk 26
         targetSdk 36
         versionCode = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
-        versionName '0.1-native'
+        versionName '0.2-native'
     }
     buildFeatures { compose true }
     compileOptions {
@@ -20,6 +20,7 @@ android {
     }
     sourceSets.main.jniLibs.srcDir 'build/rust'
     sourceSets.main.res.srcDir 'build/icon'
+    sourceSets.main.assets.srcDir '../src/dsp/targets'
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 tasks.register('copyIcon', Copy) {

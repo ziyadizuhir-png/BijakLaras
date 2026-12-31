@@ -12,12 +12,24 @@ class RustEq : BaseAudioProcessor() {
     init { System.loadLibrary("laras") }
 
     // Immutable gain snapshots cross from Compose to the playback thread.
-    @Volatile var gains = listOf(0f, 0f, 0f, 0f)
-    private val history = ByteBuffer.allocateDirect(36 * 8)
+    private class Snapshot(p: Profile, on:Boolean) {
+        val gains = if(on) p.draft.gains else flat
+        val trim = p.trim
+        val bands = p.extra
+        val data = ByteBuffer.allocateDirect(20*32).order(java.nio.ByteOrder.nativeOrder()).apply {
+            bands.forEach {
+                putDouble(it.code.toDouble()).putDouble(it.hz).putDouble(it.q).putDouble(if(on) it.db else 0.0)
+            }
+        }
+    }
+    @Volatile private var current = Snapshot(Profile("Lab",rigs.first()),true)
+    private var previous = current
+    fun applyProfile(p:Profile,on:Boolean) { current = Snapshot(p,on) }
+    private val history = ByteBuffer.allocateDirect(216 * 8)
 
     private external fun render(
         pcm: ByteBuffer, bytes: Int, rate: Int, channels: Int, state: ByteBuffer,
-        bass: Double, body: Double, vocal: Double, treble: Double
+        bass: Double, body: Double, vocal: Double, treble: Double, params:ByteBuffer, count:Int, trim:Double
     ): Boolean
 
     override fun onConfigure(input: AudioFormat): AudioFormat {
@@ -27,7 +39,7 @@ class RustEq : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
-        for (i in 0 until 36) history.putDouble(i * 8, 0.0)
+        for (i in 0 until 216) history.putDouble(i * 8, 0.0)
     }
 
     override fun queueInput(input: ByteBuffer) {
@@ -35,9 +47,19 @@ class RustEq : BaseAudioProcessor() {
         if (bytes == 0) return
         val output = replaceOutputBuffer(bytes)
         output.put(input)
-        val g = gains
+        val snapshot = current
+        if(previous.bands != snapshot.bands) {
+            // A new Fc or Q must not inherit another filter's recursive state.
+            for(i in 4 until 24) {
+                history.putDouble(i*8,0.0)
+                for(ch in 0..1) for(j in 0..3) history.putDouble((24+96*ch+4*i+j)*8,0.0)
+            }
+        }
+        previous = snapshot
+        val g = snapshot.gains
         check(render(output, bytes, inputAudioFormat.sampleRate, inputAudioFormat.channelCount,
-            history, g[0].toDouble(), g[1].toDouble(), g[2].toDouble(), g[3].toDouble()))
+            history, g[0].toDouble(), g[1].toDouble(), g[2].toDouble(), g[3].toDouble(),
+            snapshot.data,snapshot.bands.size,snapshot.trim))
         output.flip()
     }
 }
