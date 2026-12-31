@@ -1,3 +1,4 @@
+import { auditExport } from '../dsp/exportAudit.ts';
 import { auditPEQ } from '../dsp/peqAudit.ts';
 import { useMemo, useState } from 'react';
 import type {
@@ -253,16 +254,13 @@ export function PersonalPEQCard({
     void saveExport(filename, peqText);
   };
 
+  const waveletText = useMemo(()=>formatWaveletGraphicEQ(freqs,computeModeResponseForWavelet({
+    layer0Filters,layerA,layerBFilters,freqs,mode:effectiveMode,sampleRate:fitRate,
+  })),[layer0Filters,layerA,layerBFilters,freqs,effectiveMode,fitRate]);
+  const exported = useMemo(()=>auditExport(result,audit,waveletText,fitRate),[result,audit,waveletText,fitRate]);
+
   const handleDownloadWavelet = () => {
-    const resp = computeModeResponseForWavelet({
-      layer0Filters,
-      layerA,
-      layerBFilters,
-      freqs,
-      mode: effectiveMode,
-      sampleRate,
-    });
-    const content = formatWaveletGraphicEQ(freqs, resp);
+    const content = waveletText;
     const filename = buildWaveletFilename(iemName || 'iem', effectiveMode);
     void saveExport(filename, content);
   };
@@ -661,6 +659,13 @@ export function PersonalPEQCard({
         <summary className="min-h-11 py-3 cursor-pointer">{locale === "en" ? "Verify PEQ fit" : "Semak padanan PEQ"}</summary>
         <p>192 PPO · {fitRate} Hz · Δ Max {audit.error.max.toFixed(2)} dB @ {Math.round(audit.error.worstHz)} Hz</p>
         {audit.hasLocal && <p>Peak & Dip · Δ Max @ Fc {audit.localMax.toFixed(2)} dB</p>}
+        <p className="mt-2">{locale === 'en' ? 'Predicted rounding error vs PEQ' : 'Ramalan ralat pembundaran berbanding PEQ'}</p>
+        {([['TXT',exported.txt],['Poweramp',exported.poweramp]] as const).map(([name,r])=>
+          <p key={name} className={r.peak>0?'text-[var(--color-caution)]':''}>
+            {name} · Δ Max {r.error.max.toFixed(3)} dB · Peak {r.peak.toFixed(2)} dB
+          </p>)}
+        <p>Wavelet · {locale === 'en' ? 'Estimated shape vs selected mode' : 'Anggaran bentuk berbanding mod dipilih'}
+          {' · log-linear @ 1 kHz · Δ Max '}{exported.wavelet.max.toFixed(2)} dB @ {Math.round(exported.wavelet.worstHz)} Hz</p>
       </details>
       {/* Honest RMSE Quality Indicator & Snapshot Metadata */}
       {effectiveMode !== 'sweepOnly' && result.bandCount > 0 && (
