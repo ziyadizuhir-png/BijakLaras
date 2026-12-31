@@ -10,7 +10,7 @@ val ranges = listOf(-6f..5f,-3f..3f,-3.5f..3.5f,-5f..6f)
 val rigs = listOf("BK-5128","IEC-711","OTHER")
 private val axes = listOf("bass","body","vocal","treble")
 
-data class Band(val hz:Double, val db:Double, val q:Double, val kind:String="PK", val verified:Boolean=false) {
+data class Band(val hz:Double, val db:Double, val q:Double, val kind:String="PK", val verified:Boolean=false,val enabled:Boolean=true) {
     init {
         require(hz in 20.0..20000.0 && db in -30.0..12.0 && q in 0.1..30.0)
         require(kind in listOf("PK","LSC","HSC"))
@@ -31,22 +31,30 @@ data class Band(val hz:Double, val db:Double, val q:Double, val kind:String="PK"
             else -> (p+u*a*a)/(p+u/(a*a))
         })
     }
-    fun json() = JSONObject().put("fc",hz).put("gain",db).put("q",q).put("type",kind).put("reSeatVerified",verified)
+    fun json() = JSONObject().put("fc",hz).put("gain",db).put("q",q).put("type",kind).put("reSeatVerified",verified).put("enabled",enabled)
 }
 
-data class Tune(val gains:List<Float> = flat, val peaks:List<Band> = emptyList()) {
-    init { require(gains.size==4 && gains.indices.all { gains[it] in ranges[it] } && peaks.size<=10) }
+data class Tune(val gains:List<Float> = flat, val peaks:List<Band> = emptyList(),val strength:Int=100) {
+    init { require(strength in 0..100 && gains.size==4 && gains.indices.all { gains[it] in ranges[it] } && peaks.size<=10) }
+    // Keep original edits intact. Scale only the active Layer B response.
+    fun effective(b:Band):Double = when {
+        !b.enabled || strength==0 -> 0.0
+        strength==100 -> b.db
+        else -> floor(b.db*strength/10.0+0.5)/10
+    }
+    val active get()=peaks.map { it.copy(db=effective(it)) }.filter { it.db!=0.0 }
     fun bands() = listOf(Band(85.0,gains[0].toDouble(),0.707,"LSC"),Band(250.0,gains[1].toDouble(),1.0),
-        Band(2000.0,gains[2].toDouble(),0.8),Band(4800.0,gains[3].toDouble(),0.707,"HSC")) + peaks
+        Band(2000.0,gains[2].toDouble(),0.8),Band(4800.0,gains[3].toDouble(),0.707,"HSC")) + active
     fun json() = JSONObject().apply {
         axes.forEachIndexed { i,key -> put(key,gains[i].toDouble()) }
+        put("strength",strength)
         put("cuts",JSONArray(peaks.map { it.json() }))
     }
 }
 data class Profile(val name:String, val rig:String, val base:List<Band> = emptyList(),
     val draft:Tune = Tune(), val saved:Tune? = null,val measured:List<Double?> = emptyList()) {
     init { require(name.isNotBlank() && name.length<=150 && rig in rigs && base.size<=10) }
-    val extra get() = base + draft.peaks
+    val extra get() = base + draft.active
     val trim get() = extra.sumOf { max(0.0,it.db) }
     fun json() = JSONObject().put("name",name).put("rigType",rig).put("base",JSONArray(base.map { it.json() }))
         .put("measured",JSONArray(measured.map { it ?: JSONObject.NULL })).put("draft",draft.json()).put("saved",saved?.json())
@@ -61,12 +69,12 @@ fun backup(profiles:List<Profile>) = JSONObject().put("app","laras-lab").put("sc
     .put("profiles",JSONArray(profiles.map { it.json() })).toString()
 
 private fun JSONArray.items() = List(length()) { getJSONObject(it) }
-private fun JSONArray.bands() = items().filter { it.optBoolean("enabled",true) }.map {
-    Band(it.getDouble("fc"),it.getDouble("gain"),it.getDouble("q"),it.getString("type"),it.optBoolean("reSeatVerified"))
+private fun JSONArray.bands(keepMuted:Boolean=false) = items().filter { keepMuted || it.optBoolean("enabled",true) }.map {
+    Band(it.getDouble("fc"),it.getDouble("gain"),it.getDouble("q"),it.getString("type"),it.optBoolean("reSeatVerified"),it.optBoolean("enabled",true))
 }
 private fun JSONObject.tune(b:JSONArray=getJSONArray("cuts")):Tune {
     require(optString("schema")!="v1_4slider")
-    return Tune(axes.map { if (it=="body" && !has(it)) 0f else getDouble(it).toFloat() },b.bands())
+    return Tune(axes.map { if (it=="body" && !has(it)) 0f else getDouble(it).toFloat() },b.bands(true),optInt("strength",100))
 }
 fun restore(text:String):List<Profile> {
     val root = JSONObject(text)
@@ -94,7 +102,7 @@ fun personal(all:List<Profile>,rig:String):Pair<Int,Tune> {
     val votes = all.filter { it.rig==rig && it.saved!=null }.distinctBy { it.name.trim().lowercase() }.map { it.saved!! }
     if(votes.isEmpty()) return 0 to Tune()
     val groups = mutableListOf<MutableMap<Int,Band>>()
-    votes.flatMapIndexed { i,t -> t.peaks.filter { it.db<0 && it.kind=="PK" && (it.hz<6000 || it.verified) }.map { i to it } }
+    votes.flatMapIndexed { i,t -> t.active.filter { it.db<0 && it.kind=="PK" && (it.hz<6000 || it.verified) }.map { i to it } }
         .sortedBy { it.second.hz }.forEach { (i,b) ->
             val cluster = groups.lastOrNull()
             if(cluster==null || log2(b.hz/cluster.values.first().hz)>1.0/6) groups.add(mutableMapOf(i to b))

@@ -185,20 +185,33 @@ fun StudioPanel(m:LabModel,tab:Int,ms:Boolean,back:()->Unit) {
 fun Peaks(m:LabModel,ms:Boolean,local:(Band)->Unit) {
     val t=m.profile.draft
     Text(if(ms) "Laras frekuensi, gain dan Q  ·  ${t.peaks.size}/10" else "Adjust frequency, gain and Q  ·  ${t.peaks.size}/10")
+    if(t.peaks.isNotEmpty()) {
+        Text((if(ms) "Kekuatan Peak & Dip" else "Peak & Dip strength")+"   ${t.strength}%")
+        Slider(t.strength.toFloat(),{m.edit(t.copy(strength=it.roundToInt()))},valueRange=0f..100f)
+        if(t.active.size>4) Text(if(ms) "Lebih empat penapis aktif. Semak semula dengan muzik." else "Over four active filters. Check with music.")
+    }
     t.peaks.forEachIndexed { i,b ->
         fun replace(next:Band) {
             m.edit(t.copy(peaks=t.peaks.toMutableList().apply { set(i,next) }))
         }
         Surface(shape=MaterialTheme.shapes.large) {
             Column(Modifier.padding(14.dp)) {
-                Text("${b.hz.roundToInt()} Hz     ${b.db} dB     Q ${b.q}")
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text((if(b.db<0) "Peak" else "Dip")+" ${i+1}  ·  ${b.hz.roundToInt()} Hz",Modifier.weight(1f))
+                    Switch(b.enabled,{replace(b.copy(enabled=it))})
+                }
+                Text("Gain ${b.db} dB    ·    Q ${b.q}    ·    EQ ${t.effective(b)} dB")
+                if(t.effective(b)>=3 && b.hz in 6500.0..10500.0 && b.q>=3)
+                    Text(if(ms) "Dip sempit. Cuba pasang semula IEM sebelum tambah gain." else "Narrow dip. Re-seat the IEM before adding gain.")
+                if(t.effective(b)>0 && b.hz>6000 && t.gains[3]>=2f)
+                    Text(if(ms) "Treble dan Dip sama-sama menaikkan julat ini." else "Treble and Dip both boost this range.")
                 Slider(value=log2(b.hz).toFloat(),valueRange=log2(20f)..log2(16000f),
                     onValueChange={replace(b.copy(hz=round(2.0.pow(it.toDouble())).coerceIn(20.0,16000.0),verified=false))})
                 Slider(value=b.db.toFloat(),valueRange=if(b.db<0) -8f..-1f else 1f..4f,
                     onValueChange={replace(b.copy(db=round(it*4.0)/4,verified=false))})
                 Slider(value=b.q.toFloat(),valueRange=if(b.db<0) 3f..10f else 2f..5f,
                     onValueChange={replace(b.copy(q=round(it*10.0)/10,verified=false))})
-                Row(verticalAlignment=Alignment.CenterVertically) {
+                Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
                     if(b.hz>=6000 && b.db<0) {
                         Checkbox(b.verified,{replace(b.copy(verified=it))})
                         Text("Re-seat ✓")
@@ -253,7 +266,7 @@ fun WorkflowSheet(m:LabModel,ms:Boolean,sheet:String,close:()->Unit) {
                 Text(if(ms) "Sandaran profil" else "Profile backup")
                 TextButton(onClick={json.launch(arrayOf("*/*"))}) { Text("Import JSON · v2.5 / Lab") }
                 TextButton(onClick={download("Lab",backup(m.profiles));close()}) { Text(if(ms) "Eksport Lab" else "Export Lab") }
-                Text("Bijak Laras Lab 0.3   ·   Kotlin + Rust")
+                Text("Bijak Laras Lab 0.3.1   ·   Kotlin + Rust")
             } else {
                 Text(p.name+"   ·   "+p.rig)
                 if(m.song!=null) Button(onClick={m.stopTone();if(m.playing) m.player.pause() else m.player.play()},enabled=!m.failed) {

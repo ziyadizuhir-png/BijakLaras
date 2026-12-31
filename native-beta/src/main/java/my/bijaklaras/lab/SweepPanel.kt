@@ -109,7 +109,7 @@ fun SweepPanel(m:LabModel,ms:Boolean) {
                 stop()
                 val b=if(marks.size==3) markedBand(marks[0],marks[1],marks[2],dip)
                     else if(dip) Band(round(f),2.0,3.0) else Band(round(f),-3.0,6.0)
-                if(t.peaks.any { abs(it.response(b.hz))>=1.5 || abs(b.response(it.hz))>=1.5 }) pending=b else add(b)
+                if(t.active.any { abs(it.response(b.hz))>=1.5 || abs(b.response(it.hz))>=1.5 }) pending=b else add(b)
             }) { Text(if(dip) "+ Dip" else "+ Peak") }
         }
     }

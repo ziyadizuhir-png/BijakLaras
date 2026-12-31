@@ -56,7 +56,11 @@ class RustEq : BaseAudioProcessor() {
             synth.fill(output,bytes,inputAudioFormat.sampleRate,it)
         }
         val snapshot = current
-        if(previous.bands != snapshot.bands) {
+        if(previous.bands.size != snapshot.bands.size || snapshot.bands.indices.any { i ->
+            val old=previous.bands[i]
+            val next=snapshot.bands[i]
+            old.hz!=next.hz || old.q!=next.q || old.kind!=next.kind
+        }) {
             // A new Fc or Q must not inherit another filter's recursive state.
             for(i in 4 until 24) {
                 history.putDouble(i*8,0.0)
