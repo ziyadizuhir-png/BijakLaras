@@ -138,6 +138,25 @@ function validateSerializedFR(raw: unknown, label: string): SerializedFRCurve {
   }
 }
 
+function restoreStartingTarget(raw: unknown, record: IEMRecord | SessionRecord): void {
+  if (raw === undefined) return;
+  const seed = raw as Partial<NonNullable<IEMRecord['startingTarget']>>;
+  if (!seed || seed.rigType !== record.rigType || !record.startingMode ||
+      !Number.isFinite(seed.sampleRate) || !(seed.sampleRate! > 0)) {
+    throw new Error('Metadata sasaran permulaan tidak sah.');
+  }
+  const { freqs, baseDb, targetDb, resonanceDb } = seed;
+  if (!Array.isArray(freqs) || freqs.length < 20 ||
+      !freqs.every((f, i) => Number.isFinite(f) && f > (i ? freqs[i-1] : 0)) ||
+      !Array.isArray(baseDb) || !Array.isArray(targetDb) || !Array.isArray(resonanceDb) ||
+      ![baseDb, targetDb, resonanceDb].every(a => a.length === freqs.length && a.every(Number.isFinite))) {
+    throw new Error('Lengkung sasaran permulaan tidak sah.');
+  }
+  record.startingTarget = {
+    rigType: record.rigType, sampleRate: seed.sampleRate!, freqs, baseDb, targetDb, resonanceDb,
+  };
+}
+
 function validateIEMRecord(raw: unknown, idx: number): IEMRecord {
   if (!raw || typeof raw !== 'object') {
     throw new Error(`Rekod IEM[${idx}] tidak sah.`);
@@ -203,9 +222,10 @@ function validateIEMRecord(raw: unknown, idx: number): IEMRecord {
   };
   if (obj.startingMode === 'ief2025' || obj.startingMode === 'jm1') {
     record.startingMode = 'ief2025';
-  } else if (obj.startingMode === 'mySound') {
+  } else if (obj.startingMode === 'mySound' || obj.startingMode === 'my_sound') {
     record.startingMode = 'mySound';
   }
+  restoreStartingTarget(obj.startingTarget, record);
   if (
     typeof obj.startingMySoundCount === 'number' &&
     Number.isFinite(obj.startingMySoundCount) &&
@@ -294,9 +314,10 @@ function validateSessionRecord(raw: unknown, idx: number): SessionRecord {
   };
   if (obj.startingMode === 'ief2025' || obj.startingMode === 'jm1') {
     record.startingMode = 'ief2025';
-  } else if (obj.startingMode === 'mySound') {
+  } else if (obj.startingMode === 'mySound' || obj.startingMode === 'my_sound') {
     record.startingMode = 'mySound';
   }
+  restoreStartingTarget(obj.startingTarget, record);
   if (
     typeof obj.startingMySoundCount === 'number' &&
     Number.isFinite(obj.startingMySoundCount) &&

@@ -172,7 +172,18 @@ export interface ConfirmedPEQSnapshot {
   maxErrorDb: number;
 }
 
+/** JSON-safe copy of the actual fit inputs. All dB arrays share the base grid. */
+export interface StartingTarget {
+  readonly rigType: RigType;
+  readonly sampleRate: number;
+  readonly freqs: readonly number[];
+  readonly baseDb: readonly number[];
+  readonly targetDb: readonly number[];
+  readonly resonanceDb: readonly number[];
+}
+
 export interface IEMSessionSnapshot {
+  startingTarget?: StartingTarget;
   targetChecksum?: string | null;
   iemId: string;
   sessionId: string;

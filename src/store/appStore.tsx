@@ -102,6 +102,7 @@ import {
   sanitizeListeningTrimDb,
   saveConfirmedSessionTx,
   serializeFRCurve,
+  serializeStartingTarget,
   setSetting,
   SETTING_KEYS,
   toIEMSessionSnapshot,
@@ -157,6 +158,7 @@ export interface ActiveIemState {
    * Strictly excluded from /src/dsp/, Auto-Preamp, My Sound, and PEQ exports.
    */
   listeningTrimDb: number;
+  startingTarget?: IEMRecord['startingTarget'];
   /** Starting baseline used when fitting Layer 0 ('ief2025' or 'mySound'). */
   startingMode: StartingBaseMode;
   /** Unique confirmed IEM count in My Sound when startingMode === 'mySound'. */
@@ -332,6 +334,7 @@ function computeLayer0ForFR(
 ): {
   filters: PEQFilter[];
   targetId: string | null;
+  startingTarget?: IEMRecord['startingTarget'];
   targetChecksum: string | null;
   effectiveStartMode: StartingBaseMode;
   usedMySoundIemCount: number;
@@ -357,6 +360,10 @@ function computeLayer0ForFR(
   return {
     filters: starting.layer0Filters,
     targetId: targetRef.id,
+    startingTarget: serializeStartingTarget(
+      targetRef.rigType, sampleRate, baseTarget, starting.targetUsed,
+      starting.effectiveStartMode === 'mySound' ? options?.mySoundResult?.autoEq?.resonance : undefined,
+    ),
     targetChecksum: checksum,
     effectiveStartMode: starting.effectiveStartMode,
     usedMySoundIemCount: starting.usedMySoundIemCount,
@@ -463,6 +470,7 @@ type Action =
       refitted?: {
         layer0Filters: PEQFilter[];
         targetId: string | null;
+        startingTarget?: IEMRecord['startingTarget'];
         targetChecksum: string | null;
         startingMode: StartingBaseMode;
         startingMySoundCount: number;
@@ -567,6 +575,7 @@ function reducer(state: AppState, action: Action): AppState {
           notes: action.record.notes,
           rawFR: action.rawFR,
           listeningTrimDb: trimDb,
+          startingTarget: action.record.startingTarget,
           startingMode: action.record.startingMode ?? 'ief2025',
           startingMySoundCount: action.record.startingMySoundCount ?? 0,
         },
@@ -609,6 +618,7 @@ function reducer(state: AppState, action: Action): AppState {
         activeIem: refitted
           ? {
               ...state.activeIem,
+              startingTarget: refitted.startingTarget,
               startingMode: refitted.startingMode,
               startingMySoundCount: refitted.startingMySoundCount,
             }
@@ -618,6 +628,7 @@ function reducer(state: AppState, action: Action): AppState {
               layer0Filters: refitted.layer0Filters,
               targetId: refitted.targetId,
               targetChecksum: refitted.targetChecksum,
+              startingTarget: refitted.startingTarget,
               startingMode: refitted.startingMode,
               startingMySoundCount: refitted.startingMySoundCount,
             })
@@ -1208,6 +1219,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
                   layer0Filters: l0,
                   targetId: fitted.targetId,
                   targetChecksum: fitted.targetChecksum,
+                  startingTarget: fitted.startingTarget,
                   startingMode: fitted.effectiveStartMode,
                   startingMySoundCount: fitted.usedMySoundIemCount,
                 }
@@ -1218,6 +1230,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
               layer0Filters: l0,
               targetId: fitted.targetId,
               targetChecksum: fitted.targetChecksum,
+              startingTarget: fitted.startingTarget,
               startingMode: fitted.effectiveStartMode,
               startingMySoundCount: fitted.usedMySoundIemCount,
             });
@@ -1240,6 +1253,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             notes: selected.notes,
             rawFR,
             listeningTrimDb: trimDb,
+            startingTarget: hydratedIems.find(item => item.id === selected.id)?.startingTarget,
             startingMode: effectiveStartMode,
             startingMySoundCount: usedMySoundCount,
           },
@@ -1702,6 +1716,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           layer0Filters: l0,
           targetId: fitted.targetId,
           targetChecksum: fitted.targetChecksum,
+          startingTarget: fitted.startingTarget,
           startingMode: fitted.effectiveStartMode,
           startingMySoundCount: fitted.usedMySoundIemCount,
         };
@@ -1710,6 +1725,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             layer0Filters: l0,
             targetId: fitted.targetId,
             targetChecksum: fitted.targetChecksum,
+            startingTarget: fitted.startingTarget,
             startingMode: fitted.effectiveStartMode,
             startingMySoundCount: fitted.usedMySoundIemCount,
           });
@@ -1747,11 +1763,27 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
       const requestedStartMode: StartingBaseMode =
         input.startingMode ?? existing?.startingMode ?? 'ief2025';
+      // Editing labels must not re-seed a profile from today's My Sound.
+      const reuse = existing && existing.rigType === input.rigType &&
+        requestedStartMode === (existing.startingMode ?? 'ief2025') &&
+        existing.targetChecksum === (targetRef.isPlaceholder ? null :
+          computeTargetChecksum(targetRef.curve, targetRef.targetKind)) &&
+        existing.rawFR.minMeasuredHz === input.rawFR.minMeasuredHz &&
+        existing.rawFR.maxMeasuredHz === input.rawFR.maxMeasuredHz &&
+        existing.rawFR.freqs.length === input.rawFR.freqs.length &&
+        existing.rawFR.freqs.every((f, i) => f === input.rawFR.freqs[i] && existing.rawFR.spl[i] === input.rawFR.spl[i]);
       const rigMySound =
-        requestedStartMode === 'mySound'
+        !reuse && requestedStartMode === 'mySound'
           ? computeRigMySoundInfo(state.sessions, state.targetRegistry, input.rigType, sr, existing?.draftLayerB).result
           : null;
-      const fitted = computeLayer0ForFR(input.rawFR, targetRef, sr, {
+      const fitted = reuse ? {
+        filters: existing.layer0Filters,
+        targetId: existing.targetId,
+        targetChecksum: existing.targetChecksum,
+        startingTarget: existing.startingTarget,
+        effectiveStartMode: requestedStartMode,
+        usedMySoundIemCount: existing.startingMySoundCount ?? 0,
+      } : computeLayer0ForFR(input.rawFR, targetRef, sr, {
         startingMode: requestedStartMode,
         mySoundResult: rigMySound,
       });
@@ -1785,6 +1817,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           : DEFAULT_LISTENING_TRIM_DB,
         targetId: fitted.targetId,
         targetChecksum: fitted.targetChecksum,
+        startingTarget: fitted.startingTarget,
         startingMode: fitted.effectiveStartMode,
         startingMySoundCount: fitted.usedMySoundIemCount,
         createdAt: existing?.createdAt ?? now,
@@ -1944,6 +1977,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           | {
               layer0Filters: PEQFilter[];
               targetId: string | null;
+              startingTarget?: IEMRecord['startingTarget'];
               targetChecksum: string | null;
               startingMode: StartingBaseMode;
               startingMySoundCount: number;
@@ -1965,6 +1999,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             layer0Filters: fitted.filters,
             targetId: fitted.targetId,
             targetChecksum: fitted.targetChecksum,
+            startingTarget: fitted.startingTarget,
             startingMode: fitted.effectiveStartMode,
             startingMySoundCount: fitted.usedMySoundIemCount,
           };
@@ -1973,6 +2008,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
               layer0Filters: fitted.filters,
               targetId: fitted.targetId,
               targetChecksum: fitted.targetChecksum,
+              startingTarget: fitted.startingTarget,
               startingMode: fitted.effectiveStartMode,
               startingMySoundCount: fitted.usedMySoundIemCount,
             });
@@ -2007,6 +2043,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           | {
               layer0Filters: PEQFilter[];
               targetId: string | null;
+              startingTarget?: IEMRecord['startingTarget'];
               targetChecksum: string | null;
               startingMode: StartingBaseMode;
               startingMySoundCount: number;
@@ -2028,6 +2065,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             layer0Filters: fitted.filters,
             targetId: fitted.targetId,
             targetChecksum: fitted.targetChecksum,
+            startingTarget: fitted.startingTarget,
             startingMode: fitted.effectiveStartMode,
             startingMySoundCount: fitted.usedMySoundIemCount,
           };
@@ -2036,6 +2074,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
               layer0Filters: fitted.filters,
               targetId: fitted.targetId,
               targetChecksum: fitted.targetChecksum,
+              startingTarget: fitted.startingTarget,
               startingMode: fitted.effectiveStartMode,
               startingMySoundCount: fitted.usedMySoundIemCount,
             });
@@ -2631,6 +2670,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         listeningTrimDb: sanitizeListeningTrimDb(state.activeIem.listeningTrimDb),
         targetId: activeTargetRef.isPlaceholder ? null : activeTargetRef.id,
         targetChecksum: activeTargetChecksum,
+        startingTarget: structuredClone(state.activeIem.startingTarget),
         startingMode: state.activeIem.startingMode,
         startingMySoundCount: state.activeIem.startingMySoundCount,
         qualityWeight,

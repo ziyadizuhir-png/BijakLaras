@@ -148,7 +148,9 @@ export function AddEditIEMSheet({
 
   const rigChangedWithHistory =
     Boolean(editingRecord) && hasConfirmedSessions && editingRecord?.rigType !== rigType;
-  const effectiveSelectedMode: StartingBaseMode = canUseMySound ? startingMode : 'ief2025';
+  const effectiveSelectedMode: StartingBaseMode =
+    canUseMySound || (editingRecord?.rigType === rigType && editingRecord.startingMode === 'mySound')
+      ? startingMode : 'ief2025';
 
   const handleSubmit = async () => {
     if (!parsedFR) {

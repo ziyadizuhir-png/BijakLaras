@@ -30,6 +30,7 @@ import {
   restoreBackup,
   saveConfirmedSessionTx,
   serializeFRCurve,
+  serializeStartingTarget,
   setSetting,
   SETTING_KEYS,
   toIEMSessionSnapshot,
@@ -359,6 +360,34 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     expect(resCap.ok).toBe(false);
     if (!resCap.ok) {
       expect(resCap.error).toMatch(/10/);
+    }
+  });
+
+  it('round trips independent starting curves and rejects corrupt or cross-rig seeds', async () => {
+    const db = openFreshDb('starting-target');
+    const base = makeFR();
+    const startingTarget = serializeStartingTarget('BK-5128', 44100, base, makeFR(-1), base.spl);
+    base.spl.fill(42);
+    expect(startingTarget.baseDb[0]).toBe(0);
+    const meta = { startingMode: 'mySound' as const, startingTarget };
+    await upsertIEM(makeIemRecord('a', meta), db);
+    await addConfirmedSession(makeSessionRecord('s', 'a', meta), db);
+    const backup = await exportBackupPayload(db);
+    const parsed = parseAndValidateBackup(JSON.stringify(backup));
+    if (!parsed.ok) throw new Error(parsed.error);
+    const dst = openFreshDb('starting-restored');
+    await restoreBackup(dst, parsed.backup, 'replace');
+    const iem = await getIEM('a', dst);
+    const session = (await listSessions(undefined, dst))[0]!;
+    expect(iem?.startingTarget).toEqual(startingTarget);
+    expect(toIEMSessionSnapshot(session).startingTarget).toEqual(startingTarget);
+    expect(session.startingTarget).not.toBe(iem?.startingTarget);
+    for (const bad of [{ rigType: 'IEC-711' }, { sampleRate: 0 }, { targetDb: [] },
+      { resonanceDb: [null, ...startingTarget.resonanceDb.slice(1)] },
+      { freqs: startingTarget.freqs.slice().reverse() }]) {
+      const broken = structuredClone(backup);
+      Object.assign(broken.data.sessions[0]!.startingTarget!, bad);
+      expect(parseAndValidateBackup(JSON.stringify(broken)).ok).toBe(false);
     }
   });
 

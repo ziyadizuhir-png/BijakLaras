@@ -13,6 +13,7 @@ import type {
   LayerBKind,
   PEQFilter,
   RigType,
+  StartingTarget,
   TargetKind,
 } from '../types/index.ts';
 import { quantizeLayerA } from '../dsp/layerA.ts';
@@ -32,6 +33,22 @@ export interface SerializedFRCurve {
   maxMeasuredHz?: number;
 }
 
+export function serializeStartingTarget(
+  rigType: RigType, sampleRate: number, base: FRCurve, target: FRCurve, resonance?: Float64Array,
+): StartingTarget {
+  if (base.freqs.length !== target.freqs.length || base.freqs.some((f, i) => f !== target.freqs[i]) ||
+      (resonance && resonance.length !== base.freqs.length)) {
+    throw new Error('Grid sasaran permulaan tidak sepadan.');
+  }
+  // Canonical +0 keeps the stored snapshot identical across JSON and IndexedDB.
+  const copy = (values: Float64Array) => Array.from(values, v => v === 0 ? 0 : v);
+  return {
+    rigType, sampleRate, freqs: Array.from(base.freqs),
+    baseDb: copy(base.spl), targetDb: copy(target.spl),
+    resonanceDb: copy(resonance ?? new Float64Array(base.freqs.length)),
+  };
+}
+
 export interface IEMRecord {
   id: string;
   name: string;
@@ -49,6 +66,7 @@ export interface IEMRecord {
   listeningTrimDb: number;
   targetId: string | null;
   targetChecksum: string | null;
+  startingTarget?: StartingTarget;
   startingMode?: 'ief2025' | 'mySound';
   startingMySoundCount?: number;
   createdAt: number;
@@ -70,6 +88,7 @@ export interface SessionRecord {
   listeningTrimDb: number;
   targetId: string | null;
   targetChecksum: string | null;
+  startingTarget?: StartingTarget;
   startingMode?: 'ief2025' | 'mySound';
   startingMySoundCount?: number;
   qualityWeight: number;
