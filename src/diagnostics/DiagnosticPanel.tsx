@@ -1,3 +1,4 @@
+import { AccuracyPanel } from './AccuracyPanel.tsx';
 import { useEffect, useState } from 'react';
 import { useI18n } from '../i18n/index.tsx';
 import { downloadTextFile, exportMessage } from '../utils/fileExport.ts';
@@ -42,6 +43,7 @@ export function DiagnosticPanel({ open, snapshot }: { open: boolean; snapshot: S
   return (
     <section className="space-y-2.5 pt-2 border-t border-[var(--color-border-hairline)]">
       <h2 className="bl-mono-label">{en ? 'Diagnostics' : 'Diagnostik'}</h2>
+      {open && <AccuracyPanel />}
       <div className="rounded-[22px] border border-[var(--color-border-hairline)] bg-[var(--color-surface-1)] p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <span className="font-semibold text-[14px]">{en ? 'Bug log' : 'Log masalah'}</span>
