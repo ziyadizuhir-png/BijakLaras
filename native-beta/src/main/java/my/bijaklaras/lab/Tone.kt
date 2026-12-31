@@ -25,8 +25,7 @@ class Synth {
     private var age=0L
     private var frequency=0.0
     private var gain=0.0
-    private var seed=42
-    private val delay=DoubleArray(4)
+    private var position=0.0
     fun fill(out:ByteBuffer,bytes:Int,rate:Int,p:Probe) {
         out.order(ByteOrder.nativeOrder())
         val glide=1-exp(-1.0/(0.008*rate))
@@ -42,28 +41,16 @@ class Synth {
             val gate=if(abc==null) time else min(slot%0.75,0.7-slot%0.75)
             val fade=min(gate,100-time).coerceIn(0.0,0.025)/0.025
             val signal=if(p.signal==Signal.NOISE) {
-                // Two constant-peak bandpass sections, driven by bounded white noise.
-                val w=step*frequency
-                val alpha=sin(w)*sinh(ln(2.0)*w/(6*sin(w)))
-                val a=alpha/(1+alpha)
-                val b=2*cos(w)/(1+alpha)
-                val c=(1-alpha)/(1+alpha)
-                seed=1664525*seed+1013904223
-                var x=seed/2147483648.0
-                for(k in 0..2 step 2) {
-                    val y=a*x+delay[k]
-                    delay[k]=b*y+delay[k+1]
-                    delay[k+1]= -a*x-c*y
-                    x=y
-                }
-                (x*sqrt(3/a)).coerceIn(-3.0,3.0)
+                val sample=Pink.at(position)
+                position=Pink.advance(position,frequency,rate)
+                sample*32767
             } else {
                 val fm=if(p.signal==Signal.WARBLE) 1+0.06*sin(12*PI*time) else 1.0
                 phase=(phase+step*frequency*fm)%(2*PI)
-                sqrt(2.0)*sin(phase)
+                amplitude*sqrt(2.0)*sin(phase)
             }
             gain=0.5-0.5*cos(PI*fade)
-            val v=(amplitude*signal*gain).roundToInt().toShort()
+            val v=(signal*gain).roundToInt().toShort()
             out.putShort(i*4,if(p.channel==2) 0.toShort() else v)
             out.putShort(i*4+2,if(p.channel==1) 0.toShort() else v)
         }

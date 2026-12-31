@@ -148,7 +148,15 @@ class LabModel(app: Application) : AndroidViewModel(app) {
         toneEq.applyProfile(profile,choice)
     }
     fun restoreAudio() = audition(if(enabled) Listen.TUNED else Listen.ORIGINAL)
-    init { restoreAudio() }
+    var pinkReady by mutableStateOf(false)
+        private set
+    init {
+        restoreAudio()
+        viewModelScope.launch {
+            withContext(Dispatchers.Default) { Pink.sample(0) }
+            pinkReady=true
+        }
+    }
 
     fun save() {
         saveJob?.cancel()

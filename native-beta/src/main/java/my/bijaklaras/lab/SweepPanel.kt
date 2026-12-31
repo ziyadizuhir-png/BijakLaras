@@ -60,7 +60,7 @@ fun SweepPanel(m:LabModel,ms:Boolean) {
         marks=emptyList()
     }
     Text(if(ms) "Mulakan pada volume rendah. Hentikan jika tidak selesa." else "Start at low volume. Stop if uncomfortable.")
-    Choices(listOf("Sine","Warble","⅓ Oct"),signal) { stop();signal=it }
+    Choices(if(m.pinkReady) listOf("Sine","Warble","Pink ⅓ Oct") else listOf("Sine","Warble"),signal) { stop();signal=it }
     Choices(if(ms) listOf("Stereo","Kiri","Kanan") else listOf("Stereo","Left","Right"),channel) { stop();channel=it }
     Row(verticalAlignment=Alignment.CenterVertically) {
         Text("${f.roundToInt()} Hz",Modifier.weight(1f),style=MaterialTheme.typography.headlineMedium)
