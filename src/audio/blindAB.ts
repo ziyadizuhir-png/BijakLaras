@@ -629,3 +629,13 @@ export function resolveRecommendedBlindABLoopPreset(
   return 'full';
 }
 
+
+// Do not count time on a stale branch, a hardware preview, or an unmatched
+// comparison. The tolerance refers to estimated programme levels, not SPL.
+export function blindRouteReady(status: Pick<import('./audioEngine.ts').AudioEngineStatus,
+  'activeBranch'|'tuningContext'|'loudnessMatchMode'|'layerBBypassed'|'preview10Band'|'blindDeltaDb'>,
+  expected: AuditionMode) {
+  return status.activeBranch === (expected === 'tuned' ? 'layerBBypass' : expected)
+    && status.tuningContext === 'compareAB' && status.loudnessMatchMode === 'auto'
+    && status.layerBBypassed && !status.preview10Band && Math.abs(status.blindDeltaDb ?? Infinity) <= .5;
+}

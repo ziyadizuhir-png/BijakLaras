@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { isLayerAFlat } from '../dsp/index.ts';
 import {
   BLIND_AB_MIN_AUDITION_MS,
+  blindRouteReady,
   BLIND_AB_TRIAL_COUNT,
   BLIND_ABX_TRIAL_COUNT,
   canConfirmBlindABTrial,
@@ -52,7 +53,7 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
     selectLoopPreset,
     ensureMusicPlaying,
   } = useAppStore();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   const [testMode, setTestMode] = useState<BlindTestMode>('pick');
 
@@ -92,8 +93,12 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
   const activeTrialIdx = testMode === 'pick' ? trialIndex : abxIndex;
   const hasTrack = state.track !== null;
   const layerAIsFlat = isLayerAFlat(state.layerA);
+  const expected = testMode === "pick"
+    ? currentTrial && activeSlot && getBlindABSlotRouting(currentTrial,activeSlot)
+    : currentAbxTrial && getABXSlotRouting(currentAbxTrial,activeAbxSlot);
+  const ready = !!expected && blindRouteReady(state.engineStatus,expected.auditionMode);
   const isActivelyAudible =
-    hasTrack && state.isPlaying && state.masterVolumeNorm > 0 && state.errorMessage === null;
+    ready && hasTrack && state.isPlaying && state.masterVolumeNorm > 0 && state.errorMessage === null;
 
   const autoPresetRef = useRef<BlindABExcerptPreset>(
     resolveRecommendedBlindABLoopPreset(state.activeLoopPreset, state.layerA),
@@ -161,11 +166,11 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
 
   useEffect(() => {
     if (testMode !== 'pick' || !isActivelyAudible || !activeSlot) return;
-    let lastTs = performance.now();
+    let lastTs = performance.now() + 120;
     const id = window.setInterval(() => {
       const now = performance.now();
       const delta = Math.max(0, Math.min(500, now - lastTs));
-      lastTs = now;
+      lastTs = Math.max(lastTs, now);
       setAuditionMs((prev) => {
         const cur = prev[activeSlot];
         if (cur >= BLIND_AB_MIN_AUDITION_MS) return prev;
@@ -182,7 +187,7 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
     if (testMode !== 'abx' || !isActivelyAudible) return;
     const timer = window.setTimeout(() => {
       setAbxHeard((prev) => (prev[activeAbxSlot] ? prev : { ...prev, [activeAbxSlot]: true }));
-    }, 600);
+    }, 720);
     return () => window.clearTimeout(timer);
   }, [testMode, isActivelyAudible, activeAbxSlot]);
 
@@ -214,7 +219,7 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
   const auditionedB = isSlotAuditionComplete(auditionMs.B);
   const bothAuditioned = auditionedA && auditionedB;
 
-  const canConfirmPick = canConfirmBlindABTrial({
+  const canConfirmPick = ready && canConfirmBlindABTrial({
     hasTrack,
     auditionedA,
     auditionedB,
@@ -224,7 +229,7 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
   });
 
   const allAbxHeard = abxHeard.A && abxHeard.B && abxHeard.X;
-  const canConfirmAbx = hasTrack && allAbxHeard && abxGuess !== null;
+  const canConfirmAbx = ready && hasTrack && allAbxHeard && abxGuess !== null;
 
   const handleConfirmPick = () => {
     if (!canConfirmPick || !tentativeChoice || !currentTrial) return;
@@ -296,6 +301,9 @@ export function BlindABGate({ onComplete, onCompleteAbx }: BlindABGateProps) {
         ))}
       </div>
 
+      {hasTrack && Math.abs(state.engineStatus.blindDeltaDb ?? 0) > .5 && (
+        <p role="alert">{locale === "en" ? "Level mismatch. Exit and check the EQ." : "Aras tidak sepadan. Keluar dan semak EQ."}</p>
+      )}
       {/* Trial Progress Header + Dots */}
       <div className="flex items-start justify-between gap-2">
         <div className="space-y-1">

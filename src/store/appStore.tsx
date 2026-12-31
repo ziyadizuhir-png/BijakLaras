@@ -1540,9 +1540,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const engine = engineRef.current;
       if (!engine) return;
       dispatch({ type: 'SET_CURRENT_TIME', sec: engine.getCurrentTimeSec() });
+      if (state.activeSheet === 'confirm') dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
     }, 100);
     return () => window.clearInterval(id);
-  }, [state.isPlaying]);
+  }, [state.isPlaying, state.activeSheet]);
 
   // Dispose engine & sweep generator cleanly on unmount
   useEffect(() => {

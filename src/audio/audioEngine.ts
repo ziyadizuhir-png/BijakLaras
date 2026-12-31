@@ -122,6 +122,7 @@ export interface AudioEngineStatus {
   musicMakeupDb?: number;
   limiterReductionDb?: number;
   activePreampDb?: number;
+  blindDeltaDb?: number;
 }
 
 interface FilterRackHandle {
@@ -1334,6 +1335,8 @@ export class BijakLarasAudioEngine {
       musicMakeupDb: 20 * Math.log10(Math.max(1e-12, this.musicMakeupGain?.gain.value ?? 1)),
       limiterReductionDb: this.safetyLimiter?.reduction ?? 0,
       activePreampDb: this.lockedBranchAPreampDb ?? snap?.active.preampDb ?? 0,
+      blindDeltaDb: snap ? snap.branches.layerBBypass.midbandLoudnessDb -
+        snap.branches.ief2025Base.midbandLoudnessDb : undefined,
       sampleRate: this.ctx?.sampleRate ?? 48000,
       usingWorklet: this.usingWorklet,
       activeBranch,
