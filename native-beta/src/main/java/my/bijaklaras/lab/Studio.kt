@@ -44,12 +44,12 @@ data class Tune(val gains:List<Float> = flat, val peaks:List<Band> = emptyList()
     }
 }
 data class Profile(val name:String, val rig:String, val base:List<Band> = emptyList(),
-    val draft:Tune = Tune(), val saved:Tune? = null) {
+    val draft:Tune = Tune(), val saved:Tune? = null,val measured:List<Double?> = emptyList()) {
     init { require(name.isNotBlank() && name.length<=150 && rig in rigs && base.size<=10) }
     val extra get() = base + draft.peaks
     val trim get() = extra.sumOf { max(0.0,it.db) }
     fun json() = JSONObject().put("name",name).put("rigType",rig).put("base",JSONArray(base.map { it.json() }))
-        .put("draft",draft.json()).put("saved",saved?.json())
+        .put("measured",JSONArray(measured.map { it ?: JSONObject.NULL })).put("draft",draft.json()).put("saved",saved?.json())
     fun apo() = buildString {
         appendLine("Preamp: -${16+trim} dB")
         (base+draft.bands()).filter { it.db!=0.0 }.forEachIndexed { i,b ->
@@ -79,12 +79,12 @@ fun restore(text:String):List<Profile> {
     return data.getJSONArray(if(lab) "profiles" else "iems").items().map { o ->
         val rig = o.getString("rigType")
         val name = o.getString("name")
-        if(lab) Profile(name,rig,o.getJSONArray("base").bands(),o.getJSONObject("draft").tune(),o.optJSONObject("saved")?.tune())
+        if(lab) Profile(name,rig,o.getJSONArray("base").bands(),o.getJSONObject("draft").tune(),o.optJSONObject("saved")?.tune(),o.samples())
         else {
             val s = sessions[o.getString("id")]?.filter { it.getString("rigType")==rig }?.maxByOrNull { it.getLong("confirmedAt") }
             Profile(name,rig,o.getJSONArray("layer0Filters").bands(),
                 o.getJSONObject("draftLayerA").tune(o.getJSONArray("draftLayerB")),
-                s?.let { it.getJSONObject("layerA").tune(it.getJSONArray("layerB")) })
+                s?.let { it.getJSONObject("layerA").tune(it.getJSONArray("layerB")) },o.measurement(rig))
         }
     }.also { require(it.size in 1..100) }
 }

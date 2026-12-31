@@ -21,33 +21,36 @@ import kotlin.math.*
 fun Loops(m:LabModel,ms:Boolean) {
     val song=m.song ?: return
     if(m.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if(m.axis<0 || m.scanning) m.songs.forEachIndexed { i,s ->
-        TextButton(onClick={ m.play(s,-1) },modifier=Modifier.fillMaxWidth()) {
+    if(m.axis<0 || m.scanning) Row(Modifier.fillMaxWidth()) { m.songs.forEachIndexed { i,s ->
+        TextButton(onClick={ m.play(s,-1) },modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)) {
             Text("0${i+1}    "+s.name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,
                 color=if(s.uri==song.uri) MaterialTheme.colorScheme.primary else Color.LightGray)
             Text(if(s.clips.isNotEmpty()) "✓" else if(m.scanning) "…" else if(ms) "Lagu penuh" else "Whole")
         }
     }
+    }
     if(m.scanning || m.songs.none { it.clips.isNotEmpty() }) return
     val names=listOf("Bass","Body",if(ms) "Vokal" else "Vocal","Treble","Full")
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        names.forEachIndexed { i,name ->
+        listOf(4,0,1,2,3).forEach { i ->
+            val name=names[i]
             if(i!=1 || m.body || m.gains[1]!=0f) FilterChip(selected=m.axis==i,onClick={m.play(m.ranked(i).first(),i)},label={ Text(name) })
         }
     }
     if(m.axis<0) return
-    m.ranked(m.axis).forEachIndexed { i,s ->
+    Row(Modifier.fillMaxWidth()) { m.ranked(m.axis).forEachIndexed { i,s ->
         val t=s.clips[m.axis].start/1000
-        TextButton(onClick={m.play(s,m.axis)},modifier=Modifier.fillMaxWidth()) {
+        TextButton(onClick={m.play(s,m.axis)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(3.dp)) {
             Text("#${i+1}    ${t/60}:${(t%60).toString().padStart(2,'0')}    "+s.name,
                 color=if(song.uri==s.uri) MaterialTheme.colorScheme.primary else Color.LightGray,
                 maxLines=1,overflow=TextOverflow.Ellipsis)
         }
     }
-    Row(verticalAlignment=Alignment.CenterVertically) {
-        TextButton(onClick={m.play(song,m.axis,m.offset-5000)}) { Text("−5 s") }
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
+        TextButton(onClick={m.play(song,m.axis,m.offset-4000)}) { Text("−4 s") }
         Text("${m.offset/1000}s")
-        TextButton(onClick={m.play(song,m.axis,m.offset+5000)}) { Text("+5 s") }
+        TextButton(onClick={m.play(song,m.axis,m.offset+4000)}) { Text("+4 s") }
         TextButton(onClick={m.play(song,-1)}) { Text(if(ms) "Lagu penuh" else "Whole song") }
     }
 }
@@ -101,6 +104,7 @@ fun StudioPanel(m:LabModel,tab:Int,ms:Boolean,back:()->Unit) {
                     Text(item.name+"  ·  "+item.rig+"  ·  ${item.base.size} PEQ"+if(item.saved!=null) "  ✓" else "")
                 })
             }
+            ProfileChart(p,Listen.TUNED,ms)
             p.base.forEach { Text("${it.kind}   ${it.hz.roundToInt()} Hz   ${it.db} dB   Q ${it.q}") }
             Button(onClick={export("PEQ",p.apo())}) { Text(if(ms) "Eksport PEQ · APO" else "Export PEQ · APO") }
             HorizontalDivider()
@@ -134,7 +138,32 @@ fun StudioPanel(m:LabModel,tab:Int,ms:Boolean,back:()->Unit) {
                 Text(if(ms) "Sahkan tuning di Laras untuk mula." else "Confirm a tuning in Tune to begin.")
                 return
             }
+            val smoothed=remember(t) { smoothTarget(t) }
+            val ref=remember(rigChoice) { m.reference(rigChoice) }
+            val target=remember(ref,smoothed) { ref.mapIndexed { i,v -> v+smoothed[i] } }
+            var full by remember(rigChoice) { mutableStateOf(false) }
+            var original by remember { mutableStateOf(false) }
+            var tuned by remember { mutableStateOf(false) }
             Graph(t.bands())
+            if(ref.isNotEmpty()) Choices(listOf("Delta vs IEF 2025",if(ms) "FR Penuh" else "Full FR"),if(full) 1 else 0) { full=it==1 }
+            if(full) {
+                val overlays=mutableListOf<Pair<String,List<Double?>>>("My Sound" to target,"IEF 2025" to ref)
+                if(p.rig==rigChoice && p.measured.isNotEmpty()) {
+                    Row {
+                        FilterChip(selected=original,onClick={original=!original},label={Text(if(ms) "Asal IEM" else "Original")})
+                        FilterChip(selected=tuned,onClick={tuned=!tuned},label={Text(if(ms) "Talaan IEM" else "Tuned")})
+                    }
+                    if(original) overlays.add(p.name to p.measured)
+                    if(tuned) {
+                        val eq=anchor(delta(p.audition(Listen.TUNED)))
+                        overlays.add("EQ" to p.measured.mapIndexed { i,d -> d?.plus(eq[i]) })
+                    }
+                }
+                ResponseChart(overlays)
+            } else ResponseChart(listOf("Δ My Sound" to smoothed))
+            if(target.isNotEmpty()) Button(onClick={export("MySound-$rigChoice",targetText(target))}) {
+                Text(if(ms) "Eksport sasaran · Smooth" else "Export target · Smooth")
+            }
             listOf("Bass","Body",if(ms) "Vokal" else "Vocal","Treble").forEachIndexed { i,label ->
                 Text("%s     %+.2f dB".format(label,t.gains[i]))
             }
@@ -153,7 +182,7 @@ fun StudioPanel(m:LabModel,tab:Int,ms:Boolean,back:()->Unit) {
 
 @androidx.media3.common.util.UnstableApi
 @Composable
-fun Peaks(m:LabModel,ms:Boolean) {
+fun Peaks(m:LabModel,ms:Boolean,local:(Band)->Unit) {
     val t=m.profile.draft
     Text(if(ms) "Laras frekuensi, gain dan Q  ·  ${t.peaks.size}/10" else "Adjust frequency, gain and Q  ·  ${t.peaks.size}/10")
     t.peaks.forEachIndexed { i,b ->
@@ -163,17 +192,18 @@ fun Peaks(m:LabModel,ms:Boolean) {
         Surface(shape=MaterialTheme.shapes.large) {
             Column(Modifier.padding(14.dp)) {
                 Text("${b.hz.roundToInt()} Hz     ${b.db} dB     Q ${b.q}")
-                Slider(value=log2(b.hz).toFloat(),valueRange=log2(20f)..log2(20000f),
-                    onValueChange={replace(b.copy(hz=round(2.0.pow(it.toDouble())).coerceIn(20.0,20000.0),verified=false))})
-                Slider(value=b.db.toFloat(),valueRange=minOf(-12f,b.db.toFloat())..maxOf(4f,b.db.toFloat()),
+                Slider(value=log2(b.hz).toFloat(),valueRange=log2(20f)..log2(16000f),
+                    onValueChange={replace(b.copy(hz=round(2.0.pow(it.toDouble())).coerceIn(20.0,16000.0),verified=false))})
+                Slider(value=b.db.toFloat(),valueRange=if(b.db<0) -8f..-1f else 1f..4f,
                     onValueChange={replace(b.copy(db=round(it*4.0)/4,verified=false))})
-                Slider(value=b.q.toFloat(),valueRange=0.1f..maxOf(10f,b.q.toFloat()),
+                Slider(value=b.q.toFloat(),valueRange=if(b.db<0) 3f..10f else 2f..5f,
                     onValueChange={replace(b.copy(q=round(it*10.0)/10,verified=false))})
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     if(b.hz>=6000 && b.db<0) {
                         Checkbox(b.verified,{replace(b.copy(verified=it))})
                         Text("Re-seat ✓")
                     }
+                    TextButton(onClick={local(b)}) { Text("Sweep") }
                     TextButton(onClick={m.edit(t.copy(peaks=t.peaks.filterIndexed { j,_ -> j!=i }))}) {
                         Text(if(ms) "Buang" else "Remove")
                     }
@@ -181,7 +211,7 @@ fun Peaks(m:LabModel,ms:Boolean) {
             }
         }
     }
-    TextButton(enabled=t.peaks.size<10,onClick={m.edit(t.copy(peaks=t.peaks+Band(6500.0,-2.0,4.0)))}) { Text("+ Peak / Dip") }
+
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -205,7 +235,9 @@ fun WorkflowSheet(m:LabModel,ms:Boolean,sheet:String,close:()->Unit) {
         else -> if(ms) "Sahkan Bunyi" else "Confirm Sound"
     }
     ModalBottomSheet(onDismissRequest=close,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=8.dp),
+        Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=8.dp)) {
+            if(m.testing) Button(onClick={m.stopTone()},modifier=Modifier.fillMaxWidth()) { Text(if(ms) "Henti nada" else "Stop tone") }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text(title,Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
@@ -221,10 +253,10 @@ fun WorkflowSheet(m:LabModel,ms:Boolean,sheet:String,close:()->Unit) {
                 Text(if(ms) "Sandaran profil" else "Profile backup")
                 TextButton(onClick={json.launch(arrayOf("*/*"))}) { Text("Import JSON · v2.5 / Lab") }
                 TextButton(onClick={download("Lab",backup(m.profiles));close()}) { Text(if(ms) "Eksport Lab" else "Export Lab") }
-                Text("Bijak Laras Lab 0.2.1   ·   Kotlin + Rust")
+                Text("Bijak Laras Lab 0.3   ·   Kotlin + Rust")
             } else {
                 Text(p.name+"   ·   "+p.rig)
-                if(m.song!=null) Button(onClick={if(m.playing) m.player.pause() else m.player.play()},enabled=!m.failed) {
+                if(m.song!=null) Button(onClick={m.stopTone();if(m.playing) m.player.pause() else m.player.play()},enabled=!m.failed) {
                     Text(if(m.playing) (if(ms) "Jeda" else "Pause") else if(ms) "Main" else "Play")
                 }
                 if(sheet=="peaks") {
@@ -232,7 +264,7 @@ fun WorkflowSheet(m:LabModel,ms:Boolean,sheet:String,close:()->Unit) {
                         Text(if(ms) "Dengar dengan Peak & Dip" else "Listen with Peak & Dip",Modifier.weight(1f))
                         Switch(m.mode==Listen.TUNED,{m.audition(if(it) Listen.TUNED else Listen.NO_PEAKS)})
                     }
-                    Peaks(m,ms)
+                    SweepPanel(m,ms)
                     Button(onClick=close,modifier=Modifier.fillMaxWidth()) { Text(if(ms) "Kembali ke Laras" else "Back to Tune") }
                 } else {
                     val titles=if(ms) listOf("Asal","Asas","Talaan") else listOf("Original","Base","Tuned")
@@ -242,8 +274,26 @@ fun WorkflowSheet(m:LabModel,ms:Boolean,sheet:String,close:()->Unit) {
                                 onClick={m.audition(mode)},label={Text(titles[i])})
                         }
                     }
-                    Text(if(ms) "Preamp sama. Kelantangan mungkin berbeza." else "Fixed preamp. Loudness may differ.")
-                    Graph(p.audition(m.mode))
+                    var match by remember { mutableIntStateOf(0) }
+                    var manual by remember { mutableFloatStateOf(0f) }
+                    val level=remember { m.player.volume }
+                    val gains=remember(p,m.song) { matchGains(p,m.song?.spectrum.orEmpty()) }
+                    DisposableEffect(Unit) { onDispose { m.player.volume=level } }
+                    LaunchedEffect(match,manual,m.mode,gains) {
+                        val trim=when(match) {
+                            0 -> gains[m.mode.ordinal.coerceAtMost(2)]
+                            1 -> 1f
+                            else -> 10f.pow((if(m.mode==Listen.TUNED) min(0f,manual) else min(0f,-manual))/20)
+                        }
+                        m.player.volume=level*trim
+                    }
+                    Text(if(ms) "Padanan kelantangan" else "Loudness matching")
+                    Choices(listOf("Auto","Off","Manual"),match) { match=it }
+                    if(match==2) {
+                        Text("%+.1f dB".format(manual))
+                        Slider(manual,{manual=round(it*10)/10},valueRange=-6f..6f)
+                    }
+                    ProfileChart(p,m.mode,ms)
                     if(m.mode==Listen.TUNED) {
                         Text(if(ms) "Simpan talaan ini untuk My Sound" else "Save this tuning for My Sound")
                         if(p.saved!=null) Text(if(ms) "Menggantikan pengesahan terakhir untuk IEM ini." else "Replaces the last confirmation for this IEM.")
@@ -255,6 +305,7 @@ fun WorkflowSheet(m:LabModel,ms:Boolean,sheet:String,close:()->Unit) {
                 }
             }
             Spacer(Modifier.height(16.dp))
+        }
         }
     }
 }

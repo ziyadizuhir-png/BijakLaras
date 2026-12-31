@@ -14,6 +14,7 @@ class Curve(text:String) {
         require(points.size>=20 && points.first().first<=40 && points.last().first>=8000)
         require(points.zipWithNext().all { (x,y) -> y.first>x.first && y.first/x.first<=1.6 })
     }
+    fun measured(hz:Double)=if(hz in points.first().first..points.last().first) at(hz) else null
     fun at(hz:Double):Double {
         val i=points.binarySearchBy(hz) { it.first }
         if(i>=0) return points[i].second

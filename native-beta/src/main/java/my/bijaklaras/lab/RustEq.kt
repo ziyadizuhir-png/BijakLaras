@@ -26,6 +26,8 @@ class RustEq : BaseAudioProcessor() {
     @Volatile private var current = Snapshot(Profile("Lab",rigs.first()),Listen.TUNED)
     private var previous = current
     fun applyProfile(p:Profile,mode:Listen) { current = Snapshot(p,mode) }
+    @Volatile var probe:Probe?=null
+    private var synth=Synth()
     private val history = ByteBuffer.allocateDirect(216 * 8)
 
     private external fun render(
@@ -40,6 +42,7 @@ class RustEq : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
+        synth=Synth()
         for (i in 0 until 216) history.putDouble(i * 8, 0.0)
     }
 
@@ -48,6 +51,10 @@ class RustEq : BaseAudioProcessor() {
         if (bytes == 0) return
         val output = replaceOutputBuffer(bytes)
         output.put(input)
+        probe?.let {
+            check(inputAudioFormat.channelCount==2)
+            synth.fill(output,bytes,inputAudioFormat.sampleRate,it)
+        }
         val snapshot = current
         if(previous.bands != snapshot.bands) {
             // A new Fc or Q must not inherit another filter's recursive state.

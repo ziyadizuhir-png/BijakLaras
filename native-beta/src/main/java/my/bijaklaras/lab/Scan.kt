@@ -7,7 +7,7 @@ import android.provider.OpenableColumns
 import java.nio.ByteOrder
 import kotlinx.coroutines.*
 
-data class Song(val uri:Uri,val name:String,val clips:List<Clip> = emptyList(),val length:Long=0)
+data class Song(val uri:Uri,val name:String,val clips:List<Clip> = emptyList(),val length:Long=0,val spectrum:List<Double> = emptyList())
 fun Context.label(uri:Uri) = runCatching {
     contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
         if(it.moveToFirst()) it.getString(0) else null
@@ -71,7 +71,7 @@ suspend fun Context.scan(song:Song):Song {
                 if(info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
                 require(samples<=rate*3600L)
             }
-            return song.copy(clips=rank!!.clips(),length=samples*1000/rate)
+            return song.copy(clips=rank!!.clips(),length=samples*1000/rate,spectrum=rank!!.total.toList())
         } finally { decoder.release() }
     } finally { source.release() }
 }

@@ -7,6 +7,8 @@ data class Clip(val start:Long,val score:Double)
 // One 2048-sample Hann spectrum per half second. Retain only five scores per frame.
 class Rank(private val rate:Int) {
     private val n=2048
+    val total=DoubleArray(gridHz.size)
+    private val bins=IntArray(n/2) { i -> (48*log2(max(1.0,i*rate.toDouble()/n/20))).roundToInt().coerceAtMost(total.lastIndex) }
     private val window=DoubleArray(n) { 0.5-0.5*cos(2*PI*it/n) }
     private val re=DoubleArray(n)
     private val im=DoubleArray(n)
@@ -41,6 +43,7 @@ class Rank(private val rate:Int) {
         val power=DoubleArray(4)
         for(i in 1 until n/2) {
             val hz=i*rate/n
+            if(hz in 20..20000) total[bins[i]]+=re[i]*re[i]+im[i]*im[i]
             if(hz !in 25..14000) continue
             val b=when { hz<150 -> 0; hz<500 -> 1; hz<4000 -> 2; else -> 3 }
             power[b]+=re[i]*re[i]+im[i]*im[i]

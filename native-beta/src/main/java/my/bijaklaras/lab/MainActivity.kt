@@ -47,7 +47,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import java.util.Locale
-import kotlin.math.round
+import kotlin.math.*
 
 private val ice = Color(0xffa7ceff)
 private val paper = Color(0xfff5f4ee)
@@ -58,17 +58,17 @@ private val muted = Color(0xffb2bdcc)
 @UnstableApi
 class LabModel(app: Application) : AndroidViewModel(app) {
     private val eq = RustEq()
-    private val factory = object : DefaultRenderersFactory(app) {
+    private fun renderer(processor:RustEq,context:Context=getApplication<Application>()) = object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
             enableAudioTrackPlaybackParams: Boolean): AudioSink =
             DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(false)
-                .setAudioProcessors(arrayOf(eq)).build()
+                .setAudioProcessors(arrayOf(processor)).build()
     }
     var failed by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var title by mutableStateOf("")
-    val player = ExoPlayer.Builder(app, factory).build().apply {
+    val player = ExoPlayer.Builder(app, renderer(eq)).build().apply {
         setAudioAttributes(AudioAttributes.DEFAULT, true)
         setHandleAudioBecomingNoisy(true)
         repeatMode = Player.REPEAT_MODE_ONE
@@ -81,6 +81,47 @@ class LabModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
+    private val toneEq=RustEq()
+    var testing by mutableStateOf(false)
+        private set
+    private val tone=ExoPlayer.Builder(app,renderer(toneEq)).build().apply {
+        setAudioAttributes(AudioAttributes.DEFAULT,true)
+        setHandleAudioBecomingNoisy(true)
+        addListener(object:Player.Listener {
+            override fun onPlayerError(error:PlaybackException) { stopTone(); message="Sweep ✕" }
+            override fun onEvents(player:Player,events:Player.Events) {
+                if(testing && (!player.playWhenReady || player.playbackState==Player.STATE_ENDED ||
+                    player.playbackSuppressionReason!=Player.PLAYBACK_SUPPRESSION_REASON_NONE)) stopTone()
+            }
+        })
+    }
+    fun startTone(probe:Probe) {
+        player.pause()
+        toneEq.probe=probe
+        toneEq.applyProfile(profile,mode)
+        tone.volume=player.volume
+        tone.setMediaSource(androidx.media3.exoplayer.source.SilenceMediaSource.Factory().setDurationUs(100_000_000L).createMediaSource())
+        tone.prepare()
+        testing=true
+        tone.play()
+    }
+    fun adjust(probe:Probe) { if(testing) toneEq.probe=probe }
+    fun stopTone() {
+        if(!testing) return
+        testing=false
+        tone.pause()
+        tone.stop()
+        toneEq.probe=null
+    }
+    private val targets=mutableMapOf<String,List<Double>>()
+    fun reference(rig:String):List<Double> {
+        if(rig=="OTHER") return emptyList()
+        return targets.getOrPut(rig) {
+            val suffix=if(rig==rigs.first()) "5128" else "711"
+            val c=getApplication<Application>().assets.open("ief-preference-2025-$suffix.txt").bufferedReader().use { Curve(it.readText()) }
+            gridHz.map { c.at(it)-c.at(1000.0) }
+        }
+    }
     private val prefs=app.getSharedPreferences("studio",Context.MODE_PRIVATE)
     var profiles by mutableStateOf(prefs.getString("profiles",null)?.let { restore(it) }
         ?: listOf(Profile("Lab",rigs.first())))
@@ -104,6 +145,7 @@ class LabModel(app: Application) : AndroidViewModel(app) {
     fun audition(choice:Listen) {
         mode=choice
         eq.applyProfile(profile,choice)
+        toneEq.applyProfile(profile,choice)
     }
     fun restoreAudio() = audition(if(enabled) Listen.TUNED else Listen.ORIGINAL)
     init { restoreAudio() }
@@ -121,6 +163,7 @@ class LabModel(app: Application) : AndroidViewModel(app) {
     fun edit(t:Tune) {
         profiles=profiles.toMutableList().apply { set(index,profile.copy(draft=t)) }
         eq.applyProfile(profile,mode)
+        toneEq.applyProfile(profile,mode)
         saveJob?.cancel()
         saveJob=viewModelScope.launch { delay(400); save() }
     }
@@ -164,7 +207,8 @@ class LabModel(app: Application) : AndroidViewModel(app) {
                         val (name,rig)=fr
                         val file="ief-preference-2025-"+(if(rig==rigs.first()) "5128" else "711")+".txt"
                         val target=ctx.assets.open(file).bufferedReader().use { Curve(it.readText()) }
-                        listOf(Profile(name,rig,fit(Curve(text),target)))
+                        val curve=Curve(text)
+                        listOf(Profile(name,rig,fit(curve,target),measured=curveSamples(curve)))
                     }
                 }
                 add(items)
@@ -216,7 +260,7 @@ class LabModel(app: Application) : AndroidViewModel(app) {
         player.prepare()
         if(resume) player.play()
     }
-    override fun onCleared() { player.release() }
+    override fun onCleared() { testing=false; tone.release(); player.release() }
 }
 
 @UnstableApi
@@ -231,6 +275,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     override fun onStop() {
+        model.stopTone()
         if (!isChangingConfigurations) model.player.pause()
         model.save()
         super.onStop()
@@ -261,9 +306,9 @@ private fun Lab(model: LabModel) {
     val tabs=listOf(if(ms) "Laras" else "Tune","IEM","My Sound")
     val profile=model.profile
     val body=model.body || model.gains[1]!=0f
-    fun close() { model.restoreAudio(); sheet="" }
+    fun close() { model.stopTone(); model.restoreAudio(); sheet="" }
     BackHandler(enabled=sheet.isEmpty() && tab!=0) { tab=0 }
-    DisposableEffect(model) { onDispose { model.restoreAudio() } }
+    DisposableEffect(model) { onDispose { model.stopTone(); model.restoreAudio() } }
     Column(Modifier.fillMaxSize().background(night).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
             Row(Modifier.weight(1f).clickable { tab=1 }.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -299,10 +344,21 @@ private fun Lab(model: LabModel) {
                         if(duration>0) {
                             Row(verticalAlignment=Alignment.CenterVertically) {
                                 Text(clock(position),fontSize=12.sp)
-                                Slider(value=dragging ?: (position.toFloat()/duration).coerceIn(0f,1f),modifier=Modifier.weight(1f).padding(horizontal=8.dp),
+                                Box(Modifier.weight(1f).padding(horizontal=8.dp),contentAlignment=Alignment.Center) {
+                                Canvas(Modifier.fillMaxWidth().height(42.dp)) {
+                                    val progress=dragging ?: (position.toFloat()/duration).coerceIn(0f,1f)
+                                    for(i in 0..53) {
+                                        val h=(1.4+2.8*sin(i*0.27).pow(2)+1.5*abs(cos(i*0.63))).roundToInt()
+                                        val head=(progress*53).roundToInt()
+                                        for(j in -h..h) drawCircle(if(i==head) Color(0xff3374bd) else night.copy(alpha=if(i<head) 1f else 0.38f),
+                                            size.width/170,Offset(size.width*(i+0.5f)/54,size.height/2+j*size.height/13))
+                                    }
+                                }
+                                Slider(value=dragging ?: (position.toFloat()/duration).coerceIn(0f,1f),modifier=Modifier.fillMaxWidth(),
                                     onValueChange={ dragging=it },onValueChangeFinished={
                                         dragging?.let { player.seekTo((it*duration).toLong()) }; dragging=null
-                                    },colors=SliderDefaults.colors(thumbColor=night,activeTrackColor=night))
+                                    },colors=SliderDefaults.colors(thumbColor=Color.Transparent,activeTrackColor=Color.Transparent,inactiveTrackColor=Color.Transparent))
+                                }
                                 Text(clock(duration),fontSize=12.sp)
                             }
                         }
