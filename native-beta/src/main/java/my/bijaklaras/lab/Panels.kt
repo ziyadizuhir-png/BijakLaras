@@ -21,7 +21,7 @@ import kotlin.math.*
 fun Loops(m:LabModel,ms:Boolean) {
     val song=m.song ?: return
     if(m.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
-    m.songs.forEachIndexed { i,s ->
+    if(m.axis<0 || m.scanning) m.songs.forEachIndexed { i,s ->
         TextButton(onClick={ m.play(s,-1) },modifier=Modifier.fillMaxWidth()) {
             Text("0${i+1}    "+s.name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,
                 color=if(s.uri==song.uri) MaterialTheme.colorScheme.primary else Color.LightGray)
@@ -32,13 +32,13 @@ fun Loops(m:LabModel,ms:Boolean) {
     val names=listOf("Bass","Body",if(ms) "Vokal" else "Vocal","Treble","Full")
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         names.forEachIndexed { i,name ->
-            FilterChip(selected=m.axis==i,onClick={m.play(m.ranked(i).first(),i)},label={ Text(name) })
+            if(i!=1 || m.body || m.gains[1]!=0f) FilterChip(selected=m.axis==i,onClick={m.play(m.ranked(i).first(),i)},label={ Text(name) })
         }
     }
     if(m.axis<0) return
     m.ranked(m.axis).forEachIndexed { i,s ->
         val t=s.clips[m.axis].start/1000
-        TextButton(onClick={m.play(s,m.axis)}) {
+        TextButton(onClick={m.play(s,m.axis)},modifier=Modifier.fillMaxWidth()) {
             Text("#${i+1}    ${t/60}:${(t%60).toString().padStart(2,'0')}    "+s.name,
                 color=if(song.uri==s.uri) MaterialTheme.colorScheme.primary else Color.LightGray,
                 maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -94,10 +94,10 @@ fun StudioPanel(m:LabModel,tab:Int,ms:Boolean,back:()->Unit) {
         if(Build.VERSION.SDK_INT>=29) m.write() else save.launch(filename)
     }
     when(tab) {
-        0 -> Graph(if(m.enabled) p.base+p.draft.bands() else emptyList())
+        0 -> Unit
         1 -> {
             m.profiles.forEachIndexed { i,item ->
-                FilterChip(selected=i==m.index,onClick={m.select(i)},label={
+                FilterChip(selected=i==m.index,onClick={m.select(i);back()},label={
                     Text(item.name+"  ·  "+item.rig+"  ·  ${item.base.size} PEQ"+if(item.saved!=null) "  ✓" else "")
                 })
             }
@@ -124,8 +124,12 @@ fun StudioPanel(m:LabModel,tab:Int,ms:Boolean,back:()->Unit) {
             }
         }
         else -> {
-            val (count,t)=personal(m.profiles,p.rig)
-            Text("$count IEM    /    ${p.rig}    ·    LAB")
+            var rigChoice by remember(p.rig) { mutableStateOf(p.rig) }
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                rigs.forEach { r -> FilterChip(selected=rigChoice==r,onClick={rigChoice=r},label={Text(r)}) }
+            }
+            val (count,t)=personal(m.profiles,rigChoice)
+            Text("$count IEM    /    ${rigChoice}    ·    LAB")
             if(count==0) {
                 Text(if(ms) "Sahkan tuning di Laras untuk mula." else "Confirm a tuning in Tune to begin.")
                 return
@@ -137,10 +141,10 @@ fun StudioPanel(m:LabModel,tab:Int,ms:Boolean,back:()->Unit) {
             Text(if(ms) "Purata profil disahkan. Peak bersama perlu 2 IEM dalam 1/6 oktaf dan semakan semula bagi ≥6 kHz."
                 else "Confirmed profile average. Shared cuts need 2 IEMs within 1/6 octave and re-seat at ≥6 kHz.")
             t.peaks.forEach { Text("Peak   ${it.hz.roundToInt()} Hz   ${it.db} dB") }
-            Button(onClick={m.edit(p.draft.copy(gains=t.gains));back()}) {
+            Button(enabled=rigChoice==p.rig,onClick={m.edit(p.draft.copy(gains=t.gains));back()}) {
                 Text(if(ms) "Guna 4 slider pada draf" else "Apply four sliders to draft")
             }
-            TextButton(onClick={export("MySound",Profile("My Sound",p.rig,draft=t).apo())}) {
+            TextButton(onClick={export("MySound",Profile("My Sound",rigChoice,draft=t).apo())}) {
                 Text(if(ms) "Eksport Δ My Sound · APO" else "Export My Sound delta · APO")
             }
         }
@@ -151,7 +155,7 @@ fun StudioPanel(m:LabModel,tab:Int,ms:Boolean,back:()->Unit) {
 @Composable
 fun Peaks(m:LabModel,ms:Boolean) {
     val t=m.profile.draft
-    Text("Peak / Dip    ·    ${t.peaks.size} / 10")
+    Text(if(ms) "Laras frekuensi, gain dan Q  ·  ${t.peaks.size}/10" else "Adjust frequency, gain and Q  ·  ${t.peaks.size}/10")
     t.peaks.forEachIndexed { i,b ->
         fun replace(next:Band) {
             m.edit(t.copy(peaks=t.peaks.toMutableList().apply { set(i,next) }))
@@ -178,4 +182,79 @@ fun Peaks(m:LabModel,ms:Boolean) {
         }
     }
     TextButton(enabled=t.peaks.size<10,onClick={m.edit(t.copy(peaks=t.peaks+Band(6500.0,-2.0,4.0)))}) { Text("+ Peak / Dip") }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@androidx.media3.common.util.UnstableApi
+@Composable
+fun WorkflowSheet(m:LabModel,ms:Boolean,sheet:String,close:()->Unit) {
+    val p=m.profile
+    val save=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) {
+        if(it!=null) m.write(it) else m.pending=null
+    }
+    fun download(key:String,content:String) {
+        val ext=if(key=="Lab") "json" else "txt"
+        val name="BijakLaras-$key-${System.currentTimeMillis()}.$ext"
+        m.pending=name to content
+        if(Build.VERSION.SDK_INT>=29) m.write() else save.launch(name)
+    }
+    val json=rememberLauncherForActivityResult(OpenDocument()) { if(it!=null) { close();m.read(it,null) } }
+    val title=when(sheet) {
+        "settings" -> if(ms) "Tetapan" else "Settings"
+        "peaks" -> "Peak & Dip"
+        else -> if(ms) "Sahkan Bunyi" else "Confirm Sound"
+    }
+    ModalBottomSheet(onDismissRequest=close,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=8.dp),
+            verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(title,Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
+                TextButton(onClick=close) { Text(if(ms) "Tutup" else "Close") }
+            }
+            if(sheet=="settings") {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text(if(ms) "Papar slider Body" else "Show Body slider",Modifier.weight(1f))
+                    Switch(m.body,{m.body=it;m.save()})
+                }
+                if(m.gains[1]!=0f && !m.body) Text(if(ms) "Body kekal kelihatan sehingga kembali ke 0 dB." else "Body remains visible until reset to 0 dB.")
+                HorizontalDivider()
+                Text(if(ms) "Sandaran profil" else "Profile backup")
+                TextButton(onClick={json.launch(arrayOf("*/*"))}) { Text("Import JSON · v2.5 / Lab") }
+                TextButton(onClick={download("Lab",backup(m.profiles));close()}) { Text(if(ms) "Eksport Lab" else "Export Lab") }
+                Text("Bijak Laras Lab 0.2.1   ·   Kotlin + Rust")
+            } else {
+                Text(p.name+"   ·   "+p.rig)
+                if(m.song!=null) Button(onClick={if(m.playing) m.player.pause() else m.player.play()},enabled=!m.failed) {
+                    Text(if(m.playing) (if(ms) "Jeda" else "Pause") else if(ms) "Main" else "Play")
+                }
+                if(sheet=="peaks") {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text(if(ms) "Dengar dengan Peak & Dip" else "Listen with Peak & Dip",Modifier.weight(1f))
+                        Switch(m.mode==Listen.TUNED,{m.audition(if(it) Listen.TUNED else Listen.NO_PEAKS)})
+                    }
+                    Peaks(m,ms)
+                    Button(onClick=close,modifier=Modifier.fillMaxWidth()) { Text(if(ms) "Kembali ke Laras" else "Back to Tune") }
+                } else {
+                    val titles=if(ms) listOf("Asal","Asas","Talaan") else listOf("Original","Base","Tuned")
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        listOf(Listen.ORIGINAL,Listen.BASE,Listen.TUNED).forEachIndexed { i,mode ->
+                            FilterChip(selected=m.mode==mode,enabled=mode!=Listen.BASE || p.base.isNotEmpty(),
+                                onClick={m.audition(mode)},label={Text(titles[i])})
+                        }
+                    }
+                    Text(if(ms) "Preamp sama. Kelantangan mungkin berbeza." else "Fixed preamp. Loudness may differ.")
+                    Graph(p.audition(m.mode))
+                    if(m.mode==Listen.TUNED) {
+                        Text(if(ms) "Simpan talaan ini untuk My Sound" else "Save this tuning for My Sound")
+                        if(p.saved!=null) Text(if(ms) "Menggantikan pengesahan terakhir untuk IEM ini." else "Replaces the last confirmation for this IEM.")
+                        Button(onClick={m.confirm();close()},modifier=Modifier.fillMaxWidth()) { Text(if(ms) "Simpan sesi" else "Save session") }
+                        TextButton(onClick={download("PEQ",p.apo());close()}) { Text(if(ms) "Eksport PEQ · APO" else "Export PEQ · APO") }
+                    } else {
+                        TextButton(onClick={m.audition(Listen.TUNED)}) { Text(if(ms) "Kembali ke Talaan untuk simpan" else "Return to Tuned to save") }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
 }

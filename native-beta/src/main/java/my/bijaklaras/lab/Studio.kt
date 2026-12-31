@@ -106,3 +106,20 @@ fun personal(all:List<Profile>,rig:String):Pair<Int,Tune> {
     }
     return votes.size to Tune(List(4) { i -> votes.map { it.gains[i] }.average().toFloat() },shared)
 }
+
+enum class Listen { ORIGINAL, BASE, TUNED, NO_PEAKS }
+
+fun Profile.audition(mode:Listen):List<Band> = when(mode) {
+    Listen.ORIGINAL -> emptyList()
+    Listen.BASE -> base
+    Listen.TUNED -> base + draft.bands()
+    Listen.NO_PEAKS -> base + draft.bands().take(4)
+}
+
+// Keep the same bank order, histories and trim when switching preview modes.
+fun Profile.monitor(mode:Listen):Pair<List<Float>,List<Band>> {
+    val macros = if(mode==Listen.TUNED || mode==Listen.NO_PEAKS) draft.gains else flat
+    return macros to extra.mapIndexed { i,b ->
+        if(mode==Listen.TUNED || (mode!=Listen.ORIGINAL && i<base.size)) b else b.copy(db=0.0)
+    }
+}

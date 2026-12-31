@@ -12,19 +12,20 @@ class RustEq : BaseAudioProcessor() {
     init { System.loadLibrary("laras") }
 
     // Immutable gain snapshots cross from Compose to the playback thread.
-    private class Snapshot(p: Profile, on:Boolean) {
-        val gains = if(on) p.draft.gains else flat
+    private class Snapshot(p: Profile, mode:Listen) {
+        private val route=p.monitor(mode)
+        val gains = route.first
         val trim = p.trim
         val bands = p.extra
         val data = ByteBuffer.allocateDirect(20*32).order(java.nio.ByteOrder.nativeOrder()).apply {
-            bands.forEach {
-                putDouble(it.code.toDouble()).putDouble(it.hz).putDouble(it.q).putDouble(if(on) it.db else 0.0)
+            route.second.forEach {
+                putDouble(it.code.toDouble()).putDouble(it.hz).putDouble(it.q).putDouble(it.db)
             }
         }
     }
-    @Volatile private var current = Snapshot(Profile("Lab",rigs.first()),true)
+    @Volatile private var current = Snapshot(Profile("Lab",rigs.first()),Listen.TUNED)
     private var previous = current
-    fun applyProfile(p:Profile,on:Boolean) { current = Snapshot(p,on) }
+    fun applyProfile(p:Profile,mode:Listen) { current = Snapshot(p,mode) }
     private val history = ByteBuffer.allocateDirect(216 * 8)
 
     private external fun render(

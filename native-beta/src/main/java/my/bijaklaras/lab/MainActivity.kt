@@ -1,6 +1,17 @@
 package my.bijaklaras.lab
 
 import androidx.lifecycle.viewModelScope
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import kotlinx.coroutines.*
 import android.app.Application
 import android.content.Context
@@ -40,8 +51,8 @@ import kotlin.math.round
 
 private val ice = Color(0xffa7ceff)
 private val paper = Color(0xfff5f4ee)
-private val night = Color(0xff10141c)
-private val slate = Color(0xff1c2430)
+private val night = Color(0xff0e0f12)
+private val slate = Color(0xff17181d)
 private val muted = Color(0xffb2bdcc)
 
 @UnstableApi
@@ -86,26 +97,36 @@ class LabModel(app: Application) : AndroidViewModel(app) {
     private var job:Job?=null
     private var saveJob:Job?=null
     var pending:Pair<String,String>?=null
-    init { eq.applyProfile(profile,true) }
+    var ms by mutableStateOf(prefs.getBoolean("bm",true))
+    var body by mutableStateOf(prefs.getBoolean("body",false))
+    var mode by mutableStateOf(Listen.TUNED)
+        private set
+    fun audition(choice:Listen) {
+        mode=choice
+        eq.applyProfile(profile,choice)
+    }
+    fun restoreAudio() = audition(if(enabled) Listen.TUNED else Listen.ORIGINAL)
+    init { restoreAudio() }
 
     fun save() {
         saveJob?.cancel()
-        prefs.edit().putString("profiles",backup(profiles)).putInt("active",index).apply()
+        prefs.edit().putBoolean("bm",ms).putBoolean("body",body).putString("profiles",backup(profiles)).putInt("active",index).apply()
     }
     fun select(i:Int) {
         player.pause()
         index=i
-        eq.applyProfile(profile,enabled)
+        restoreAudio()
         save()
     }
     fun edit(t:Tune) {
         profiles=profiles.toMutableList().apply { set(index,profile.copy(draft=t)) }
-        eq.applyProfile(profile,enabled)
+        eq.applyProfile(profile,mode)
         saveJob?.cancel()
         saveJob=viewModelScope.launch { delay(400); save() }
     }
     fun update(newGains:List<Float> = gains,on:Boolean=enabled) {
         enabled=on
+        mode=if(on) Listen.TUNED else Listen.ORIGINAL
         edit(profile.draft.copy(gains=newGains))
     }
     fun confirm() {
@@ -219,11 +240,11 @@ class MainActivity : ComponentActivity() {
 @UnstableApi
 @Composable
 private fun Lab(model: LabModel) {
-    var ms by remember { mutableStateOf(true) }
+    val ms=model.ms
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         if (it.isNotEmpty()) model.load(it)
     }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     val player = model.player
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
@@ -235,77 +256,129 @@ private fun Lab(model: LabModel) {
             kotlinx.coroutines.delay(300)
         }
     }
-    Column(Modifier.fillMaxSize().background(night).safeDrawingPadding()
-        .verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("BIJAK LARAS   /   LAB  0.2", color = ice, fontSize = 12.sp, letterSpacing = 2.sp)
-                Text(listOf(if (ms) "Laras" else "Tune","IEM","My Sound")[tab], color = paper, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-            }
-            TextButton(onClick = { ms = !ms }) { Text(if (ms) "EN" else "BM") }
-        }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            listOf(if(ms) "Laras" else "Tune","IEM","My Sound").forEachIndexed { i,label ->
-                FilterChip(selected=tab==i,onClick={tab=i},label={Text(label)})
-            }
-        }
-        Text(model.profile.name+"   /   "+model.profile.rig,color=ice)
-        if(model.message.isNotEmpty()) TextButton(onClick={ model.message="" }) { Text(model.message+"   ×") }
-        StudioPanel(model,tab,ms) { tab=0 }
-        if(tab!=0) return@Column
-        Surface(shape = MaterialTheme.shapes.extraLarge, color = paper, contentColor = night) {
-            Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                Text("SMART LOOP    /    ${model.songs.size} · 3", fontSize = 11.sp, letterSpacing = 2.sp)
-                Text(model.title.ifEmpty {
-                    if (ms) "Pilih muzik sendiri" else "Choose your music"
-                }, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (duration > 0) {
-                    Slider(value = dragging ?: (position.toFloat()/duration).coerceIn(0f,1f),
-                        onValueChange = { dragging = it },
-                        onValueChangeFinished = {
-                            dragging?.let { player.seekTo((it * duration).toLong()) }
-                            dragging = null
-                        }, colors = SliderDefaults.colors(thumbColor = night, activeTrackColor = night))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = { choose.launch(arrayOf("audio/*")) },
-                        colors = ButtonDefaults.buttonColors(containerColor = night, contentColor = paper)) {
-                        Text(if (ms) "Pilih lagu" else "Open file")
-                    }
-                    Button(onClick = { if (model.playing) player.pause() else player.play() },
-                        enabled = model.title.isNotEmpty() && !model.failed) {
-                        Text(if (model.playing) (if (ms) "Jeda" else "Pause") else (if (ms) "Main" else "Play"))
-                    }
-                }
-                if (model.failed) Text(if (ms) "Gagal main. Cuba fail stereo lain." else "Playback failed. Try another stereo file.")
-            }
-        }
-        Loops(model,ms)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (ms) "Pelarasan EQ" else "Apply EQ", Modifier.weight(1f), color = paper, fontSize = 18.sp)
-            TextButton(onClick = { model.update(flat) }) { Text("Reset") }
-            Switch(checked = model.enabled, onCheckedChange = { model.update(on = it) })
-        }
-        Surface(shape = MaterialTheme.shapes.extraLarge) {
-            Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
-                listOf("Bass", "Body", if (ms) "Vokal" else "Vocal", "Treble").forEachIndexed { i, label ->
-                    val value = model.gains[i]
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-                        Text(listOf("85 Hz","250 Hz · Beta","2 kHz","4.8 kHz")[i],
-                            Modifier.weight(1f).padding(start = 10.dp), color = muted, fontSize = 12.sp)
-                        Text(String.format(Locale.ROOT,"%+.2f dB",value), color = ice)
-                    }
-                    Slider(value = value, enabled = model.enabled, valueRange = ranges[i],
-                        onValueChange = { v ->
-                            model.update(model.gains.toMutableList().apply { this[i] = round(v*4)/4 })
-                        })
+    var sheet by remember { mutableStateOf("") }
+    var volume by remember { mutableFloatStateOf(player.volume) }
+    val tabs=listOf(if(ms) "Laras" else "Tune","IEM","My Sound")
+    val profile=model.profile
+    val body=model.body || model.gains[1]!=0f
+    fun close() { model.restoreAudio(); sheet="" }
+    BackHandler(enabled=sheet.isEmpty() && tab!=0) { tab=0 }
+    DisposableEffect(model) { onDispose { model.restoreAudio() } }
+    Column(Modifier.fillMaxSize().background(night).safeDrawingPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).clickable { tab=1 }.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.bijak_adaptive),null,Modifier.size(42.dp))
+                Column(Modifier.padding(start=6.dp)) {
+                    Text(profile.name,color=paper,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text((if(profile.base.isEmpty()) "EQ" else if(ms) "ASAS" else "BASE")+"  ·  "+profile.rig,color=ice,fontSize=11.sp)
                 }
             }
+            TextButton(onClick={model.ms=!ms;model.save()}) { Text(if(ms) "EN" else "BM") }
+            IconButton(onClick={sheet="settings"},modifier=Modifier.semantics { contentDescription=if(ms) "Tetapan" else "Settings" }) { Text("⚙",fontSize=24.sp,color=paper) }
         }
-        Peaks(model,ms)
-        Button(onClick={ model.confirm() },modifier=Modifier.fillMaxWidth()) { Text(if(ms) "Sahkan untuk My Sound" else "Confirm for My Sound") }
-        Text("Preamp  −${16+model.profile.trim} dB  ·  EQ / Bypass",color=muted)
+        key(tab) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=6.dp),
+            verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            if(model.message.isNotEmpty()) TextButton(onClick={model.message=""}) { Text(model.message+"  ×") }
+            if(tab!=0) Text(tabs[tab],color=paper,fontSize=30.sp,fontWeight=FontWeight.Bold)
+            StudioPanel(model,tab,ms) { tab=0 }
+            if(tab==0) {
+                Surface(shape=MaterialTheme.shapes.extraLarge,color=paper,contentColor=night) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp)) {
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clickable { choose.launch(arrayOf("audio/*")) }.heightIn(min=48.dp)) {
+                                Text("SMART LOOP    ${model.songs.size} / 3   ＋",fontSize=11.sp,letterSpacing=1.sp)
+                                Text(model.title.ifEmpty { if(ms) "Pilih lagu" else "Open music" },fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            }
+                            Button(onClick={if(model.title.isEmpty()) choose.launch(arrayOf("audio/*")) else if(model.playing) player.pause() else player.play()},
+                                enabled=!model.failed,colors=ButtonDefaults.buttonColors(containerColor=night,contentColor=paper)) {
+                                Text(if(model.title.isEmpty()) "+" else if(model.playing) (if(ms) "Jeda" else "Pause") else if(ms) "Main" else "Play")
+                            }
+                        }
+                        if(model.failed) Text(if(ms) "Gagal main. Tekan tajuk untuk tukar lagu." else "Playback failed. Tap title to change track.")
+                        if(duration>0) {
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text(clock(position),fontSize=12.sp)
+                                Slider(value=dragging ?: (position.toFloat()/duration).coerceIn(0f,1f),modifier=Modifier.weight(1f).padding(horizontal=8.dp),
+                                    onValueChange={ dragging=it },onValueChangeFinished={
+                                        dragging?.let { player.seekTo((it*duration).toLong()) }; dragging=null
+                                    },colors=SliderDefaults.colors(thumbColor=night,activeTrackColor=night))
+                                Text(clock(duration),fontSize=12.sp)
+                            }
+                        }
+                    }
+                }
+                if(model.song!=null) Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("Vol",color=muted,fontSize=12.sp)
+                    Slider(value=volume,onValueChange={volume=it; player.volume=it},modifier=Modifier.weight(1f).padding(horizontal=10.dp))
+                    Text("${round(volume*100).toInt()}%",color=muted,fontSize=12.sp)
+                }
+                Loops(model,ms)
+                Surface(shape=MaterialTheme.shapes.extraLarge) {
+                    Column(Modifier.padding(horizontal=16.dp,vertical=8.dp)) {
+                        val labels=listOf("Bass","Body",if(ms) "Vokal" else "Vocal","Treble")
+                        val low=if(ms) listOf("Ringan","Nipis","Santai","Lembut") else listOf("Light","Thin","Relaxed","Smooth")
+                        val high=if(ms) listOf("Padat","Tebal","Dekat","Cerah") else listOf("Punchy","Full","Forward","Bright")
+                        labels.forEachIndexed { i,label ->
+                            if(i!=1 || body) {
+                                val value=model.gains[i]
+                                Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.heightIn(min=34.dp)) {
+                                    Text(label,Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=18.sp)
+                                    Text(if(value==0f) "Neutral" else if(value<0) low[i] else high[i],color=if(value==0f) muted else ice,fontSize=13.sp)
+                                }
+                                val limit=if(value<0) -ranges[i].start else ranges[i].endInclusive
+                                Slider(value=value/limit,enabled=model.enabled,valueRange=-1f..1f,
+                                    modifier=Modifier.semantics { contentDescription=label },
+                                    onValueChange={ v ->
+                                        val gain=v*(if(v<0) -ranges[i].start else ranges[i].endInclusive)
+                                        model.update(model.gains.toMutableList().apply { this[i]=round(gain*4)/4 })
+                                    })
+                                if(i!=3) HorizontalDivider(color=Color.White.copy(alpha=0.09f))
+                            }
+                        }
+                    }
+                }
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("EQ",color=paper)
+                    Switch(model.enabled,{model.update(on=it)},Modifier.padding(horizontal=8.dp))
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick={model.update(flat)}) { Text("Reset") }
+                }
+            }
+        }
+        }
+        if(tab==0) Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick={model.audition(Listen.TUNED);sheet="peaks"},modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(6.dp)) {
+                Text("Peak & Dip"+if(profile.draft.peaks.isEmpty()) "" else " · ${profile.draft.peaks.size}")
+            }
+            Button(onClick={model.audition(Listen.TUNED);sheet="confirm"},modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(6.dp),
+                colors=ButtonDefaults.buttonColors(containerColor=paper,contentColor=night)) { Text(if(ms) "Sahkan Bunyi" else "Confirm Sound") }
+        }
+        HorizontalDivider(color=slate)
+        Row(Modifier.fillMaxWidth()) {
+            tabs.forEachIndexed { i,label ->
+                val ink=if(i==tab) ice else muted
+                Column(Modifier.weight(1f).clickable { tab=i }.padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Canvas(Modifier.size(22.dp)) {
+                        val w=size.width
+                        for(j in 0..2) {
+                            val y=w*(0.22f+j*0.28f)
+                            if(i==0) {
+                                drawLine(ink,Offset(0f,y),Offset(w,y),1.6.dp.toPx(),StrokeCap.Round)
+                                drawCircle(ink,2.5.dp.toPx(),Offset(w*listOf(0.3f,0.7f,0.45f)[j],y))
+                            } else if(i==2) for(k in 0..6) drawCircle(ink,1.1.dp.toPx(),Offset(k*w/6,y+0.10f*w*kotlin.math.sin(k.toFloat())))
+                        }
+                        if(i==1) {
+                            drawArc(ink,180f,180f,false,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                            for(x in listOf(0.08f,0.92f)) drawLine(ink,Offset(x*w,w/2),Offset(x*w,w*0.83f),4.dp.toPx(),StrokeCap.Round)
+                        }
+                    }
+                    Text(label,color=ink,fontSize=12.sp)
+                }
+            }
+        }
     }
+    if(sheet.isNotEmpty()) WorkflowSheet(model,ms,sheet,::close)
 }
+
+private fun clock(time:Long)=String.format(Locale.ROOT,"%d:%02d",time/60000,time/1000%60)
