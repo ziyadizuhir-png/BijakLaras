@@ -25,9 +25,19 @@ class ExperienceTest {
     @Test fun glideAndMarkers() {
         assertEquals(8000.0,sweepHz(4000.0,10.0,12000.0),0.01)
         assertEquals(12000.0,sweepHz(4000.0,30.0,12000.0),0.01)
-        assertEquals(6.0,markedBand(5500.0,6000.0,6500.0,false).q,0.01)
+        assertEquals(5.3,markedBand(5500.0,6000.0,6500.0,false).q,0.01)
         assertEquals(5.0,markedBand(5500.0,6000.0,6500.0,true).q,0.01)
         assertTrue(runCatching {markedBand(200.0,100.0,300.0,false)}.isFailure)
+    }
+    @Test fun stableMarkers() {
+        // Reference evaluateStartTopEndMarkers at db955e9.
+        assertEquals(5.4,markedBand(6500.0,6000.0,5500.0,false,48000).q,0.001)
+        assertEquals(3.8,markedBand(9100.0,10000.0,10900.0,false).q,0.001)
+        assertEquals(4.1,markedBand(9100.0,10000.0,10900.0,false,48000).q,0.001)
+        assertEquals(6.3,markedBand(4300.0,4000.0,3700.0,false).q,0.001)
+        assertFalse(validMarks(6000.0,6001.0,6002.0))
+        assertFalse(validMarks(100.0,1000.0,6000.0))
+        assertEquals(listOf(5225.0,6000.0,6825.0),adjacent(6000.0,listOf(6500.0,6000.0,5500.0)))
     }
     @Test fun referenceAndCoverage() {
         val c=Curve(java.io.File("../src/dsp/targets/ief-preference-2025-5128.txt").readText())

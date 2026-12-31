@@ -36,9 +36,8 @@ fun SweepPanel(m:LabModel,ms:Boolean) {
     val low=local?.let { max(20.0,it.hz/sqrt(2.0)) } ?: if(full) 20.0 else 4000.0
     val high=local?.let { min(16000.0,it.hz*sqrt(2.0)) } ?: if(full) 16000.0 else 12000.0
     val f=hz.coerceIn(low,high)
-    val neighbors=if(!abc) null else if(marks.size==3 && marks.first()<f && f<marks.last())
-        listOf(max(20.0,marks.first()*0.95),f,min(16000.0,marks.last()*1.05))
-        else listOf(max(20.0,f/2.0.pow(1.0/6)),f,min(16000.0,f*2.0.pow(1.0/6)))
+    val neighbors=if(abc) adjacent(f,marks) else null
+    val valid=marks.size==3 && validMarks(marks[0],marks[1],marks[2])
     val probe=Probe(f,Signal.entries[signal],channel,neighbors)
     LaunchedEffect(probe) { m.adjust(probe) }
     LaunchedEffect(auto,m.testing,low,high) {
@@ -87,7 +86,7 @@ fun SweepPanel(m:LabModel,ms:Boolean) {
     val labels=if(ms) listOf("Mula","Puncak","Akhir") else listOf("Start","Top","End")
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
         labels.forEachIndexed { i,label ->
-            OutlinedButton(enabled=i<=marks.size && (i==0 || round(f)>marks[i-1]),onClick={
+            OutlinedButton(enabled=i<=marks.size && (i==0 || round(f)!=marks[i-1]),onClick={
                 marks=marks.take(i)+round(f)
             },contentPadding=PaddingValues(8.dp)) {
                 Text(marks.getOrNull(i)?.let { "${it.toInt()} Hz" } ?: label)
@@ -95,9 +94,18 @@ fun SweepPanel(m:LabModel,ms:Boolean) {
         }
         TextButton(onClick={marks=emptyList()}) { Text("Reset") }
     }
+    if(marks.size==3) {
+        if(valid) {
+            val peak=markedBand(marks[0],marks[1],marks[2],false)
+            val dip=markedBand(marks[0],marks[1],marks[2],true)
+            Text("${peak.hz.toInt()} Hz    ·    Peak Q ${peak.q}    ·    Dip Q ${dip.q}")
+        } else Text(if(ms) "Puncak perlu di tengah. Jarak mula–akhir mesti 0.03 hingga 2 oktaf."
+            else "Bracket the centre with a span of 0.03 to 2 octaves.",color=MaterialTheme.colorScheme.error)
+    }
+    if(abc) Text(adjacent(f,marks).joinToString("   ·   ") { "${it.toInt()} Hz" })
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         listOf(false,true).forEach { dip ->
-            Button(enabled=t.peaks.size<10 && (marks.isEmpty() || marks.size==3),onClick={
+            Button(enabled=t.peaks.size<10 && (marks.isEmpty() || valid),onClick={
                 stop()
                 val b=if(marks.size==3) markedBand(marks[0],marks[1],marks[2],dip)
                     else if(dip) Band(round(f),2.0,3.0) else Band(round(f),-3.0,6.0)

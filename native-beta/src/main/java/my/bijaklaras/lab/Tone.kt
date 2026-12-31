@@ -12,12 +12,28 @@ data class Probe(val hz:Double,val signal:Signal,val channel:Int,val neighbors:L
     }
 }
 fun sweepHz(start:Double,seconds:Double,end:Double)=min(end,start*2.0.pow(seconds/10))
-fun markedBand(left:Double,center:Double,right:Double,dip:Boolean):Band {
-    require(left>=20 && left<center && center<right && right<=16000)
-    val q=round(10*center/(right-left))/10
-    return if(dip) Band(center,2.0,q.coerceIn(2.0,5.0)) else Band(center,-3.0,q.coerceIn(3.0,10.0))
+// Media3 SilenceMediaSource produces 44.1 kHz stereo before the output mixer.
+const val PROBE_RATE=44100
+fun validMarks(a:Double,b:Double,c:Double):Boolean {
+    val lo=min(a,c)
+    val hi=max(a,c)
+    return lo>=20 && hi<=16000 && lo<b && b<hi && log2(hi/lo) in 0.03..2.0
 }
-
+fun markedBand(left:Double,center:Double,right:Double,dip:Boolean,rate:Int=PROBE_RATE):Band {
+    require(validMarks(left,center,right) && rate>2*center)
+    val w=2*PI*center/rate
+    val width=abs(ln(right/left))
+    val q=1/(2*sinh(width*w/(2*sin(w))))
+    val bounded=if(dip) q.coerceIn(2.0,5.0) else q.coerceIn(3.0,10.0)
+    return Band(center.roundToInt().toDouble(),if(dip) 2.0 else -3.0,(bounded*10).roundToInt()/10.0)
+}
+fun adjacent(f:Double,marks:List<Double>):List<Double> {
+    val use=marks.size==3 && validMarks(marks[0],f,marks[2])
+    val ratio=2.0.pow(1.0/6)
+    val a=if(use) min(marks[0],marks[2])*0.95 else f/ratio
+    val c=if(use) max(marks[0],marks[2])*1.05 else f*ratio
+    return listOf(a,f,c).map { it.roundToInt().coerceIn(20,16000).toDouble() }
+}
 // Called only on the Media3 audio thread. The transport supplies stereo silence.
 // A persistent oscillator glides to UI changes without restarting the decoder.
 class Synth {
