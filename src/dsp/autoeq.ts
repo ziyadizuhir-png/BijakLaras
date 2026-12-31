@@ -1,3 +1,4 @@
+import { fitGuard } from './fitGuard.ts';
 /**
  * Pure TypeScript deterministic AutoEQ & curve-fitting PEQ solver.
  * Implements Layer 0 Base Normalization with strict 5 kHz–5.5 kHz HpTF cutoff restraint,
@@ -1125,6 +1126,7 @@ export function fitAutoEQ(
   const bands = filters.map(bandResponse);
   let total = new Float64Array(n);
   for (const band of bands) for (let i=0;i<n;i++) total[i] = total[i]! + band[i]!;
+  const accept = fitGuard(freqs,rawError,total,covMinHz,covMaxHz,alignmentMode === "midband_median");
   const protectedCost = (response:Float64Array) => {
     // Keep the quantized solution from trading unweighted air for a smaller fit error.
     let spill = 0;
@@ -1163,7 +1165,7 @@ export function fitAutoEQ(
           const trial = base.map((v,i)=>v+band[i]!);
           if (trial.some((v,i)=>freqs[i]!>=AUTOEQ_TRANSITION_END_HZ && Math.abs(v)>AUTOEQ_HPTF_MAX_GAIN_DB)) continue;
           const score = protectedCost(trial) + computeDipProtectionPenalty(candidate,fitOptions.dipProtection);
-          if (score < best - 1e-8 && !increasesDip(trial)) {
+          if (score < best - 1e-8 && !increasesDip(trial) && accept(trial)) {
             filters[k]=candidate;
             bands[k]=band;
             total=trial;
