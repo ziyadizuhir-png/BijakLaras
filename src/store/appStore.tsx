@@ -1,3 +1,4 @@
+import { selectPreview } from '../audio/previewSelection.ts';
 import { exportMessage } from '../utils/fileExport.ts';
 import { prepareTrack, prepareClip, type PreparedTrack } from '../audio/preparedTrack.ts';
 import { rankTracks, scanTracks, type ListeningSet } from '../audio/rankedLoops.ts';
@@ -941,6 +942,8 @@ export interface AppStoreContextValue {
   markLayerBFilterReviewed: (id: string) => void;
   setAuditionMode: (mode: AuditionMode) => void;
   setLayerBBypassed: (bypassed: boolean) => void;
+  saveAsNeutralChoice: boolean;
+  setSaveAsNeutralChoice: (value: boolean) => void;
   setPreview10Band: (enabled: boolean) => void;
   setLoudnessMatchMode: (mode: LoudnessMatchMode) => void;
   setManualMatchDb: (db: number) => void;
@@ -1388,22 +1391,25 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     state.engineStatus.sampleRate,
   ]);
 
+  const [saveAsNeutralChoice,setSaveAsNeutralChoice] = useState(false);
+  const neutralPreview = state.activeSheet === 'confirm' && saveAsNeutralChoice && state.preview10Band;
   // Synchronize EQ & routing state to the Web Audio engine atomically (single graph update per change)
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
 
+    const selected = selectPreview(state.layerA,effectiveLayerB,state.consolidationMode,neutralPreview);
     engine.updateRouting({
       eqState: {
         layer0Filters,
-        layerA: state.layerA,
+        layerA: selected.layerA,
         layerBFilters: effectiveLayerB,
         freqs: DSP_FREQS,
       },
       auditionMode: state.auditionMode,
       layerBBypassed: state.layerBBypassed,
       preview10Band: state.preview10Band,
-      consolidationMode: state.consolidationMode,
+      consolidationMode: selected.mode,
       exportConstraints: state.exportConstraints,
       tuningContext,
       loudnessMatchMode: state.loudnessMatchMode,
@@ -1413,6 +1419,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, [
     layer0Filters,
     state.layerA,
+    neutralPreview,
     effectiveLayerB,
     state.auditionMode,
     state.layerBBypassed,
@@ -1605,11 +1612,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'RELEASE_SWEEP_LOCK' });
       }
       if (state.activeSheet === 'confirm' && sheet !== 'confirm') {
+        if (saveAsNeutralChoice) dispatch({ type: 'SET_PREVIEW_10_BAND', enabled: false });
+        setSaveAsNeutralChoice(false);
         dispatch({ type: 'SET_AUDITION_MODE', mode: 'tuned' });
       }
       dispatch({ type: 'SET_SHEET', sheet });
     },
-    [state.activeSheet, rankedBusy],
+    [state.activeSheet, rankedBusy, saveAsNeutralChoice],
   );
 
   const setActiveMySoundRig = useCallback(
@@ -2763,6 +2772,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       markLayerBFilterReviewed,
       setAuditionMode,
       setLayerBBypassed,
+      saveAsNeutralChoice,
+      setSaveAsNeutralChoice,
       setPreview10Band,
       setLoudnessMatchMode,
       setManualMatchDb,
@@ -2836,6 +2847,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       markLayerBFilterReviewed,
       setAuditionMode,
       setLayerBBypassed,
+      saveAsNeutralChoice,
+      setSaveAsNeutralChoice,
       setPreview10Band,
       setLoudnessMatchMode,
       setManualMatchDb,

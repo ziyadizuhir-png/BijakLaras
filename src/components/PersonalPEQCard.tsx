@@ -1,3 +1,4 @@
+import { selectPreview } from '../audio/previewSelection.ts';
 import { auditExport } from '../dsp/exportAudit.ts';
 import { auditPEQ } from '../dsp/peqAudit.ts';
 import { useMemo, useState } from 'react';
@@ -156,7 +157,7 @@ export function PersonalPEQCard({
     [layerBFilters],
   );
   const hasLayerB = activeLayerB.length > 0;
-  const effectiveMode: ConsolidationMode = hasLayerB ? mode : 'tasteOnly';
+  const effectiveMode: ConsolidationMode = selectPreview(layerA,activeLayerB,mode,false).mode;
 
   const layerBKindById = useMemo(() => {
     const map = new Map<string, 'peak' | 'dip'>();

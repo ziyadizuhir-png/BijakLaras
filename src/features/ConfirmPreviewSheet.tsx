@@ -34,6 +34,8 @@ export function ConfirmPreviewSheet() {
     hasLayer0Active,
     setActiveSheet,
     setPreview10Band,
+    saveAsNeutralChoice,
+    setSaveAsNeutralChoice,
     setAuditionMode,
     setLoudnessMatchMode,
     setManualMatchDb,
@@ -48,7 +50,6 @@ export function ConfirmPreviewSheet() {
   const [showBlindTest, setShowBlindTest] = useState<boolean>(false);
   const [evaluation, setEvaluation] = useState<BlindABEvaluation | null>(null);
   const [abxEvaluation, setAbxEvaluation] = useState<BlindABXEvaluation | null>(null);
-  const [saveAsNeutralChoice, setSaveAsNeutralChoice] = useState<boolean>(false);
   const [sessionSaved, setSessionSaved] = useState<boolean>(false);
 
   useEffect(() => {
