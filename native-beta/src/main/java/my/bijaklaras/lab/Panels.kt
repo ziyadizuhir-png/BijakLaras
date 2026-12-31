@@ -115,8 +115,8 @@ fun StudioPanel(m:LabModel,tab:Int,ms:Boolean,back:()->Unit) {
                     importName=name.trim(); importRig=rig; fr.launch(arrayOf("*/*"))
                 }) { Text("FR → AutoEQ") }
             }
-            Text(if(ms) "AutoEQ beta · FR dua lajur Hz dan dB, 40–8000 Hz. Sasaran IEF 2025 ikut rig."
-                else "Beta fit · two columns Hz and dB, 40–8000 Hz. IEF 2025 by rig.")
+            Text(if(ms) "AutoEQ beta · FR dua lajur Hz dan dB, sekurang-kurangnya 40–8000 Hz. Sasaran IEF 2025 ikut rig."
+                else "Beta fit · two columns Hz and dB, covering at least 40–8000 Hz. IEF 2025 by rig.")
             HorizontalDivider()
             Text(if(ms) "Import profil v2.5 / Lab. Nama sama dalam rig sama dilangkau." else "Import v2.5 / Lab profiles. Same name and rig skipped.")
             Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -263,7 +263,7 @@ fun WorkflowSheet(m:LabModel,ms:Boolean,sheet:String,close:()->Unit) {
                 Text(if(ms) "Sandaran profil" else "Profile backup")
                 TextButton(onClick={json.launch(arrayOf("*/*"))}) { Text("Import JSON · v2.5 / Lab") }
                 TextButton(onClick={download("Lab",backup(m.profiles));close()}) { Text(if(ms) "Eksport Lab" else "Export Lab") }
-                Text("Bijak Laras Lab 0.3.3   ·   Kotlin + Rust")
+                Text("Bijak Laras Lab 0.3.4   ·   Kotlin + Rust")
             } else {
                 Text(p.name+"   ·   "+p.rig)
                 if(m.song!=null) Button(onClick={m.stopTone();if(m.playing) m.player.pause() else m.player.play()},enabled=!m.failed) {

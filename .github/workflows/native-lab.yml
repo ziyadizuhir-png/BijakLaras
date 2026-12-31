@@ -48,7 +48,7 @@ jobs:
           sdk="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           echo "SDK_TOOLS=$sdk" >> "$GITHUB_ENV"
           "$sdk/aapt" dump badging staging-only.apk > "$RUNNER_TEMP/before.txt"
-          grep -F "package: name='my.bijaklaras.app.nativebeta' versionCode='${GITHUB_RUN_NUMBER}' versionName='0.3.3-native'" "$RUNNER_TEMP/before.txt"
+          grep -F "package: name='my.bijaklaras.app.nativebeta' versionCode='${GITHUB_RUN_NUMBER}' versionName='0.3.4-native'" "$RUNNER_TEMP/before.txt"
       - name: Sign isolated beta with pinned certificate
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -75,7 +75,7 @@ jobs:
           fp="$(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer):? certificate SHA-256 digest: ([[:xdigit:]]+)$/\2/p' "$RUNNER_TEMP/sign.txt" | tr '[:upper:]' '[:lower:]' | sort -u)"
           [[ "$fp" == "$EXPECTED_SHA" ]]
           "$SDK_TOOLS/aapt" dump badging "$APK" > "$RUNNER_TEMP/pkg.txt"
-          grep -F "package: name='my.bijaklaras.app.nativebeta' versionCode='${GITHUB_RUN_NUMBER}' versionName='0.3.3-native'" "$RUNNER_TEMP/pkg.txt"
+          grep -F "package: name='my.bijaklaras.app.nativebeta' versionCode='${GITHUB_RUN_NUMBER}' versionName='0.3.4-native'" "$RUNNER_TEMP/pkg.txt"
           grep -F "application-label:'Bijak Laras Lab'" "$RUNNER_TEMP/pkg.txt"
           grep -F "launchable-activity: name='my.bijaklaras.lab.MainActivity'" "$RUNNER_TEMP/pkg.txt"
           sha256sum "$APK" | tee "$APK.sha256"

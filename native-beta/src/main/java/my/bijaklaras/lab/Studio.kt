@@ -19,7 +19,9 @@ data class Band(val hz:Double, val db:Double, val q:Double, val kind:String="PK"
     // Bilinear RBJ response for graph and fitting, referenced to 48 kHz.
     fun response(f:Double):Double {
         val x = tan(PI*f/48000)/tan(PI*hz/48000)
-        val a = 10.0.pow(db/40)
+        return responseAtRatio(x, 10.0.pow(db/40))
+    }
+    internal fun responseAtRatio(x:Double,a:Double):Double {
         val t = x*x
         val u = t/(q*q)
         val p = (1-t).pow(2)
