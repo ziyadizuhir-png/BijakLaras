@@ -1,3 +1,4 @@
+import { Measurement } from '../diagnostics/Measurement.tsx';
 import { checkMusicPath } from '../audio/musicCheck.ts';
 import { useState } from 'react';
 import { useAppStore } from '../store/appStore.tsx';
@@ -52,6 +53,8 @@ export function RenderReport() {
     <p>{en?'Digital filters only, before playback gains and limiter.':'Filter digital sahaja, sebelum gain main balik dan limiter.'}</p>
     <RenderCheck key={JSON.stringify([tonal,effectiveLayerB,s.sampleRate,worklet])}
       tonal={tonal} local={effectiveLayerB} rate={s.sampleRate} worklet={worklet} />
+    <Measurement key={JSON.stringify([s.sampleRate,tonal,effectiveLayerB])}
+      rate={s.sampleRate} filters={[...tonal,...effectiveLayerB]} />
     {s.initialized && <MusicCheck />}
     {s.initialized && <p>{en?'Live path':'Laluan aktif'} · {s.activeBranch} · dB<br/>
       Preamp {s.activePreampDb?.toFixed(2)} · Makeup {s.musicMakeupDb?.toFixed(2)} ·

@@ -1,3 +1,4 @@
+import { Measurement } from '../diagnostics/Measurement.tsx';
 import { selectPreview } from '../audio/previewSelection.ts';
 import { auditExport } from '../dsp/exportAudit.ts';
 import { auditPEQ } from '../dsp/peqAudit.ts';
@@ -667,6 +668,8 @@ export function PersonalPEQCard({
           </p>)}
         <p>Wavelet · {locale === 'en' ? 'Estimated shape vs selected mode' : 'Anggaran bentuk berbanding mod dipilih'}
           {' · log-linear @ 1 kHz · Δ Max '}{exported.wavelet.max.toFixed(2)} dB @ {Math.round(exported.wavelet.worstHz)} Hz</p>
+        {result.bandCount>0 && <Measurement key={JSON.stringify([fitRate,result.filters])}
+          rate={fitRate} filters={result.filters} />}
       </details>
       {/* Honest RMSE Quality Indicator & Snapshot Metadata */}
       {effectiveMode !== 'sweepOnly' && result.bandCount > 0 && (
