@@ -22,10 +22,14 @@ export function FitReport() {
         <p>{en ? 'Median aligned at 200–3000 Hz. Above 10 kHz is observation only.'
           : 'Median diselaras pada 200–3000 Hz. Atas 10 kHz untuk pemerhatian sahaja.'}</p>
         <table className="w-full text-left tabular-nums my-2">
-          <thead><tr><th>Hz</th><th>RMS dB</th><th>Max dB @ Hz</th></tr></thead>
+          <thead><tr><th>Hz</th><th>RMS dB<br/>{en ? 'Before → after' : 'Awal → akhir'}</th><th>Max dB @ Hz</th></tr></thead>
           <tbody>{rows.map(r=><tr key={r.low}><td>{Math.round(r.low)}–{Math.round(r.high)}</td>
-            <td>{r.rms.toFixed(2)}</td><td>{r.max.toFixed(2)} @ {Math.round(r.worstHz)}</td></tr>)}</tbody>
+            <td>{r.beforeRms.toFixed(2)} → {r.rms.toFixed(2)}</td><td>{r.max.toFixed(2)} @ {Math.round(r.worstHz)}</td></tr>)}</tbody>
         </table>
+        {rows.map(r=>r.leakage && <p key={r.low}>
+          {en?'EQ spill above 10 kHz in shared range':'Kesan EQ atas 10 kHz dalam julat bersama'} ·
+          RMS {r.leakage.rms.toFixed(2)} · Max {r.leakage.max.toFixed(2)} dB @ {Math.round(r.leakage.worstHz)} Hz
+        </p>)}
       </>}
   </details>;
 }
