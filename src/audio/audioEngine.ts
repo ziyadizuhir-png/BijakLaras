@@ -119,6 +119,9 @@ export interface AudioEngineStatus {
   durationSec: number;
   trackTrimDb: number;
   trackNormalizeEnabled: boolean;
+  musicMakeupDb?: number;
+  limiterReductionDb?: number;
+  activePreampDb?: number;
 }
 
 interface FilterRackHandle {
@@ -148,13 +151,14 @@ function createClipGuardCurve(ceilingLinear: number = CEILING_LINEAR): Float32Ar
   return curve;
 }
 
-function createWorkletRack(ctx: AudioContext, maxSlots: number): FilterRackHandle {
+export function createWorkletRack(ctx: BaseAudioContext, maxSlots: number, initial?: PEQFilter[]): FilterRackHandle {
   const node = new AudioWorkletNode(ctx, RBJ_WORKLET_PROCESSOR_NAME, {
     numberOfInputs: 1,
     numberOfOutputs: 1,
     outputChannelCount: [2],
     processorOptions: {
       maxSlots,
+      initialSlots: initial ? buildWorkletSlotCoeffs(initial, ctx.sampleRate, maxSlots) : undefined,
       rampMs: 20,
     },
   });
@@ -1327,6 +1331,9 @@ export class BijakLarasAudioEngine {
 
     return {
       initialized: this.ctx !== null,
+      musicMakeupDb: 20 * Math.log10(Math.max(1e-12, this.musicMakeupGain?.gain.value ?? 1)),
+      limiterReductionDb: this.safetyLimiter?.reduction ?? 0,
+      activePreampDb: this.lockedBranchAPreampDb ?? snap?.active.preampDb ?? 0,
       sampleRate: this.ctx?.sampleRate ?? 48000,
       usingWorklet: this.usingWorklet,
       activeBranch,

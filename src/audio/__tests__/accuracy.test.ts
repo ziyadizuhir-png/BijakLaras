@@ -28,3 +28,25 @@ for (const rate of [44100,48000,96000,192000]) {
     expect(report.rms).toBeLessThan(.0001);
   });
 }
+
+it('loads both racks before frame zero even without a message loop',()=>{
+  const rate=48000;
+  const filters=benchmarkFilters();
+  const Processor=new Function('AudioWorkletProcessor','sampleRate','registerProcessor',
+    RBJ_EQ_WORKLET_SOURCE+'\nreturn BijakLarasRbjEqProcessor;')(class {port={};},rate,()=>{});
+  const racks=[filters.slice(0,5),filters.slice(5)].map(group=>new Processor({
+    processorOptions:{maxSlots:16,initialSlots:buildWorkletSlotCoeffs(group,rate)}
+  }));
+  const tail = new Float32Array(65536);
+  for(let i=-2048;i<tail.length;i+=128){
+    let x = new Float32Array(128);
+    if(i===0) x[0]=.125;
+    for(const rack of racks){
+      const y = new Float32Array(128);
+      rack.process([[x]],[[y]]);
+      x=y;
+    }
+    if(i>=0) tail.set(x,i);
+  }
+  expect(inspectImpulse(tail,rate,filters,.125).max).toBeLessThan(.001);
+});

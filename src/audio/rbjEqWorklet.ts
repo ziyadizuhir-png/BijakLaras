@@ -276,6 +276,8 @@ class BijakLarasRbjEqProcessor extends AudioWorkletProcessor {
       this.targetActiveSlots = incomingCount;
       this.rampRemaining = rampSamples;
     };
+    // Offline rendering may finish before a posted message is delivered.
+    if (opts.initialSlots) this.port.onmessage({ data: { type: "setCoeffs", slots: opts.initialSlots } });
   }
 
   process(inputs, outputs) {
@@ -415,7 +417,7 @@ registerProcessor('${RBJ_WORKLET_PROCESSOR_NAME}', BijakLarasRbjEqProcessor);
  * Registers the Cytomic TPT SVF / RBJ EQ AudioWorkletProcessor onto the given AudioContext via
  * a local Blob URL. Returns the created object URL so the engine can revoke it cleanly on dispose().
  */
-export async function registerRbjEqWorklet(ctx: AudioContext): Promise<string> {
+export async function registerRbjEqWorklet(ctx: BaseAudioContext): Promise<string> {
   const blob = new Blob([RBJ_EQ_WORKLET_SOURCE], { type: 'application/javascript' });
   const blobUrl = URL.createObjectURL(blob);
   try {
