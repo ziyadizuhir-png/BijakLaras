@@ -26,7 +26,7 @@ export function RenderCheck({tonal,local,rate,worklet}: {
   return <div className="text-xs space-y-1 break-words">
     <button type="button" disabled={busy} className="min-h-11 px-3 rounded-full bg-[var(--color-surface-2)]"
       onClick={run}>{busy ? '…' : en ? 'Check filters offline' : 'Uji filter luar talian'}</button>
-    <p>{worklet?'Worklet':'IIR'} · {rate} Hz · 20 Hz–16 kHz</p>
+    <p>{worklet?'Worklet':'IIR'} · {rate} Hz · 20 Hz–{Math.min(16,rate*.00049)} kHz</p>
     {result === 'failed' ? <p role="alert">{en?'Render failed':'Ujian render gagal'}</p> :
       result && <div role="status">
         <p>Max {result.max.toExponential(2)} dB @ {Math.round(result.worstHz)} Hz</p>
