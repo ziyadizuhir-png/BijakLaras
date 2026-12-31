@@ -902,3 +902,17 @@ export function scaleLayerBFilters(
     };
   });
 }
+
+// RBJ PK half-gain crossings are symmetric in tan(pi*f/fs), not in Hz.
+export function peakAudit(filter: PEQFilter, local: readonly PEQFilter[], rate: number) {
+  const { fc, q } = filter;
+  if (filter.type !== 'PK' || !filter.enabled || !filter.gain || !(q>0 && fc>0 && fc<rate*.495)) return null;
+  const ratio = Math.exp(Math.asinh(.5/q));
+  const w = Math.tan(Math.PI*fc/rate);
+  const low = Math.atan(w/ratio)*rate/Math.PI;
+  const high = Math.atan(w*ratio)*rate/Math.PI;
+  const probe = Float64Array.of(low,fc,high);
+  const band = biquadMagnitudeDb(filter,probe,rate);
+  const total = cascadeMagnitudeDb(local,probe,rate);
+  return {low, high, center:band[1]!, total:total[1]!, edges:[band[0]!,band[2]!]};
+}

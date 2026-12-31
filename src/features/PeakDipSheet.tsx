@@ -1,3 +1,4 @@
+import { peakAudit } from '../dsp/layerB.ts';
 import { triggerDetentHaptic } from '../native/platform.ts';
 import {
   useCallback,
@@ -114,7 +115,7 @@ export function PeakDipSheet() {
     applyAuditionRouting,
     ensureMusicPlaying,
   } = useAppStore();
-  const { t: ms } = useI18n();
+  const { t: ms, locale } = useI18n();
 
   const [fullRange, setFullRange] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
@@ -1202,6 +1203,8 @@ export function PeakDipSheet() {
 
               {(() => {
                 const activeFilter = expandedFilter ?? state.layerB[0]!;
+                const effective = effectiveLayerB.find(f => f.id === activeFilter.id);
+                const audit = effective && peakAudit(effective, effectiveLayerB, state.engineStatus.sampleRate);
                 const bounds = LAYER_B_BOUNDS[activeFilter.kind];
                 const needsFullFcRange =
                   fullRange ||
@@ -1343,6 +1346,11 @@ export function PeakDipSheet() {
                       </div>
                     </div>
 
+                    {audit && <p className="text-xs text-[var(--color-text-muted)] tabular-nums">
+                      {locale === "en" ? "Predicted at Fc" : "Ramalan pada Fc"} · {audit.center.toFixed(2)} dB
+                      {" · Σ Peak & Dip "}{audit.total.toFixed(2)} dB<br/>
+                      {locale === "en" ? "Half gain" : "Separuh gain"} · {Math.round(audit.low)}–{Math.round(audit.high)} Hz
+                    </p>}
                     {activeFilter.kind === 'dip' &&
                       isCancellationDipZone(activeFilter.fc, activeFilter.q, activeFilter.gain) && (
                         <div className="rounded-2xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[11px] leading-snug text-[var(--color-caution)]">
