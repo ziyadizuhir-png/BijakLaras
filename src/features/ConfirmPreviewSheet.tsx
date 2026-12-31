@@ -1,3 +1,4 @@
+import { FitReport } from './FitReport.tsx';
 import { useEffect, useState } from 'react';
 import { DEFAULT_LAYER_A } from '../dsp/index.ts';
 import {
@@ -367,6 +368,7 @@ export function ConfirmPreviewSheet() {
             </button>
           )}
 
+          <FitReport />
           {/* Full Hardware-Aware Personal PEQ Card */}
           <PersonalPEQCard
             headingLevel={2}
