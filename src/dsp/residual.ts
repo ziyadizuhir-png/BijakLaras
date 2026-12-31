@@ -29,6 +29,8 @@ export function fitResidual(raw: FRCurve, target: FRCurve, filters: PEQFilter[],
       // Measure the filter tail itself, independent of the target residual.
       const leakage = a! >= AUTOEQ_HPTF_ZERO_WEIGHT_HZ
         ? deviation(hz,response.filter((_,i)=>inside(f[i]!)),zero) : null;
-      return [{beforeRms:deviation(hz,before,zero).rms, leakage, low:Math.max(a!,lo), high:Math.min(b!,hi), ...deviation(hz,actual,zero)}];
+      const stats = deviation(hz,actual,zero);
+      const signedWorst = actual[hz.indexOf(stats.worstHz)]!;
+      return [{signedWorst, beforeRms:deviation(hz,before,zero).rms, leakage, low:Math.max(a!,lo), high:Math.min(b!,hi), ...stats}];
     });
 }
