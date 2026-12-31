@@ -274,6 +274,7 @@ export async function resetAllData(db: BijakLarasDB = getDefaultDatabase()): Pro
  */
 export function toIEMSessionSnapshot(record: SessionRecord): IEMSessionSnapshot {
   const snapshot: IEMSessionSnapshot = {
+    targetChecksum: record.targetChecksum,
     iemId: record.iemId,
     sessionId: record.sessionId,
     rigType: record.rigType,

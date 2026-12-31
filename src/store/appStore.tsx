@@ -317,7 +317,7 @@ function computeRigMySoundInfo(
   const rigSessions = sessions
     .filter((s) => s.rigType === rigType)
     .map(toIEMSessionSnapshot);
-  const result = personalTargets(rigSessions, rigType, baseTarget, sampleRate, localFilters).smooth;
+  const result = personalTargets(rigSessions, rigType, baseTarget, sampleRate, localFilters, checksum).smooth;
   return { result, targetRef, checksum };
 }
 

@@ -25,7 +25,7 @@ import type {
   RigType,
 } from '../types/index.ts';
 import { cascadeMagnitudeDb, DEFAULT_SAMPLE_RATE } from './biquad.ts';
-import { DEFAULT_REF_HZ, interpolateLogLinear, normalizeAtFrequency } from './grid.ts';
+import { computeBandMedian, smoothLogGaussian, DEFAULT_REF_HZ, interpolateLogLinear, normalizeAtFrequency } from './grid.ts';
 import { computeLayerAResponse, getMaxAbsLayerADelta } from './layerA.ts';
 
 export const CONFIDENCE_HIGH_MIN_NEFF = 2.5;
@@ -277,6 +277,7 @@ export function isLegacyJm1Session(session: IEMSessionSnapshot): boolean {
 }
 
 export interface ComputeMySoundOptions {
+  preferenceWeights?: ReadonlyMap<string,Float64Array>;
   /** Include legacy JM-1 / v1_4slider sessions when explicitly requested (default: false). */
   includeLegacyJm1?: boolean;
 }
@@ -367,6 +368,7 @@ export function computeMySound(
 
   const deltas: Float64Array[] = [];
   const weights: number[] = [];
+  const reliability: (Float64Array|undefined)[] = [];
   const minMeasuredHzList: number[] = [];
   const maxMeasuredHzList: number[] = [];
   const isVerifiedList: boolean[] = [];
@@ -412,6 +414,7 @@ export function computeMySound(
 
     deltas.push(delta);
     weights.push(contrib.effectiveWeight);
+    reliability.push(options.preferenceWeights?.get(session.iemId));
     minMeasuredHzList.push(minHz);
     maxMeasuredHzList.push(maxHz);
     isVerifiedList.push(contrib.countsAsIndependentVerified);
@@ -461,7 +464,7 @@ export function computeMySound(
         continue;
       }
       const val = deltas[s]![i] ?? 0;
-      const w = weights[s] ?? 0;
+      const w = (weights[s] ?? 0) * (reliability[s]?.[i] ?? 1);
       covValues[covCount] = val;
       covWeights[covCount] = w;
       covCount++;
@@ -734,6 +737,7 @@ export function personalTargets(
   base: FRCurve,
   sr: number,
   localFilters: readonly PEQFilter[] = [],
+  checksum?: string | null,
 ) {
   const realized = computeMySound(sessions, rig, base, sr);
   const valid = deduplicateSessionsByIEM(sessions, rig).filter(
@@ -758,7 +762,35 @@ export function personalTargets(
     );
     return { ...s, rawFR: { ...s.rawFR, freqs, spl }, layer0Filters: [] };
   });
-  const preference = computeMySound(isolated, rig, base, sr);
+  // Do not subtract an IEM error from the isolated preference. Reduce its
+  // local vote only where the user's change opposes a broad baseline error.
+  const preferenceWeights = new Map<string,Float64Array>();
+  for (const s of valid) {
+    if (!checksum || s.targetChecksum!==checksum || s.startingMode!=='ief2025') continue;
+    const lo=Math.max(20,s.rawFR.minMeasuredHz ?? 20,base.minMeasuredHz ?? 20);
+    const hi=Math.min(10000,s.rawFR.maxMeasuredHz ?? 20000,base.maxMeasuredHz ?? 20000);
+    const grid=freqs.filter(f=>f>=lo && f<hi);
+    if (grid.filter(f=>f>=200 && f<=3000).length<3) continue;
+    const rate=s.peqSnapshot?.sampleRate ?? sr;
+    const raw=interpolateLogLinear(s.rawFR.freqs,s.rawFR.spl,grid).spl;
+    const neutral=interpolateLogLinear(freqs,base.spl,grid).spl;
+    const error=cascadeMagnitudeDb(s.layer0Filters,grid,rate).map((v,i)=>v+raw[i]!-neutral[i]!);
+    const offset=computeBandMedian(grid,error,200,3000);
+    const broad=smoothLogGaussian(grid,error,1/3);
+    const adjustment=computeLayerAResponse(s.layerA,grid,rate);
+    const pivot=computeBandMedian(grid,adjustment,200,3000);
+    const weights=new Float64Array(freqs.length).fill(1);
+    const start=freqs.indexOf(grid[0]!);
+    for (let i=0;i<grid.length;i++) {
+      const residual=broad[i]!-offset, change=adjustment[i]!-pivot;
+      if (change*residual>=0) continue;
+      // Heuristic: ignore sub-0.5 dB errors, retain at least half a vote.
+      const taper=Math.min(1,(10000-grid[i]!)/2000);
+      weights[start+i]=1-taper*Math.min(.5,Math.abs(change)/2,Math.max(0,Math.abs(residual)-.5)/2);
+    }
+    preferenceWeights.set(s.iemId,weights);
+  }
+  const preference = computeMySound(isolated, rig, base, sr, {preferenceWeights});
   const covered = Array.from(freqs, (f) =>
     valid.some((s) => f >= (s.rawFR.minMeasuredHz ?? 20) && f <= (s.rawFR.maxMeasuredHz ?? 20000)),
   );

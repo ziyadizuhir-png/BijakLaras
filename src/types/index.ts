@@ -173,6 +173,7 @@ export interface ConfirmedPEQSnapshot {
 }
 
 export interface IEMSessionSnapshot {
+  targetChecksum?: string | null;
   iemId: string;
   sessionId: string;
   rigType: RigType;

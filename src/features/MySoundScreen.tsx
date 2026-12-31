@@ -82,8 +82,8 @@ export function MySoundScreen() {
     const sr = state.engineStatus.sampleRate;
     const baseTarget = resolveBaseTarget(targetRef, DEFAULT_DF_MODIFIER, sr);
     const snapshots = rigSessions.map(toIEMSessionSnapshot);
-    return personalTargets(snapshots, selectedRig, baseTarget, sr);
-  }, [targetRef, rigSessions, selectedRig, state.engineStatus.sampleRate]);
+    return personalTargets(snapshots, selectedRig, baseTarget, sr, [], targetChecksum);
+  }, [targetRef, targetChecksum, rigSessions, selectedRig, state.engineStatus.sampleRate]);
 
   const mySoundResult = targets?.[curve] ?? null;
   const summary = useMemo(
