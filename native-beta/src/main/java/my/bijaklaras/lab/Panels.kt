@@ -38,16 +38,16 @@ fun Loops(m:LabModel,ms:Boolean) {
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         listOf(4,0,1,2,3).forEach { i ->
             val name=names[i]
-            if(i!=1 || m.body || m.gains[1]!=0f) FilterChip(selected=m.axis==i,onClick={m.play(m.ranked(i).first(),i)},label={ Text(name) })
+            if(i!=1 || m.body || m.gains[1]!=0f) FilterChip(selected=m.axis==i,onClick={m.category(i)},label={ Text(name) })
         }
     }
     if(m.axis<0) return
     val axis=m.axis
     SongStrip(m.ranked(axis),song,axis,ms) { m.play(it,axis) }
     Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
-        TextButton(onClick={m.play(song,m.axis,m.offset-4000)}) { Text("−4 s") }
+        TextButton(onClick={m.play(song,axis,m.offset-4000)}) { Text("−4 s") }
         Text("${m.offset/1000}s")
-        TextButton(onClick={m.play(song,m.axis,m.offset+4000)}) { Text("+4 s") }
+        TextButton(onClick={m.play(song,axis,m.offset+4000)}) { Text("+4 s") }
         TextButton(onClick={m.play(song,-1)}) { Text(if(ms) "Lagu penuh" else "Whole song") }
     }
 }
@@ -263,7 +263,7 @@ fun WorkflowSheet(m:LabModel,ms:Boolean,sheet:String,close:()->Unit) {
                 Text(if(ms) "Sandaran profil" else "Profile backup")
                 TextButton(onClick={json.launch(arrayOf("*/*"))}) { Text("Import JSON · v2.5 / Lab") }
                 TextButton(onClick={download("Lab",backup(m.profiles));close()}) { Text(if(ms) "Eksport Lab" else "Export Lab") }
-                Text("Bijak Laras Lab 0.3.2   ·   Kotlin + Rust")
+                Text("Bijak Laras Lab 0.3.3   ·   Kotlin + Rust")
             } else {
                 Text(p.name+"   ·   "+p.rig)
                 if(m.song!=null) Button(onClick={m.stopTone();if(m.playing) m.player.pause() else m.player.play()},enabled=!m.failed) {

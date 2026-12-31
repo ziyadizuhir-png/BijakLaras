@@ -70,6 +70,7 @@ class LabModel(app: Application) : AndroidViewModel(app) {
                 .setEnableFloatOutput(false)
                 .setAudioProcessors(arrayOf(processor)).build()
     }
+    private val loops=LoopMemory<Uri>()
     var failed by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var title by mutableStateOf("")
@@ -78,7 +79,9 @@ class LabModel(app: Application) : AndroidViewModel(app) {
         setHandleAudioBecomingNoisy(true)
         repeatMode = Player.REPEAT_MODE_ONE
         addListener(object : Player.Listener {
-            override fun onPlayWhenReadyChanged(value: Boolean, reason: Int) { playing = value }
+            override fun onEvents(player:Player,events:Player.Events) {
+                playing=player.playWhenReady
+            }
             override fun onPlayerError(error: PlaybackException) {
                 failed = true
                 pause()
@@ -241,6 +244,8 @@ class LabModel(app: Application) : AndroidViewModel(app) {
     fun load(uris:List<Uri>) {
         if(uris.size !in 1..3) { message="Max 3"; return }
         job?.cancel()
+        loops.clear()
+        message=""
         songs=uris.distinct().map { Song(it,it.lastPathSegment?.substringAfterLast('/') ?: "Audio") }
         play(songs.first(),-1,resume=false)
         scanning=true
@@ -255,23 +260,37 @@ class LabModel(app: Application) : AndroidViewModel(app) {
                     songs=songs.toMutableList().apply { set(i,result) }
                     if(song?.uri==track.uri) { song=result; title=result.name }
                 }
+                val skipped=songs.count { it.clips.isEmpty() }
+                if(skipped>0) message=if(ms) "Smart Loop tidak tersedia untuk $skipped lagu. Cuba lagu penuh."
+                    else "Smart Loop unavailable for $skipped tracks. Try whole track."
             } finally { if(isActive) scanning=false }
         }
     }
     fun ranked(b:Int)=songs.filter { it.clips.isNotEmpty() }.sortedByDescending { it.clips[b].score }
-    fun play(track:Song,b:Int,start:Long=if(b<0) 0L else track.clips[b].start,resume:Boolean=player.playWhenReady) {
-        player.pause()
+    fun category(b:Int) {
+        val list=ranked(b)
+        val selected=loops.choose(b,list.map { it.uri }) ?: return
+        play(list.first { it.uri==selected },b)
+    }
+    fun play(track:Song,b:Int,start:Long=if(b<0) 0L else loops.start(b,track.uri,track.clips[b].start),
+        resume:Boolean=canResume(player.playWhenReady,player.playbackSuppressionReason!=Player.PLAYBACK_SUPPRESSION_REASON_NONE,failed)) {
+        stopTone()
+        val next=start.coerceIn(0L,maxOf(0L,track.length-12000))
+        if(b>=0 && !failed && song?.uri==track.uri && axis==b && offset==next) return
+        // Keep Media3's focus while switching active clips. Never restart a suppressed session.
+        if(!resume) player.pause()
         failed=false
         title=track.name
         song=track
         axis=b
-        offset=start.coerceIn(0L,maxOf(0L,track.length-12000))
+        offset=next
+        loops.remember(b,track.uri,offset)
         val item=MediaItem.Builder().setUri(track.uri)
         if(b>=0 && track.length>12000) item.setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(offset).setEndPositionMs(offset+12000).build())
         player.setMediaItem(item.build())
         player.prepare()
-        if(resume) player.play()
+        // setMediaItem preserves playWhenReady and respects intervening focus loss.
     }
     override fun onCleared() { testing=false; tone.release(); player.release() }
 }
@@ -362,7 +381,7 @@ private fun Lab(model: LabModel) {
                             Button(modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).semantics {
                                     contentDescription=if(model.title.isEmpty()) (if(ms) "Pilih lagu" else "Choose music")
                                         else if(model.playing) (if(ms) "Jeda" else "Pause") else if(ms) "Main" else "Play"
-                                },contentPadding=PaddingValues(12.dp),onClick={if(model.title.isEmpty()) choose.launch(arrayOf("audio/*")) else if(model.playing) player.pause() else player.play()},
+                                },contentPadding=PaddingValues(12.dp),onClick={if(model.title.isEmpty()) choose.launch(arrayOf("audio/*")) else if(player.playWhenReady) player.pause() else player.play()},
                                 enabled=!model.failed,colors=ButtonDefaults.buttonColors(containerColor=night,contentColor=paper)) {
                                 Canvas(Modifier.size(20.dp)) {
                                     val w=size.width
