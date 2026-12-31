@@ -898,6 +898,7 @@ function reducer(state: AppState, action: Action): AppState {
 }
 
 export interface AppStoreContextValue {
+  captureMusicPath: BijakLarasAudioEngine['captureMusicPath'];
   state: AppState;
   sweepState: SweepGeneratorState;
   dspFreqs: Float64Array;
@@ -2736,6 +2737,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppStoreContextValue>(
     () => ({
+      captureMusicPath: () => engineRef.current?.captureMusicPath() ?? null,
       state,
       sweepState,
       dspFreqs: DSP_FREQS,

@@ -152,6 +152,21 @@ function createClipGuardCurve(ceilingLinear: number = CEILING_LINEAR): Float32Ar
   return curve;
 }
 
+export function createOutputProtection(ctx: BaseAudioContext) {
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -0.5;
+  limiter.knee.value = 0;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.002;
+  limiter.release.value = 0.06;
+
+  const guard = ctx.createWaveShaper();
+  guard.curve = createClipGuardCurve();
+  guard.oversample = 'none';
+
+  return { limiter, guard };
+}
+
 export function createWorkletRack(ctx: BaseAudioContext, maxSlots: number, initial?: PEQFilter[]): FilterRackHandle {
   const node = new AudioWorkletNode(ctx, RBJ_WORKLET_PROCESSOR_NAME, {
     numberOfInputs: 1,
@@ -499,16 +514,9 @@ export class BijakLarasAudioEngine {
     this.masterVolumeGain.gain.value = masterDbToLinear(this.masterVolumeDb);
 
     // Realistic near-brickwall safety limiter (~ -0.5 dBFS); Auto-Preamp (-0.5 dB margin) remains primary defense
-    this.safetyLimiter = ctx.createDynamicsCompressor();
-    this.safetyLimiter.threshold.value = -0.5;
-    this.safetyLimiter.knee.value = 0;
-    this.safetyLimiter.ratio.value = 20;
-    this.safetyLimiter.attack.value = 0.002;
-    this.safetyLimiter.release.value = 0.06;
-
-    this.clipGuard = ctx.createWaveShaper();
-    this.clipGuard.curve = createClipGuardCurve();
-    this.clipGuard.oversample = 'none';
+    const { limiter, guard } = createOutputProtection(ctx);
+    this.safetyLimiter = limiter;
+    this.clipGuard = guard;
 
     this.postEqSum.connect(this.abLoudnessMatchGain);
     this.abLoudnessMatchGain.connect(this.masterVolumeGain);
@@ -1320,6 +1328,24 @@ export class BijakLarasAudioEngine {
       return pos;
     }
     return loopStart + ((pos - loopStart) % span);
+  }
+
+  public captureMusicPath() {
+    const snap = this.lastSnapshot;
+    if (!this.ctx || !snap || this.refinementHeadroomLocked) return null;
+    const preview = snap.activeBranch === 'preview10Band';
+    const preamp = preview ? this.branchBPreamp : this.branchAPreamp;
+    const gains = [this.trackTrimGain, this.musicMakeupGain, preamp,
+      this.abLoudnessMatchGain, this.masterVolumeGain].map(node => node?.gain.value ?? 0);
+    if (gains.some(v => !(v > 0))) return null;
+    const full = snap.activeBranch === 'fullEngine';
+    return {
+      branch: snap.activeBranch, rate: this.ctx.sampleRate, worklet: this.usingWorklet,
+      tonal: full ? snap.branches.layerBBypass.filters : snap.active.filters,
+      local: full ? snap.active.filters.slice(snap.branches.layerBBypass.filters.length) : [],
+      gains, expectedGain: (this.trackNormalizeEnabled ? this.trackTrimDb : 0) +
+        this.computePeakSafeMakeupDb() + snap.active.preampDb + snap.active.abMatchDb + this.masterVolumeDb,
+    };
   }
 
   public getStatus(): AudioEngineStatus {

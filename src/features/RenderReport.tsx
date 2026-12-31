@@ -1,3 +1,4 @@
+import { checkMusicPath } from '../audio/musicCheck.ts';
 import { useState } from 'react';
 import { useAppStore } from '../store/appStore.tsx';
 import { useI18n } from '../i18n/index.tsx';
@@ -51,8 +52,36 @@ export function RenderReport() {
     <p>{en?'Digital filters only, before playback gains and limiter.':'Filter digital sahaja, sebelum gain main balik dan limiter.'}</p>
     <RenderCheck key={JSON.stringify([tonal,effectiveLayerB,s.sampleRate,worklet])}
       tonal={tonal} local={effectiveLayerB} rate={s.sampleRate} worklet={worklet} />
+    {s.initialized && <MusicCheck />}
     {s.initialized && <p>{en?'Live path':'Laluan aktif'} · {s.activeBranch} · dB<br/>
       Preamp {s.activePreampDb?.toFixed(2)} · Makeup {s.musicMakeupDb?.toFixed(2)} ·
       A/B {s.abMatchDb.toFixed(2)} · Limiter {s.limiterReductionDb?.toFixed(2)}</p>}
   </details>;
+}
+
+function MusicCheck() {
+  const {captureMusicPath} = useAppStore();
+  const en = useI18n().locale === 'en';
+  const [report,setReport] = useState<Awaited<ReturnType<typeof checkMusicPath>>|'busy'|'failed'>();
+  async function run() {
+    const path = captureMusicPath();
+    if (!path) return setReport('failed');
+    setReport('busy');
+    try {
+      setReport(await checkMusicPath(path));
+    } catch {
+      setReport('failed');
+    }
+  }
+  return <div>
+    <button type="button" className="min-h-11 px-3 rounded-full bg-[var(--color-surface-2)]"
+      disabled={report==='busy'} onClick={run}>{en?'Check music path offline':'Uji laluan muzik luar talian'}</button>
+    {report==='failed' ? <p role="alert">{en?'Check failed. Check playback and volume.':'Ujian gagal. Semak main balik dan volume.'}</p> :
+      report==='busy' ? '…' : report && <div role="status">
+        <p>{en?'Snapshot':'Semasa ujian'} · {report.branch} · Gain {report.expectedGain.toFixed(2)} dB</p>
+        <p>{en?'Max error before limiter':'Ralat maks sebelum limiter'} {report.max.toExponential(2)} dB</p>
+        {report.ceilingExceeded && <p role="alert">{en?'Output exceeded ceiling':'Output melebihi had'}</p>}
+        <p>{en?'1 kHz peak before → after protection':'Puncak 1 kHz sebelum → selepas perlindungan'} {report.before.toFixed(2)} → {report.after.toFixed(2)} dBFS</p>
+      </div>}
+  </div>;
 }
