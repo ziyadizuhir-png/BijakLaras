@@ -102,3 +102,6 @@ node scripts/benchmark-joint.mjs <backup.json>
 
 Benchmark fixtures must contain only FR curves (bundled-rig measurements), never personal
 names, notes or session preferences.
+## Stage 4 checkpoint
+
+Headroom uses the renderer-clamped Fc; PEQ audit/graph stops at Nyquist, and Wavelet retains its fixed grid with endpoint extension. TXT/Poweramp retain requested Fc; hardware behavior at low rates remains unverified. Joint Fit reference alignment and FR parser/grid candidates remain open; resume Stage 4, not Stage 5.

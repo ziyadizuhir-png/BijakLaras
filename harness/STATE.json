@@ -5,9 +5,9 @@
   "integration_branch": "maintenance/harness-v1",
   "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
   "integration_head": "9a08cbb9621fd40cc3c9782ba7b5c92356a474d3",
-  "current_stage": 3,
-  "stage_owner_model": "DeepSeek V4 Pro",
-  "stage_status": "stage_3_completed_waiting_owner",
+  "current_stage": 4,
+  "stage_owner_model": "GPT-6.2 Sol (High)",
+  "stage_status": "stage_4_in_progress",
   "stages": [
     {
       "id": 1,
@@ -59,7 +59,9 @@
       "id": 4,
       "model": "GPT-6.2 Sol (High)",
       "task": "DSP, AutoEQ, Joint Fit, engine, My Sound, export accuracy",
-      "status": "pending"
+      "status": "in_progress",
+      "branch": "stage/4-dsp",
+      "base_commit": "b46e2dfba93f7140495e7a0d43fbd8fb16dd5701"
     },
     {
       "id": 5,

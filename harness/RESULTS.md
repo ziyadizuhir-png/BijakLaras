@@ -136,3 +136,6 @@ because that field is the exclusion marker (S3-13). Their curve-shape assertions
 - Real quota/private-mode failures: simulated with injected rejecting writes.
 - Real PWA update/reload cycle: the decision function is unit-tested, the browser flow
   is not.
+## Stage 4 — DSP checkpoint
+
+Base `b46e2df`. Independent complex-response scan reproduced +7.4 dB after preamp at 32 kHz on the coarse regression grid; fixed scan passes at 32/44.1/48/96 kHz. Typecheck passed; full suite initially hit the known sweep timeout, then passed 405/405 in 72 files (164.69 s) after preserving all sample checks with one matcher per buffer. PWA and Android-target Vite builds passed (13.28 / 12.23 s). No APK or physical playback validation.

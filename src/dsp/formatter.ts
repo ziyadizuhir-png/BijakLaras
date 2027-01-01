@@ -4,8 +4,8 @@
  */
 
 import type { ConsolidationResult } from '../types/index.ts';
-import { cascadeMagnitudeDb, DEFAULT_SAMPLE_RATE } from './biquad.ts';
-import { computeAutoPreamp, floorToStep, interpolateLogLinear, roundTo1Decimal } from './grid.ts';
+import { cascadeMagnitudeDb, computeFilterChainAutoPreamp, DEFAULT_SAMPLE_RATE } from './biquad.ts';
+import { interpolateLogLinear, roundTo1Decimal } from './grid.ts';
 
 /**
  * Standard 127-band Wavelet / AutoEq GraphicEQ frequency grid (20 Hz to 19,871 Hz).
@@ -142,8 +142,7 @@ export function quantizePEQForHardware(
     if (diff > maxErr) maxErr = diff;
   }
 
-  const rawPreamp = computeAutoPreamp(quantResp, 0.5);
-  const preampDb = rawPreamp < 0 ? floorToStep(rawPreamp, preampStep) : 0;
+  const preampDb = computeFilterChainAutoPreamp(quantizedFilters, freqs, sampleRate, 0.5, preampStep, quantResp);
 
   return {
     filters: quantizedFilters,
