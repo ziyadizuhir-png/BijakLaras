@@ -4,19 +4,62 @@
   "base_ref": "main",
   "integration_branch": "maintenance/harness-v1",
   "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
-  "integration_head": null,
-  "current_stage": 1,
-  "stage_owner_model": "DeepSeek V4.1 Flash 1214",
-  "stage_status": "in_progress",
+  "integration_head": "d010798a1cb795b7627345b6a225f43a4f76199b",
+  "current_stage": 2,
+  "stage_owner_model": "GPT-6.2 Sol (High)",
+  "stage_status": "stage_1_completed_waiting_owner",
   "stages": [
-    { "id": 1, "model": "DeepSeek V4.1 Flash 1214", "task": "Baseline, inventory, tests, builds, benchmarks", "status": "in_progress", "branch": "stage/1-baseline", "pr": null },
-    { "id": 2, "model": "GPT-6.2 Sol (High)", "task": "Comprehensive source audit and patch queue", "status": "pending" },
-    { "id": 3, "model": "DeepSeek V4 Pro", "task": "General bug squashing: state, DB, persistence, lifecycle, playback", "status": "pending" },
-    { "id": 4, "model": "GPT-6.2 Sol (High)", "task": "DSP, AutoEQ, Joint Fit, engine, My Sound, export accuracy", "status": "pending" },
-    { "id": 5, "model": "DeepSeek V4 Pro", "task": "Evidence-based performance and UX/accessibility work", "status": "pending" },
-    { "id": 6, "model": "DeepSeek V4.1 Flash 1214", "task": "Regression, stress, simulation and E2E validation", "status": "pending" },
-    { "id": 7, "model": "GPT-6.2 Sol (High)", "task": "Independent cumulative diff review and residual fixes", "status": "pending" },
-    { "id": 8, "model": "DeepSeek V4.1 Flash 1214", "task": "Final tests, Android build, CI verification, final PR", "status": "pending" }
+    {
+      "id": 1,
+      "model": "DeepSeek V4.1 Flash 1214",
+      "task": "Baseline, inventory, tests, builds, benchmarks",
+      "status": "completed",
+      "branch": "stage/1-baseline",
+      "pr": 5,
+      "merge_commit": "d010798a1cb795b7627345b6a225f43a4f76199b"
+    },
+    {
+      "id": 2,
+      "model": "GPT-6.2 Sol (High)",
+      "task": "Comprehensive source audit and patch queue",
+      "status": "pending_owner_switch"
+    },
+    {
+      "id": 3,
+      "model": "DeepSeek V4 Pro",
+      "task": "General bug squashing: state, DB, persistence, lifecycle, playback",
+      "status": "pending"
+    },
+    {
+      "id": 4,
+      "model": "GPT-6.2 Sol (High)",
+      "task": "DSP, AutoEQ, Joint Fit, engine, My Sound, export accuracy",
+      "status": "pending"
+    },
+    {
+      "id": 5,
+      "model": "DeepSeek V4 Pro",
+      "task": "Evidence-based performance and UX/accessibility work",
+      "status": "pending"
+    },
+    {
+      "id": 6,
+      "model": "DeepSeek V4.1 Flash 1214",
+      "task": "Regression, stress, simulation and E2E validation",
+      "status": "pending"
+    },
+    {
+      "id": 7,
+      "model": "GPT-6.2 Sol (High)",
+      "task": "Independent cumulative diff review and residual fixes",
+      "status": "pending"
+    },
+    {
+      "id": 8,
+      "model": "DeepSeek V4.1 Flash 1214",
+      "task": "Final tests, Android build, CI verification, final PR",
+      "status": "pending"
+    }
   ],
   "environment": {
     "node": "v26.12.1",
@@ -37,6 +80,7 @@
   "notes": [
     "Baseline failures: none. No pre-existing red tests.",
     "Android APK assembly (gradle) cannot run on this host: no JDK/Android SDK.",
-    "Physical-device and listening tests are out of scope for this host; all results are simulated/browser."
+    "Physical-device and listening tests are out of scope for this host; all results are simulated/browser.",
+    "Stage 1 PR #5 squash-merged into maintenance/harness-v1 at d010798. No CI checks are configured on the integration branch; both repo workflows run only on main/pwa-triggered events, so gates were executed locally on this host instead."
   ]
 }
