@@ -1,0 +1,90 @@
+# BijakLaras — Harness Issues
+
+Status legend: `OBSERVED` (evidence recorded, root cause not yet proven), `VERIFIED`
+(reproduced + root cause proven), `FIXED` (patch merged with regression test),
+`REJECTED` (investigated, not a defect), `BLOCKED` (cannot be exercised on this host).
+
+Stage 1 recorded observations only. No product code was changed in Stage 1.
+
+---
+
+## I-001 — Merge restore can undo a local mute (monitoring trim)
+
+- Status: OBSERVED (reproduced on a scratch branch, fix retained for Stage 3)
+- Priority: P1 (data integrity / user-visible level change)
+- Area: `src/db/backup.ts` merge path
+- Evidence: `updateIEMListeningTrim()` writes `listeningTrimDb` without advancing
+  `updatedAt`. The merge branch uses `incoming.updatedAt >= existing.updatedAt`, so a
+  backup taken *before* the mute wins the tie and restores the pre-mute level
+  (reproduced: expected −40 dB, received −2 dB). Explicit `replace` correctly restores
+  the incoming level.
+- Regression test to add first: merge a pre-mute payload over a muted local IEM, assert
+  the local trim survives; assert `replace` still honours the payload.
+- Note: a candidate fix plus test exists on the local branch `fix/reliability-093cb7a`
+  (commit `9c980d9`). Stage 3 must re-derive it on top of the integration branch, keep
+  the `replace` semantics, and re-run the DB suite.
+
+## I-002 — JM-1 provenance is erased during migration
+
+- Status: OBSERVED (needs a verified reproduction in Stage 3)
+- Priority: P2 (My Sound accuracy over historical data)
+- Area: `src/dsp/mysound.ts::isLegacyJm1Session` vs `src/db/database.ts` upgrade,
+  `src/db/backup.ts` record coercion
+- Evidence: `isLegacyJm1Session()` excludes sessions by `startingMode === 'jm1'` **or**
+  `layerA.schema === 'v1_4slider'`. The Dexie v3 upgrade rewrites every `'jm1'` value to
+  `'ief2025'`, and backup import coerces `'jm1'` to `'ief2025'` as well. After either
+  path, a legacy session is identifiable only through the `v1_4slider` marker, so a
+  legacy session whose Layer A was already three-slider (or whose markers differ) can
+  silently enter the IEF 2025 average that the README promises to protect.
+- Required before any change: build a fixture that survives migration and prove the
+  exclusion is actually lost on real persisted data, and prove no currently-excluded
+  session becomes excluded/included in a way that changes existing user profiles.
+- Candidate fix direction: preserve provenance (e.g. keep a `legacyJm1` flag written
+  during upgrade) rather than relying on a coincidental marker.
+
+## I-003 — Single 824 kB entry chunk
+
+- Status: OBSERVED
+- Priority: P3
+- Area: build output
+- Evidence: `dist/assets/index-*.js` = 824.0 kB raw / 247–253 kB gzip, rollup warning
+  `>500 kB`. Start-up on this host: DCL 690 ms median, 5 requests, 265 kB transferred.
+- Policy: not a defect. Only worth acting on in Stage 5 with a measured before/after
+  start-up improvement and no change in first-paint behaviour or offline precache
+  correctness.
+
+## I-004 — Lint/static analysis is absent
+
+- Status: OBSERVED
+- Priority: P3
+- Evidence: no ESLint config in the repository; `tsconfig.json` is strict with
+  `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`,
+  `noFallthroughCasesInSwitch`, and `npm run typecheck` is part of both CI workflows.
+  Only one `as any`/`@ts-ignore` style suppression exists in `src/`.
+- Policy: adding a linter would add a dependency and a new CI gate. Not authorized
+  without owner approval; recorded only.
+
+## I-005 — Android APK assembly cannot be verified here
+
+- Status: BLOCKED (environment)
+- Area: `.github/workflows/android-apk.yml`, `android/`
+- Evidence: no JDK, no Android SDK, no device. `cap:sync` inputs are checked by the
+  vite Android build; `gradlew assembleRelease` and `apksigner verify` must run in CI.
+- Consequence: every Android/audio claim in later stages is limited to what unit tests
+  and the browser can prove. Release signing must be verified by the workflow, never
+  asserted from this host.
+
+## I-006 — L-BFGS-B research benchmark not runnable here
+
+- Status: BLOCKED (environment)
+- Evidence: `scripts/benchmark-lbfgsb.mjs` requires Python `numpy`/`scipy`; neither is
+  installed. It is an offline research comparison, not a shipping code path.
+
+---
+
+## Confirmed healthy (no action)
+
+- Baseline: 66 test files / 375 tests green, typecheck clean, web + Android-target builds
+  green, 0 production dependency vulnerabilities.
+- `deploy.yml` builds the `pwa` branch on `workflow_dispatch` only, so harness work on
+  `main`-derived branches cannot affect the live PWA.
