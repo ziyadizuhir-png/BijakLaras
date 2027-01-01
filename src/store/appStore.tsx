@@ -118,6 +118,7 @@ import {
   type SessionRecord,
 } from '../db/index.ts';
 import { drainPendingWrites } from './pendingWrites.ts';
+import { releaseFocusWhenIdle } from './playbackFocus.ts';
 import { useI18n } from '../i18n/index.tsx';
 import {
   abandonNativeAudioFocus,
@@ -1665,6 +1666,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'SYNC_ENGINE_STATUS', status: engineRef.current.getStatus() });
         }
         dispatch({ type: 'RELEASE_SWEEP_LOCK' });
+        // The sweep owned the focus request. Closing the sheet without handing it
+        // back leaves Android ducking other media until the app exits.
+        releaseFocusWhenIdle({
+          musicPlaying: Boolean(engineRef.current?.getStatus().isPlaying),
+          abandon: abandonNativeAudioFocus,
+        });
       }
       if (state.activeSheet === 'confirm' && sheet !== 'confirm') {
         setSaveAsNeutralChoice(false);
