@@ -39,6 +39,25 @@ export function auditExport(result: Pick<ConsolidationResult,'preampDb'|'filters
   return {txt,poweramp,wavelet:deviation(hz,normalizeAtFrequency(hz,estimate),normalizeAtFrequency(hz,reference))};
 }
 
+export function readExports(result: Pick<ConsolidationResult,'preampDb'|'filters'>) {
+  const [header,...lines] = formatAutoEqPEQ(result).split('\n');
+  const txt = {filters:lines.map((line,i)=>{
+    const words = line.split(' ');
+    const q = Number(words[11]);
+    if (words[10]!=='Q' || !['ON','OFF'].includes(words[2]!)) throw new Error('Unexpected PEQ syntax');
+    return {id:String(i),enabled:words[2]==='ON',type:exportedBandType(words[3]!,q),
+      fc:Number(words[5]),gain:Number(words[8]),q};
+  }),preampDb:Number(header!.split(' ')[1])};
+  const [preset] = JSON.parse(formatPowerampEQJson('EQ',result)) as {
+    preamp:number; bands:{type:number;frequency:number;gain:number;q:number}[]
+  }[];
+  const poweramp = {filters:preset!.bands.slice(2).map((b,i)=>({
+    id:String(i),type:exportedBandType(b.type,b.q),enabled:true,
+    fc:b.frequency,q:b.q,gain:b.gain,
+  })),preampDb:preset!.preamp};
+  return {txt,poweramp};
+}
+
 export function auditSerialized(result: Pick<ConsolidationResult,'preampDb'|'filters'>,
   freqs:Float64Array, actual:Float64Array, activePreamp:number, rate:number) {
   function check(filters:PEQFilter[], gain:number) {
@@ -46,20 +65,6 @@ export function auditSerialized(result: Pick<ConsolidationResult,'preampDb'|'fil
     return {error:deviation(freqs,curve,actual.map(v=>v+activePreamp)),
       peak:Math.max(...curve)};
   }
-  const [header,...lines] = formatAutoEqPEQ(result).split('\n');
-  const txt = check(lines.map((line,i)=>{
-    const words = line.split(' ');
-    const q = Number(words[11]);
-    if (words[10]!=='Q' || !['ON','OFF'].includes(words[2]!)) throw new Error('Unexpected PEQ syntax');
-    return {id:String(i),enabled:words[2]==='ON',type:exportedBandType(words[3]!,q),
-      fc:Number(words[5]),gain:Number(words[8]),q};
-  }),Number(header!.split(' ')[1]));
-  const [preset] = JSON.parse(formatPowerampEQJson('EQ',result)) as {
-    preamp:number; bands:{type:number;frequency:number;gain:number;q:number}[]
-  }[];
-  const poweramp = check(preset!.bands.slice(2).map((b,i)=>({
-    id:String(i),type:exportedBandType(b.type,b.q),enabled:true,
-    fc:b.frequency,q:b.q,gain:b.gain,
-  })),preset!.preamp);
-  return {txt,poweramp};
+  const {txt,poweramp} = readExports(result);
+  return {txt:check(txt.filters,txt.preampDb),poweramp:check(poweramp.filters,poweramp.preampDb)};
 }

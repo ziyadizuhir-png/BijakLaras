@@ -1382,6 +1382,9 @@ export class BijakLarasAudioEngine {
     const full = snap.activeBranch === 'fullEngine';
     return {
       branch: snap.activeBranch, rate: this.ctx.sampleRate, worklet: this.usingWorklet,
+      settled: this.ctx.state === 'running' && this.isPlaying &&
+        this.branchACrossfade?.gain.value === (preview ? 0 : 1) &&
+        this.branchBCrossfade?.gain.value === (preview ? 1 : 0),
       tonal: full ? snap.branches.layerBBypass.filters : snap.active.filters,
       local: full ? snap.active.filters.slice(snap.branches.layerBBypass.filters.length) : [],
       gains, expectedGain: (this.trackNormalizeEnabled ? this.trackTrimDb : 0) +

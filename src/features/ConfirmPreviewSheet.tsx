@@ -1,3 +1,4 @@
+import { GainReport } from './GainReport.tsx';
 import { ActiveAudit } from './ActiveAudit.tsx';
 import { RenderReport } from './RenderReport.tsx';
 import { FitReport } from './FitReport.tsx';
@@ -380,6 +381,7 @@ export function ConfirmPreviewSheet() {
           <FitReport />
           <RenderReport />
           {open && <ActiveAudit />}
+          {open && <GainReport />}
           {/* Full Hardware-Aware Personal PEQ Card */}
           <PersonalPEQCard
             headingLevel={2}
