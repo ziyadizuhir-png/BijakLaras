@@ -16,6 +16,10 @@ import { floorToStep } from './grid.ts';
 
 export const DEFAULT_SAMPLE_RATE = 48000;
 
+function realizedCenterFrequency(fc: number, sampleRate: number): number {
+  return Math.min(Math.max(fc, 1), sampleRate * 0.495);
+}
+
 export interface BiquadCoeffs {
   b0: number;
   b1: number;
@@ -50,8 +54,7 @@ export function biquadCoeffs(
     return { b0: 1, b1: 0, b2: 0, a0: 1, a1: 0, a2: 0 };
   }
 
-  const nyquistSafe = sampleRate * 0.495;
-  const fc = Math.min(Math.max(filter.fc, 1), nyquistSafe);
+  const fc = realizedCenterFrequency(filter.fc, sampleRate);
   const q = Math.max(filter.q, 1e-4);
 
   const A = Math.pow(10, filter.gain / 40);
@@ -204,20 +207,22 @@ export function computeFilterChainAutoPreamp(
 
   const gridResp = precomputedGridResponseDb ?? cascadeMagnitudeDb(active, freqs, sampleRate);
   let maxPeak = -Infinity;
-  for (let i = 0; i < gridResp.length; i++) {
+  const nyquist = sampleRate * 0.5;
+  for (let i = 0; i < freqs.length; i++) {
+    const hz = freqs[i]!;
+    if (!(hz >= 0 && hz <= nyquist)) continue;
     const v = gridResp[i] ?? -Infinity;
     if (v > maxPeak) {
       maxPeak = v;
     }
   }
 
-  // Also sample exact cascade magnitude at every active filter's center frequency `fc`
-  const nyquist = sampleRate * 0.5;
-  const centerFreqs: number[] = [];
+  // Include Nyquist for shelves and use the same center clamp as the renderer.
+  const centerFreqs: number[] = [nyquist];
   for (let i = 0; i < active.length; i++) {
     const fc = active[i]!.fc;
-    if (Number.isFinite(fc) && fc > 0 && fc < nyquist) {
-      centerFreqs.push(fc);
+    if (Number.isFinite(fc)) {
+      centerFreqs.push(realizedCenterFrequency(fc, sampleRate));
     }
   }
   if (centerFreqs.length > 0) {
