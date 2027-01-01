@@ -1,11 +1,14 @@
 // Run from repository root with node scripts/benchmark-autoeq.mjs /path/to/backup.json
 // Uses only the local FR inputs. No profile identifiers or curves in the output.
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'vite';
+import { createLogger, createServer } from 'vite';
 
 const { data } = JSON.parse(await readFile(process.argv[2], 'utf8'));
 if (!Array.isArray(data?.iems) || !data.iems.length) throw new Error('Missing IEM profiles');
-const vite = await createServer({ server: { middlewareMode:true, hmr:false }, appType:'custom' });
+// Reserve stdout for JSON Lines even when Vite rebuilds its dependency cache.
+const customLogger = createLogger();
+customLogger.info = message => console.error(message);
+const vite = await createServer({ customLogger, server: { middlewareMode:true, hmr:false }, appType:'custom' });
 try {
   const { deserializeFRCurve } = await vite.ssrLoadModule('/src/db/serialization.ts');
   const { fitAutoEQ, getDefaultTargetForRig, resolveBaseTarget } = await vite.ssrLoadModule('/src/dsp/index.ts');

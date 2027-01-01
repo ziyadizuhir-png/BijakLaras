@@ -1,11 +1,14 @@
 // node scripts/benchmark-joint.mjs /path/to/backup.json
 // Only uses FR samples. No names, session preferences or raw curves in the output.
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'vite';
+import { createLogger, createServer } from 'vite';
 
 const { data } = JSON.parse(await readFile(process.argv[2], 'utf8'));
 if (!data?.iems?.length) throw new Error('No measurements');
-const vite = await createServer({ server:{ middlewareMode:true, hmr:false }, appType:'custom' });
+// Reserve stdout for JSON Lines even when Vite rebuilds its dependency cache.
+const customLogger = createLogger();
+customLogger.info = message => console.error(message);
+const vite = await createServer({ customLogger, server:{ middlewareMode:true, hmr:false }, appType:'custom' });
 try {
   const dsp = await vite.ssrLoadModule('/src/dsp/index.ts');
   const { deserializeFRCurve } = await vite.ssrLoadModule('/src/db/serialization.ts');
