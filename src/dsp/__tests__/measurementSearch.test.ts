@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { irlsWeights, restartLayouts } from '../measurementSearch.ts';
 import { createLogGrid } from '../grid.ts';
-import { prepareAutoEQ, refineMeasured } from '../autoeq.ts';
+import { AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB, prepareAutoEQ, refineMeasured } from '../autoeq.ts';
 import { getDefaultTargetForRig } from '../targets/registry.ts';
 import { referenceDb } from '../reference.ts';
 
@@ -77,4 +77,43 @@ it('escapes a clustered starting layout and recovers both peaks deterministicall
   expect(result).toHaveLength(2);
   const atCentres = referenceDb(result, Float64Array.of(150, 2100), 48000);
   for (const gain of atCentres) expect(gain).toBeLessThan(-1.5);
+});
+
+it('keeps a feasible seed when the hardware Q floor exceeds the treble ceiling at a new Fc', () => {
+  const t = getDefaultTargetForRig('BK-5128').curve;
+  const p = prepareAutoEQ(t, t)!;
+  const seed = [{type: 'PK' as const, fc: 5300, q: 2, gain: -1, enabled: true, id: 'a'}];
+  const target = referenceDb([{...seed[0]!, fc: 5500}], t.freqs, 48000);
+  const result = refineMeasured(p, target, {
+    ...p.fitOptions,
+    combinedResponseCap: {...p.fitOptions.combinedResponseCap!, referenceDb: new Float64Array(p.n)},
+    boundsForFc: (fc, type) => {
+      const b = p.boundsForFc(fc, type);
+      return {...b, minQ: 2, maxQ: Math.max(2, b.maxQ)};
+    },
+  }, seed, []);
+  expect(result).toHaveLength(1);
+  const f = result[0]!;
+  expect(f.q).toBeGreaterThanOrEqual(2);
+  expect(f.q).toBeLessThanOrEqual(p.boundsForFc(f.fc, f.type).maxQ);
+});
+
+it('checks absolute correction at a deep null even when it coincides with the 1 kHz anchor', () => {
+  const t = getDefaultTargetForRig('BK-5128').curve;
+  const i = t.freqs.findIndex(h => h >= 1000);
+  const raw = {...t, spl: t.spl.map((v,j) => i === j ? v - 10 : v)};
+  const p = prepareAutoEQ(raw, t)!;
+  const fc = Math.round(t.freqs[i]!);
+  const seed = [{type: 'PK' as const, fc, q: 1, gain: 1.2, enabled: true, id: 'a'}];
+  const target = referenceDb([{...seed[0]!, gain: 1.4}], t.freqs, 48000);
+  const result = refineMeasured(p, target, {
+    ...p.fitOptions,
+    combinedResponseCap: {...p.fitOptions.combinedResponseCap!, referenceDb: new Float64Array(p.n)},
+  }, seed, []);
+  expect(result).toHaveLength(1);
+  expect(referenceDb(result, t.freqs, 48000)[i]).toBeLessThanOrEqual(
+    p.smoothError[i]! + AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB);
+  const layer0 = refineMeasured(p, target, p.fitOptions, seed, []);
+  expect(referenceDb(layer0, t.freqs, 48000)[i]).toBeLessThanOrEqual(
+    p.smoothError[i]! + AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB);
 });

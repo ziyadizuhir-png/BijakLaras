@@ -1234,6 +1234,9 @@ export function refineMeasured(
   };
   const valid = (f: PEQFilter) => {
     const b = boundsForFc(f.fc, f.type);
+    // Hardware bounds can have a Q floor above the measured treble limit.
+    // Reject that move here so Joint Fit can retain the previous feasible fit.
+    if (f.q > prepared.boundsForFc(f.fc, f.type).maxQ) return false;
     return f.fc >= b.minFc && f.fc <= b.maxFc && f.q >= b.minQ && f.q <= b.maxQ &&
       f.gain >= b.minGain && f.gain <= b.maxGain && Math.abs(f.gain) >= AUTOEQ_PRUNE_GAIN_DB;
   };
@@ -1265,8 +1268,14 @@ export function refineMeasured(
       if (freqs[i]! >= AUTOEQ_TRANSITION_END_HZ && Math.abs(db) > AUTOEQ_HPTF_MAX_GAIN_DB) return;
       improvement += (target[i]! - bestResponse[i]!) ** 2 - (target[i]! - response[i]!) ** 2;
     }
-    if (improvement <= 0 || deep.some(i => response[i]! - response[anchor]! >
-        initial[i]! - initial[anchor]! + 1e-8)) return;
+    if (improvement <= 0) return;
+    for (const i of deep) {
+      if (response[i]! - response[anchor]! > initial[i]! - initial[anchor]! + 1e-8) return;
+      // A relative check alone cannot detect a boost at the anchor itself.
+      // Apply Joint Fit's absolute dip limit to device correction only.
+      if (response[i]! - (taste?.[i] ?? 0) >
+          Math.max(0, smoothError[i]!) + AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB) return;
+    }
     if (protectedBins.some(i => Math.abs(response[i]! - target[i]!) >
         Math.abs(initial[i]! - target[i]!) + 0.01)) return;
     if (!guard(correction(response))) return;
