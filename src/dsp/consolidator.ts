@@ -35,7 +35,7 @@ export const MAX_PEQ_BANDS = 10 as const;
 export const TONAL_SKIP_THRESHOLD_DB = 0.15;
 export const HEADROOM_WARNING_THRESHOLD_DB = -6.0;
 export const DEFAULT_PREAMP_MARGIN_DB = 0.5;
-export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1.7';
+export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1.8';
 
 const LOG2_10K_OVER_6K = Math.log2(10000 / 6000);
 const LOG2_20K_OVER_10K = Math.log2(20000 / 10000);
@@ -224,7 +224,8 @@ export function buildConsolidationSignature(input: ConsolidatePEQInput): string 
   const constraintSig = `${c.presetId}:${c.maxBands}:${c.allowShelves ? 1 : 0}:${c.minGain}:${c.maxGain}:${c.minQ}:${c.maxQ}:${c.preampStepDb ?? 0.1}`;
   const source = input.joint && input.mode !== 'sweepOnly'
     ? [input.joint.raw, input.joint.target].map(c =>
-      [c.rigType, c.minMeasuredHz, c.maxMeasuredHz, getFreqGridSignature(c.freqs), c.spl.join(',')].join(':')).join('|')
+      [c.rigType, c.minMeasuredHz, c.maxMeasuredHz, getFreqGridSignature(c.freqs), c.spl.join(','),
+        c.lr?.weighting ? c.lr.differenceDb.join(',') : ''].join(':')).join('|')
     : '';
   const layerASig =
     la.schema === 'v1_4slider'

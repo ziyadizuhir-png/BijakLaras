@@ -215,18 +215,19 @@ export function averageLeftRightFR(
   right: FRCurve,
   sourceName?: string,
 ): AverageLRResult {
+  if (left.rigType !== right.rigType) throw new Error('Rig L/R tidak sepadan.');
   const freqs = new Float64Array(left.freqs);
   const n = freqs.length;
   const leftSpl = left.spl;
   const rightSpl =
     right.freqs.length === n &&
-    Math.abs((right.freqs[0] ?? 0) - (freqs[0] ?? 0)) < 1e-6 &&
-    Math.abs((right.freqs[n - 1] ?? 0) - (freqs[n - 1] ?? 0)) < 1e-6
+    right.freqs.every((f, i) => Math.abs(f - freqs[i]!) < 1e-6)
       ? right.spl
       : interpolateLogLinear(right.freqs, right.spl, freqs).spl;
 
   const minMeasuredHz = Math.max(left.minMeasuredHz ?? 20, right.minMeasuredHz ?? 20);
   const maxMeasuredHz = Math.min(left.maxMeasuredHz ?? 20000, right.maxMeasuredHz ?? 20000);
+  if (minMeasuredHz >= maxMeasuredHz) throw new Error('Tiada julat pengukuran L/R bersama.');
 
   const rawDiff = new Float64Array(n);
   for (let i = 0; i < n; i++) {
@@ -265,6 +266,7 @@ export function averageLeftRightFR(
     freqs,
     spl: normalizedSpl,
     ppo: left.ppo,
+    lr: {differenceDb: rawDiff.map(v => Math.abs(v - midbandOffsetDb)), weighting: false},
     normalizedAtHz: 1000,
     extrapolatedLow: left.extrapolatedLow || right.extrapolatedLow,
     extrapolatedHigh: left.extrapolatedHigh || right.extrapolatedHigh,

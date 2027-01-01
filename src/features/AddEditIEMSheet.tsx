@@ -116,6 +116,7 @@ export function AddEditIEMSheet({
     if (files.length === 0) return;
     try {
       setFormError(null);
+      if (files.length > 2) throw new Error(ms.iemScreen.frLrHint);
       if (files.length === 1) {
         const file = files[0]!;
         const text = await file.text();
@@ -338,6 +339,14 @@ export function AddEditIEMSheet({
                 </span>
               )}
             </button>
+            {parsedFR?.lr && (
+              <label className="min-h-11 flex items-center gap-2 text-xs text-[var(--color-text-muted)]">
+                <input type="checkbox" checked={parsedFR.lr.weighting}
+                  onChange={e => setParsedFR({...parsedFR,
+                    lr: {differenceDb: parsedFR.lr!.differenceDb, weighting: e.target.checked}})} />
+                {ms.iemScreen.lrWeighting}
+              </label>
+            )}
             {lrInfo?.hasImbalanceWarning && (
               <div className="rounded-2xl bg-[var(--color-caution)]/12 border border-[var(--color-caution)]/30 px-3.5 py-2.5 text-[11.5px] leading-snug text-[var(--color-caution)]">
                 {ms.iemScreen.frLrImbalanceWarning(lrInfo.maxImbalanceDb, lrInfo.imbalanceFreqHz)}

@@ -352,6 +352,7 @@ export const ms = {
     replaceFrButton: 'Tukar Fail FR',
     frLoadedBadge: 'FR 48 PPO Sedia',
     frLrHint: '1 fail atau 2 fail (L + R) untuk purata automatik',
+    lrWeighting: 'Kurangkan pembetulan AutoEQ apabila ukuran L/R berbeza',
     frLrAveragedBadge: (maxDiffDb: number) => `Purata L+R · beza maks ${maxDiffDb.toFixed(1)} dB`,
     frLrImbalanceWarning: (maxDiffDb: number, freqHz: number) =>
       `Amaran ketidakseimbangan saluran: beza L/R ${maxDiffDb.toFixed(1)} dB pada ${Math.round(freqHz).toLocaleString('en-US')} Hz (< 4 kHz). Semak penapis muncung IEM sebelum menala.`,

@@ -70,6 +70,8 @@ export interface LayerAState {
 export type ConsolidationMode = 'full' | 'tasteOnly' | 'sweepOnly';
 
 export interface FRCurve {
+  /** Absolute L/R difference after midband alignment, only for paired imports. */
+  lr?: { differenceDb: Float64Array; weighting: boolean };
   freqs: Float64Array;
   spl: Float64Array;
   ppo: 48;

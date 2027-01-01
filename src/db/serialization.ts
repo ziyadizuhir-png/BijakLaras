@@ -21,6 +21,7 @@ import { MAX_LAYER_B_FILTERS, quantizeBaseDb, validateLayerBFilterBounds } from 
 import { MAX_PEQ_BANDS } from '../dsp/consolidator.ts';
 
 export interface SerializedFRCurve {
+  lr?: { differenceDb: number[]; weighting: boolean };
   freqs: number[];
   spl: number[];
   ppo: 48;
@@ -31,6 +32,13 @@ export interface SerializedFRCurve {
   extrapolatedHigh: boolean;
   minMeasuredHz?: number;
   maxMeasuredHz?: number;
+}
+
+function validateLR(values: ArrayLike<number>, weighting: boolean, n: number) {
+  if (typeof weighting !== 'boolean' || values.length !== n ||
+      Array.from(values).some(v => !Number.isFinite(v) || v < 0)) {
+    throw new Error('Data perbezaan L/R tidak sah.');
+  }
 }
 
 export function serializeStartingTarget(
@@ -183,6 +191,11 @@ export function serializeFRCurve(curve: FRCurve): SerializedFRCurve {
     extrapolatedLow: Boolean(curve.extrapolatedLow),
     extrapolatedHigh: Boolean(curve.extrapolatedHigh),
   };
+  if (curve.lr !== undefined) {
+    const {differenceDb, weighting} = curve.lr;
+    validateLR(differenceDb, weighting, n);
+    out.lr = {differenceDb: Array.from(differenceDb), weighting};
+  }
   if (curve.rigType !== undefined) {
     out.rigType = curve.rigType;
   }
@@ -263,6 +276,12 @@ export function deserializeFRCurve(raw: SerializedFRCurve): FRCurve {
     extrapolatedLow: Boolean(raw.extrapolatedLow),
     extrapolatedHigh: Boolean(raw.extrapolatedHigh),
   };
+  if (raw.lr !== undefined) {
+    if (!Array.isArray(raw.lr?.differenceDb)) throw new Error('Data L/R tidak sah.');
+    const {differenceDb, weighting} = raw.lr;
+    validateLR(differenceDb, weighting, n);
+    out.lr = {differenceDb: Float64Array.from(differenceDb), weighting};
+  }
   if (raw.rigType !== undefined) {
     out.rigType = raw.rigType;
   }

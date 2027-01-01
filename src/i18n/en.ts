@@ -354,6 +354,7 @@ export const en: AppDictionary = {
     replaceFrButton: 'Replace FR File',
     frLoadedBadge: '48 PPO FR Ready',
     frLrHint: '1 file or 2 files (L + R) for auto-averaging',
+    lrWeighting: 'Reduce AutoEQ correction where L/R measurements disagree',
     frLrAveragedBadge: (maxDiffDb: number) => `L+R Avg · max diff ${maxDiffDb.toFixed(1)} dB`,
     frLrImbalanceWarning: (maxDiffDb: number, freqHz: number) =>
       `Channel imbalance warning: ${maxDiffDb.toFixed(1)} dB L/R difference at ${Math.round(freqHz).toLocaleString('en-US')} Hz (< 4 kHz). Check IEM nozzle filters before tuning.`,

@@ -33,6 +33,7 @@ import type {
 } from '../types/index.ts';
 import {
   buildStartingLayer0,
+  fitAutoEQ,
   type JointSource,
   editLayerBFilter,
   computeBaseResponseAcrossBand,
@@ -1812,12 +1813,23 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         existing.rawFR.maxMeasuredHz === input.rawFR.maxMeasuredHz &&
         existing.rawFR.freqs.length === input.rawFR.freqs.length &&
         existing.rawFR.freqs.every((f, i) => f === input.rawFR.freqs[i] && existing.rawFR.spl[i] === input.rawFR.spl[i]);
+      // A change to L/R confidence can leave the mean curve unchanged.
+      // Refit against the captured starting target, preserving My Sound.
+      const priorLR = existing?.rawFR.lr;
+      const nextLR = input.rawFR.lr;
+      const lrChanged = Boolean(priorLR?.weighting) !== Boolean(nextLR?.weighting) ||
+        (nextLR?.weighting && nextLR.differenceDb.some((d,i) => d !== priorLR?.differenceDb[i]));
+      const frozen = existing?.startingTarget;
+      const reuseStart = reuse && (!lrChanged || frozen);
       const rigMySound =
-        !reuse && requestedStartMode === 'mySound'
+        !reuseStart && requestedStartMode === 'mySound'
           ? computeRigMySoundInfo(state.sessions, state.targetRegistry, input.rigType, sr, existing?.draftLayerB).result
           : null;
-      const fitted = reuse ? {
-        filters: existing.layer0Filters,
+      const fitted = reuseStart ? {
+        filters: lrChanged && frozen ? fitAutoEQ(input.rawFR, {
+          ...resolveBaseTarget(targetRef, DEFAULT_DF_MODIFIER, sr),
+          freqs: Float64Array.from(frozen.freqs), spl: Float64Array.from(frozen.targetDb),
+        }, {sampleRate:sr}) : existing.layer0Filters,
         targetId: existing.targetId,
         targetChecksum: existing.targetChecksum,
         startingTarget: existing.startingTarget,

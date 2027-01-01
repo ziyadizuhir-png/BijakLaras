@@ -10,6 +10,7 @@ import { fitGuard } from './fitGuard.ts';
 
 import type { FilterType, FRCurve, PEQFilter } from '../types/index.ts';
 import { trebleEvidence } from './trebleEvidence.ts';
+import { LR_IMBALANCE_WARNING_DB } from './parser.ts';
 import { biquadCoeffs, DEFAULT_SAMPLE_RATE } from './biquad.ts';
 import {
   computeBandMedian,
@@ -1037,6 +1038,14 @@ export function prepareAutoEQ(rawFR: FRCurve, targetFR: FRCurve, options: AutoEQ
     }
   }
 
+  // A heuristic, not a calibrated probability. Half weight at the existing
+  // imbalance warning level. Joint Fit already scales correction by weights.
+  const lr = rawFR.lr?.weighting ? rawFR.lr.differenceDb : undefined;
+  if (lr && (lr.length !== n || lr.some(x => !Number.isFinite(x) || x < 0)))
+    throw new Error('Data L/R tidak sah.');
+  const confidence = lr?.map(x => 1 / (1 + (x / LR_IMBALANCE_WARNING_DB) ** 2));
+  if (confidence) for (let i = 0; i < n; i++) weights[i] = weights[i]! * confidence[i]!;
+
   const effectiveMinFc = clamp(covMinHz, 20, AUTOEQ_HPTF_ZERO_WEIGHT_HZ);
   const effectiveMaxFc = clamp(covMaxHz, effectiveMinFc, AUTOEQ_HPTF_ZERO_WEIGHT_HZ);
 
@@ -1107,7 +1116,7 @@ export function prepareAutoEQ(rawFR: FRCurve, targetFR: FRCurve, options: AutoEQ
     },
   };
   return { freqs, n, sampleRate, alignmentMode, covMinHz, covMaxHz, smoothMaxHz,
-    rawError, smoothError, desiredError, weights, boundsForFc, fitOptions };
+    rawError, smoothError, desiredError, weights, boundsForFc, fitOptions, confidence };
 }
 
 /**
@@ -1129,6 +1138,10 @@ export function fitAutoEQ(
   if (!prepared) return [];
   const { freqs, n, sampleRate, alignmentMode, covMinHz, covMaxHz, smoothMaxHz,
     rawError, smoothError, desiredError, weights, boundsForFc, fitOptions } = prepared;
+  // Layer 0 also scales the requested correction once, before fitting.
+  if (prepared.confidence) {
+    for (let i = 0; i < n; i++) desiredError[i] = desiredError[i]! * prepared.confidence[i]!;
+  }
   const seed = fitTargetResponsePEQ(freqs, desiredError, fitOptions);
   if (!seed.length || options.baselineOnly) return seed;
 
