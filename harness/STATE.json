@@ -5,9 +5,9 @@
   "integration_branch": "maintenance/harness-v1",
   "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
   "integration_head": null,
-  "current_stage": 4,
-  "stage_owner_model": "GPT-6.2 Sol (High)",
-  "stage_status": "stage_4_completed_waiting_owner",
+  "current_stage": 5,
+  "stage_owner_model": "DeepSeek V4 Pro",
+  "stage_status": "stage_5_completed",
   "stages": [
     {
       "id": 1,
@@ -73,7 +73,16 @@
       "id": 5,
       "model": "DeepSeek V4 Pro",
       "task": "Evidence-based performance and UX/accessibility work",
-      "status": "pending"
+      "status": "completed",
+      "branch": "stage/5-perf",
+      "pr": 13,
+      "fixes": [
+        "S5-01 (ensureContext init race)",
+        "S5-02 (44px touch targets x4)"
+      ],
+      "tests": "420/420 in 72 files (+1 regression)",
+      "typecheck": "pass",
+      "build_web": "pass (entry 848.56 kB / 254.81 kB gzip, precache 16 / 932.15 KiB)"
     },
     {
       "id": 6,
@@ -136,7 +145,8 @@
     "Android APK assembly (gradle) cannot run on this host: no JDK/Android SDK.",
     "Physical-device and listening tests are out of scope for this host; all results are simulated/browser.",
     "Stage 1 PR #5 squash-merged into maintenance/harness-v1 at d010798. No CI checks are configured on the integration branch; both repo workflows run only on main/pwa-triggered events, so gates were executed locally on this host instead.",
-    "Stage 3: every fix was red-first against the integration head; two existing assertions were updated because they encoded the JM-1 provenance bug (S3-13), not to make patches pass."
+    "Stage 3: every fix was red-first against the integration head; two existing assertions were updated because they encoded the JM-1 provenance bug (S3-13), not to make patches pass.",
+    "Stage 5: graph-init race fixed red-first; 4 controls enlarged to 44px. I-003 (bundle) left with no measured start-up evidence; focus return found no defect."
   ],
   "integration_head_source": "Resolve refs/heads/maintenance/harness-v1 on origin; this file cannot embed its own squash SHA."
 }

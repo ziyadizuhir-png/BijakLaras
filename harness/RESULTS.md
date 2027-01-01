@@ -142,3 +142,18 @@ Base `b46e2df`. Independent complex-response scan reproduced +7.4 dB after pream
 ### Stage 4 closeout
 
 Clean checkout `2d3df48`: npm ci, typecheck, 419 tests in 72 files, and PWA/Android-target Vite builds passed locally (14.89 s / 14.64 s). Production dependency audit: 0; full dependency audit: 5 moderate and 2 critical findings. No dependency versions changed. APK, physical audio and third-party player behavior remain unverified.
+## Stage 5 — performance & accessibility
+
+Branch `stage/5-perf`, cut from `maintenance/harness-v1` @ `dc1a11d`. Two evidence-backed fixes; no dependency or DSP-kernel change.
+
+| Gate | Result |
+| --- | --- |
+| `npm run typecheck` | PASS |
+| `npm test` | PASS **72 files / 420 tests** (+1 regression) |
+| `npm run build` (PWA) | PASS, entry 848.56 kB / 254.81 kB gzip, precache 16 / 932.15 KiB |
+
+Fixes:
+- `audioEngine.ensureContext()` awaited the in-flight graph init before returning the context (race let a second Play silently no-op on a half-built graph). Red-first.
+- Four 40×40 round controls enlarged to the 44px minimum: sheet close, header gear, IEM add + detail chevron.
+
+Not changed (no measured evidence): entry-bundle split (I-003) — deferred to Stage 6 with benchmarks; keyboard focus return — native `<dialog>` restores focus, no defect reproduced.
