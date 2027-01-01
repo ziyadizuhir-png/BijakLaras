@@ -356,6 +356,26 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     expect(await getSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, 'BK-5128' as RigType, db)).toBe('IEC-711');
   });
 
+  it('does not unmute a local IEM when merging a backup from before a trim-only change', async () => {
+    const db = openFreshDb('trim-merge');
+    const iem = makeIemRecord('mute', { listeningTrimDb: -2 });
+    await upsertIEM(iem, db);
+    const beforeMute = await exportBackupPayload(db);
+    await updateIEMListeningTrim(iem.id, -40, db);
+    expect((await getIEM(iem.id, db))?.updatedAt).toBe(iem.updatedAt);
+    await restoreBackup(db, beforeMute, 'merge');
+    expect((await getIEM(iem.id, db))?.listeningTrimDb).toBe(-40);
+    // A genuinely newer backup must still win, including its trim.
+    const newer = {
+      ...beforeMute,
+      data: { ...beforeMute.data, iems: [{ ...beforeMute.data.iems[0]!, updatedAt: iem.updatedAt + 1000, listeningTrimDb: -8 }] },
+    };
+    await restoreBackup(db, newer, 'merge');
+    expect((await getIEM(iem.id, db))?.listeningTrimDb).toBe(-8);
+    await restoreBackup(db, beforeMute, 'replace');
+    expect((await getIEM(iem.id, db))?.listeningTrimDb).toBe(-2);
+  });
+
   it('merges backups without duplicating sessionIds and preserves newer IEM updatedAt', async () => {
     const db = openFreshDb('backup-merge');
 

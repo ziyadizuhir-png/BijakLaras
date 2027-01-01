@@ -500,8 +500,12 @@ export async function restoreBackup(
     // mode === 'merge': preserve newer records & never duplicate sessionId
     for (const incoming of backup.data.iems) {
       const existing = await db.iems.get(incoming.id);
-      if (!existing || incoming.updatedAt >= existing.updatedAt) {
+      if (!existing || incoming.updatedAt > existing.updatedAt) {
         await db.iems.put(incoming);
+      } else if (incoming.updatedAt === existing.updatedAt) {
+        // Trim-only writes intentionally leave updatedAt unchanged, so a tied
+        // backup must not undo a local mute. Merge semantics are otherwise kept.
+        await db.iems.put({ ...incoming, listeningTrimDb: existing.listeningTrimDb });
       }
     }
 
