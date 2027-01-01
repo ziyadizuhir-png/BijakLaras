@@ -84,6 +84,7 @@ import {
   type SweepGeneratorState,
   type SweepToneMode,
   type TuningAudioContext,
+  resolvePlayTap,
 } from '../audio/index.ts';
 import {
   computeTargetChecksum,
@@ -1033,6 +1034,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [rankedBusy, setRankedBusy] = useState(false);
   const trackLoadSeqRef = useRef<number>(0);
   const playbackFocusSeqRef = useRef<number>(0);
+  // True between the Play tap and the moment the engine actually starts, so a
+  // second tap can cancel the pending start instead of queueing another one.
+  const playPendingRef = useRef<boolean>(false);
 
   // Debounced IndexedDB persistence refs (draft vs isolated listeningTrimDb)
   const draftDirtyRef = useRef<boolean>(false);
@@ -2334,34 +2338,50 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     if (!engine || !state.track) return;
     try {
       dispatch({ type: 'SET_ERROR', message: null });
-      if (state.isPlaying) {
+      const action = resolvePlayTap({
+        isPlaying: state.isPlaying,
+        playPending: playPendingRef.current,
+      });
+      if (action !== 'play') {
+        // A second tap while the first is still awaiting focus must cancel it,
+        // not queue a second source: the rendered isPlaying flag has not flipped yet.
         playbackFocusSeqRef.current++;
+        playPendingRef.current = false;
         engine.pause();
         if (!sweepPlayingRef.current) {
           void abandonNativeAudioFocus();
         }
         dispatch({ type: 'SET_PLAYING', isPlaying: false });
-      } else {
+        dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
+        return;
+      }
+      {
         sweepGenRef.current?.stop();
         const focusSeq = ++playbackFocusSeqRef.current;
-        const granted = await requestNativeAudioFocus();
-        if (!granted || focusSeq !== playbackFocusSeqRef.current) {
-          if (!granted && focusSeq === playbackFocusSeqRef.current) {
-            showToast(toastCopyRef.current.audioFocusDeniedToast);
+        playPendingRef.current = true;
+        try {
+          const granted = await requestNativeAudioFocus();
+          if (!granted || focusSeq !== playbackFocusSeqRef.current) {
+            if (!granted && focusSeq === playbackFocusSeqRef.current) {
+              showToast(toastCopyRef.current.audioFocusDeniedToast);
+            }
+            dispatch({ type: 'SET_PLAYING', isPlaying: false });
+            dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
+            return;
           }
-          dispatch({ type: 'SET_PLAYING', isPlaying: false });
-          dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
-          return;
+          await engine.play();
+          if (focusSeq !== playbackFocusSeqRef.current) {
+            engine.pause();
+            return;
+          }
+          dispatch({ type: 'SET_PLAYING', isPlaying: true });
+        } finally {
+          if (focusSeq === playbackFocusSeqRef.current) playPendingRef.current = false;
         }
-        await engine.play();
-        if (focusSeq !== playbackFocusSeqRef.current) {
-          engine.pause();
-          return;
-        }
-        dispatch({ type: 'SET_PLAYING', isPlaying: true });
       }
       dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
     } catch (err) {
+      playPendingRef.current = false;
       recordDiagnostic('audio.play_error', { kind: errorKind(err) });
       void abandonNativeAudioFocus();
       const msg = err instanceof Error ? err.message : t.storeToasts.audioPlayError;
