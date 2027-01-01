@@ -106,4 +106,6 @@ names, notes or session preferences.
 
 Headroom uses the renderer-clamped Fc; PEQ audit/graph stops at Nyquist, and Wavelet retains its fixed grid with endpoint extension. TXT/Poweramp retain requested Fc; hardware behavior at low rates remains unverified. Live Joint Fit audits now use solver intent while serialization audits still check the realized cascade. The FR parser preserves padded CSV and optional phase columns, rejects missing required fields and processing overflow, and the grid rejects non-finite parameters.
 
-On `86f8bac`, typecheck, 419 tests in 72 files, and both Vite builds passed locally. PR #12 remains a draft against `maintenance/harness-v1`; finish PR review and verify the integration merge before starting Stage 5.
+Clean checkout `2d3df48`: npm ci, typecheck, 419 tests in 72 files, and PWA/Android-target Vite builds passed locally (14.89 s / 14.64 s). Production dependency audit: 0; full dependency audit: 5 moderate and 2 critical findings. No dependency versions changed. APK, physical audio and third-party player behavior remain unverified.
+
+Stage 5 (DeepSeek V4 Pro): fetch `origin/maintenance/harness-v1` and verify it includes squash PR #12. Measure worklet readiness, the 44 px touch-target requirement at 360×640 and keyboard focus return, and bundle/launch performance with offline precache parity before changing them. Keep real-device and signed APK validation for later stages; triage unchanged dependency findings separately. Do not revisit resolved Stage 4 audit items without new evidence.
