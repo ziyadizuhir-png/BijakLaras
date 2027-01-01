@@ -197,13 +197,13 @@ export function computeBandMedian(
 export function smoothLogGaussian(
   freqs: Float64Array,
   spl: Float64Array,
-  octaveWidth: number,
+  octaveWidth: number | ((hz: number) => number),
 ): Float64Array {
   const n = freqs.length;
   if (n !== spl.length) {
     throw new Error('Panjang frekuensi dan SPL tidak sepadan.');
   }
-  if (octaveWidth <= 0 || n <= 1) {
+  if ((typeof octaveWidth === 'number' && octaveWidth <= 0) || n <= 1) {
     return new Float64Array(spl);
   }
 
@@ -213,12 +213,15 @@ export function smoothLogGaussian(
   }
 
   // Convert FWHM in octaves to Gaussian standard deviation sigma
-  const sigma = octaveWidth / (2 * Math.sqrt(2 * Math.LN2));
-  const invTwoSigmaSq = 1 / (2 * sigma * sigma);
-  const cutoff = 4 * sigma;
+  const fwhm = 2 * Math.sqrt(2 * Math.LN2);
 
   const out = new Float64Array(n);
   for (let i = 0; i < n; i++) {
+    const width = typeof octaveWidth === 'number' ? octaveWidth : octaveWidth(freqs[i]!);
+    if (!(width > 0 && Number.isFinite(width))) throw new Error('Invalid Gaussian width');
+    const sigma = width / fwhm;
+    const invTwoSigmaSq = 1 / (2 * sigma * sigma);
+    const cutoff = 4 * sigma;
     const center = logFreqs[i] ?? 0;
     let weightSum = 0;
     let valueSum = 0;

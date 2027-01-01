@@ -36,6 +36,12 @@ export const AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB = 1.0;
 export const AUTOEQ_DIP_PROMINENCE_WEIGHT = 4.0;
 export const AUTOEQ_DIP_PROMINENCE_HALF_BINS = 12; // 12 bins on 48-PPO grid = 1/4 octave
 
+// Gaussian full width at half maximum, linear in log-frequency.
+export function adaptiveOctaves(hz: number) {
+  const t = clamp(Math.log2(hz / AUTOEQ_FULL_FIT_MAX_HZ), 0, 1);
+  return 1/12 + t * (1/3 - 1/12);
+}
+
 export type AutoEQAlignmentMode = 'midband_median' | '1khz';
 
 export interface AutoEQOptions {
@@ -61,6 +67,8 @@ export interface CombinedResponseCap {
   minHz: number;
   maxAbsDb: number;
   penaltyWeight?: number;
+  /** First unweighted air bin, for penalizing the Layer 0 filter tail. */
+  spillStart?: number;
   /** Manual response excluded from the device correction ceiling. */
   referenceDb?: Float64Array;
 }
@@ -238,6 +246,7 @@ function computeCandidateObjective(
     const limit = cap.maxAbsDb;
     for (let i = capStartIdx; i < n; i++) {
       const combined = Math.abs((otherResp[i] ?? 0) + (candResp[i] ?? 0) - (cap.referenceDb?.[i] ?? 0));
+      if (!cap.referenceDb && i >= (cap.spillStart ?? n)) cost += 2 * combined ** 2;
       if (combined > limit) {
         const excess = combined - limit;
         cost += capWeight * excess * excess;
@@ -264,6 +273,7 @@ function computeCombinedCapPenalty(
   const limit = cap.maxAbsDb;
   for (let i = capStartIdx; i < totalResp.length; i++) {
     const combined = Math.abs((totalResp[i] ?? 0) - (cap.referenceDb?.[i] ?? 0));
+    if (!cap.referenceDb && i >= (cap.spillStart ?? totalResp.length)) penalty += 2 * combined ** 2;
     if (combined > limit) {
       const excess = combined - limit;
       penalty += capWeight * excess * excess;
@@ -970,7 +980,7 @@ export function prepareAutoEQ(rawFR: FRCurve, targetFR: FRCurve, options: AutoEQ
       if (firstCoveredIdx < 0) firstCoveredIdx = i;
       lastCoveredIdx = i;
     }
-    if (f >= covMinHz - covEps && f <= smoothMaxHz + covEps) {
+    if (f >= covMinHz - covEps && f <= smoothMaxHz + covEps && f < AUTOEQ_HPTF_ZERO_WEIGHT_HZ) {
       lastSmoothIdx = i;
     }
   }
@@ -1005,7 +1015,23 @@ export function prepareAutoEQ(rawFR: FRCurve, targetFR: FRCurve, options: AutoEQ
     smoothingInput[i] = highBoundaryErr;
   }
 
+  // Retain the original broad envelope for independent deep-null detection.
   const smoothError = smoothLogGaussian(freqs, smoothingInput, AUTOEQ_HPTF_SMOOTH_OCTAVES);
+  // Suppress isolated outliers before convolution spreads them into
+  // adjacent samples where a pointwise robust loss cannot recognize them.
+  const radius = 2 ** (1/4);
+  const robustInput = smoothingInput.map((value,i) => {
+    if (i < firstCoveredIdx || i > highSmoothIdx) return value;
+    if (Math.abs(value - smoothError[i]!) <= HUBER_DELTA_DB) return value;
+    const h = freqs[i]!;
+    const median = computeBandMedian(freqs, smoothingInput, Math.max(covMinHz, h / radius),
+      Math.min(freqs[highSmoothIdx]!, h * radius));
+    const diff = value - median;
+    return Math.abs(diff) <= HUBER_DELTA_DB ? value : median + HUBER_DELTA_DB ** 2 / diff;
+  });
+  robustInput.fill(robustInput[firstCoveredIdx]!, 0, firstCoveredIdx);
+  robustInput.fill(robustInput[highSmoothIdx]!, highSmoothIdx + 1);
+  const adaptive = smoothLogGaussian(freqs, robustInput, adaptiveOctaves);
 
   const desiredError = new Float64Array(n);
   const weights = new Float64Array(n);
@@ -1020,19 +1046,19 @@ export function prepareAutoEQ(rawFR: FRCurve, targetFR: FRCurve, options: AutoEQ
     }
 
     if (f <= AUTOEQ_FULL_FIT_MAX_HZ) {
-      desiredError[i] = rawError[i] ?? 0;
+      desiredError[i] = adaptive[i] ?? 0;
       weights[i] = 1.0;
     } else if (f < AUTOEQ_TRANSITION_END_HZ) {
       const t = (f - AUTOEQ_FULL_FIT_MAX_HZ) / (AUTOEQ_TRANSITION_END_HZ - AUTOEQ_FULL_FIT_MAX_HZ);
-      const rawE = rawError[i] ?? 0;
-      const smE = clamp(smoothError[i] ?? 0, -AUTOEQ_HPTF_MAX_GAIN_DB, AUTOEQ_HPTF_MAX_GAIN_DB);
-      desiredError[i] = (1 - t) * rawE + t * smE;
+      const full = adaptive[i]!;
+      const limited = clamp(full, -AUTOEQ_HPTF_MAX_GAIN_DB, AUTOEQ_HPTF_MAX_GAIN_DB);
+      desiredError[i] = (1 - t) * full + t * limited;
       weights[i] = 1.0 - 0.7 * t;
     } else if (f <= AUTOEQ_HPTF_MID_END_HZ) {
       // 5.5 kHz–8 kHz: conservative smoothed broad correction only, capped to ±2.5 dB
       const t = (f - AUTOEQ_TRANSITION_END_HZ) / (AUTOEQ_HPTF_MID_END_HZ - AUTOEQ_TRANSITION_END_HZ);
       desiredError[i] = clamp(
-        smoothError[i] ?? 0,
+        adaptive[i] ?? 0,
         -AUTOEQ_HPTF_MAX_GAIN_DB,
         AUTOEQ_HPTF_MAX_GAIN_DB,
       );
@@ -1041,7 +1067,7 @@ export function prepareAutoEQ(rawFR: FRCurve, targetFR: FRCurve, options: AutoEQ
       // 8 kHz–10 kHz: smooth taper to zero as coupler uncertainty dominates
       const t = (f - AUTOEQ_HPTF_MID_END_HZ) / (AUTOEQ_HPTF_ZERO_WEIGHT_HZ - AUTOEQ_HPTF_MID_END_HZ);
       desiredError[i] = clamp(
-        smoothError[i] ?? 0,
+        adaptive[i] ?? 0,
         -AUTOEQ_HPTF_MAX_GAIN_DB,
         AUTOEQ_HPTF_MAX_GAIN_DB,
       );
@@ -1122,6 +1148,7 @@ export function prepareAutoEQ(rawFR: FRCurve, targetFR: FRCurve, options: AutoEQ
       minHz: AUTOEQ_TRANSITION_END_HZ,
       maxAbsDb: AUTOEQ_HPTF_MAX_GAIN_DB,
       penaltyWeight: 250,
+      spillStart: highSmoothIdx + 1,
     },
     dipProtection: {
       qThreshold: AUTOEQ_DIP_PROTECTION_Q_THRESHOLD,
@@ -1130,7 +1157,7 @@ export function prepareAutoEQ(rawFR: FRCurve, targetFR: FRCurve, options: AutoEQ
       prominenceWeight: AUTOEQ_DIP_PROMINENCE_WEIGHT,
     },
   };
-  return { freqs, n, sampleRate, alignmentMode, covMinHz, covMaxHz, smoothMaxHz,
+  return { freqs, n, sampleRate, alignmentMode, covMinHz, covMaxHz, smoothMaxHz: freqs[highSmoothIdx]!,
     rawError, smoothError, desiredError, weights, boundsForFc, fitOptions, confidence };
 }
 
@@ -1140,7 +1167,7 @@ export function prepareAutoEQ(rawFR: FRCurve, targetFR: FRCurve, options: AutoEQ
  *  - Measurement coverage mask: zero weight in flat-extrapolated regions outside [minMeasuredHz, maxMeasuredHz]
  *  - 20 Hz–5,000 Hz: full optimization (max Q = 4.0, gain -10.0 to +6.0 dB) with light Dip Protection
  *  - 5,000–5,500 Hz: smooth transition relaxing weight, maxQ, and gain limits
- *  - > 5,500 Hz: Gaussian-smoothed error (0.85 octave), low-Q broad restraint (Q <= 1.2)
+ *  - > 5,500 Hz: adaptive Gaussian-smoothed error, low-Q broad restraint (Q <= 1.2)
  *    AND combined cascade response cap strictly within ±2.5 dB
  *  - Default max 8 filters, pruning filters with |gain| < 0.15 dB.
  */
