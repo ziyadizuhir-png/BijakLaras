@@ -1,4 +1,4 @@
-import { irlsWeights, neighbours, relocationSites, restartLayouts } from './measurementSearch.ts';
+import { irlsWeights, neighbours, relocationSites, residualAreas, restartLayouts } from './measurementSearch.ts';
 import { fitGuard } from './fitGuard.ts';
 /**
  * Pure TypeScript deterministic AutoEQ & curve-fitting PEQ solver.
@@ -1365,18 +1365,21 @@ export function refineMeasured(
       const sites = relocationSites(freqs, need, prepared.weights, AUTOEQ_PRUNE_GAIN_DB);
       // Bracket the strongest site: the exact maximum can violate a
       // neighbouring region or the high-frequency spill budget.
-      const centres = sites.map(i => ({i, fc: Math.round(freqs[i]!)}));
+      const centres: {i:number; fc:number; q?:number}[] = sites.map(i => ({i, fc: Math.round(freqs[i]!)}));
       if (sites.length) {
         const i = sites[0]!;
         for (const shift of [-1/24, 1/24]) {
           centres.push({i, fc: Math.round(freqs[i]! * 2 ** shift)});
         }
       }
-      for (const {i, fc} of centres) {
+      // Supplement point peaks with the strongest two error regions. Both
+      // use the same hardware, headroom and unshifted acceptance criteria.
+      centres.push(...residualAreas(freqs, need, prepared.weights, AUTOEQ_PRUNE_GAIN_DB).slice(0, 2));
+      for (const {i, fc, q: regionQ} of centres) {
         if (fc < covMinHz || fc > covMaxHz || fc >= AUTOEQ_HPTF_ZERO_WEIGHT_HZ) continue;
         const b = boundsForFc(fc, 'PK');
         const gain = roundTo1Decimal(clamp(need[i]!, b.minGain, b.maxGain));
-        const q0 = estimateInitialQ(freqs, need, i);
+        const q0 = regionQ ?? estimateInitialQ(freqs, need, i);
         for (const qGuess of [q0, q0 * 0.6, q0 * 1.6]) {
           const q = Math.round(clamp(qGuess, b.minQ, b.maxQ) * 100) / 100;
           const candidate: PEQFilter = {...origin[k]!, type: 'PK', fc, gain, q};

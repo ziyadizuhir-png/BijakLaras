@@ -35,7 +35,7 @@ export const MAX_PEQ_BANDS = 10 as const;
 export const TONAL_SKIP_THRESHOLD_DB = 0.15;
 export const HEADROOM_WARNING_THRESHOLD_DB = -6.0;
 export const DEFAULT_PREAMP_MARGIN_DB = 0.5;
-export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1.9';
+export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1.10';
 
 const LOG2_10K_OVER_6K = Math.log2(10000 / 6000);
 const LOG2_20K_OVER_10K = Math.log2(20000 / 10000);

@@ -86,3 +86,35 @@ export function restartLayouts(hz: Float64Array, need: Float64Array, confidence:
   }
   return layouts;
 }
+
+// Rank contiguous same-sign errors by weighted dB × octaves. Integrating
+// log-cell widths keeps a change in grid density from changing priorities.
+export function residualAreas(hz: Float64Array, error: Float64Array, confidence: Float64Array,
+  threshold: number) {
+  const regions: {i: number; fc: number; area: number; q: number}[] = [];
+  let start = 0, sign = 0, area = 0, moment = 0, width = 0;
+  for (let i = 0; i <= hz.length; i++) {
+    const value = i < hz.length ? error[i]! * confidence[i]! : 0;
+    const next = Math.abs(value) > threshold ? Math.sign(value) : 0;
+    if (next !== sign) {
+      if (area > 0) {
+        const center = 2 ** (moment / area);
+        let nearest = start;
+        while (nearest + 1 < i && hz[nearest]! * hz[nearest+1]! < center * center) nearest++;
+        const ratio = 2 ** (width / 2);
+        regions.push({i:nearest, fc:Math.round(center), area, q:1 / (ratio - 1 / ratio)});
+      }
+      start = i;
+      sign = next;
+      area = moment = width = 0;
+    }
+    if (!sign) continue;
+    const left = hz[i-1] ?? hz[i]!, right = hz[i+1] ?? hz[i]!;
+    const cell = Math.log2(right / left) / 2;
+    const mass = Math.abs(value) * cell;
+    area += mass;
+    width += cell;
+    moment += mass * Math.log2(hz[i]!);
+  }
+  return regions.sort((a,b) => b.area - a.area);
+}
