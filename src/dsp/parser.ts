@@ -36,6 +36,64 @@ function isHeaderLine(firstToken: string, secondToken: string): boolean {
   return /^[a-z"']/i.test(firstToken);
 }
 
+/** A decimal comma is a comma with a digit on both sides ("63,2"). A comma followed by a space ("63, 80.5") is not. */
+const DECIMAL_COMMA = /\d,\d/;
+
+type DecimalCommaIssue =
+  | { value: string; separator: string }
+  | { value: string; ambiguous: true };
+
+/**
+ * Rejects a data line whose comma is a decimal mark rather than a column separator.
+ *
+ * The parser splits columns on `[\s,;]+`, so a line such as "63,2;80,5" silently became
+ * 63 Hz / 2 dB. A comma between two digits is only unambiguous when the line has another
+ * separator (';', tab, or whitespace) — then it must be a decimal comma. On a comma-only
+ * line the meaning is genuinely undecidable when four or more numeric fields appear,
+ * because "63,2,80,5" is either 63.2 / 80.5 or 63 / 2 / 80 / 5. Both cases are refused
+ * rather than guessed. Dot-decimal files ("63.2,80.5", "63.2;80.5") are untouched.
+ */
+function findDecimalComma(trimmed: string): DecimalCommaIssue | null {
+  if (!DECIMAL_COMMA.test(trimmed)) {
+    return null;
+  }
+  const value = /[+-]?\d+,\d+/.exec(trimmed)?.[0] ?? '';
+
+  if (trimmed.includes(';')) {
+    return { value, separator: ';' };
+  }
+  if (trimmed.includes('\t')) {
+    return { value, separator: 'tab' };
+  }
+  if (/\s/.test(trimmed)) {
+    return { value, separator: 'ruang kosong' };
+  }
+
+  const fields = trimmed.split(',').filter((t) => t.length > 0);
+  const allNumeric = fields.every((t) => Number.isFinite(Number(t)));
+  if (fields.length >= 4 && fields.length % 2 === 0 && allNumeric) {
+    return { value, ambiguous: true };
+  }
+
+  return null;
+}
+
+function decimalCommaError(lineNumber: number, issue: DecimalCommaIssue): Error {
+  if ('ambiguous' in issue) {
+    return new Error(
+      `Baris ${lineNumber}: pemisah lajur tidak dapat ditentukan kerana fail menggunakan koma ` +
+        `sebagai pemisah lajur dan juga sebagai pemisah perpuluhan ("${issue.value}"). ` +
+        'Gunakan titik perpuluhan dan satu pemisah lajur yang konsisten, contoh: 63.2,80.5 atau 63.2;80.5.',
+    );
+  }
+  return new Error(
+    `Baris ${lineNumber}: nilai "${issue.value}" menggunakan koma sebagai pemisah perpuluhan, ` +
+      `tetapi fail ini menggunakan ${issue.separator} sebagai pemisah lajur, ` +
+      'jadi nilai itu akan dibaca sebagai dua lajur yang berbeza. ' +
+      `Gunakan titik perpuluhan, contoh: 63.2${issue.separator === 'ruang kosong' ? ' ' : issue.separator}80.5.`,
+  );
+}
+
 /**
  * Parses Squiglink .txt, REW .txt, or AutoEq .csv text into a normalized 48-PPO FRCurve
  * aligned to 1,000 Hz = 0 dB.
@@ -85,6 +143,11 @@ export function parseFRText(rawText: string, options: ParseFROptions = {}): FRCu
 
     if (isHeaderLine(tok0, tok1)) {
       continue;
+    }
+
+    const decimalComma = findDecimalComma(trimmed);
+    if (decimalComma !== null) {
+      throw decimalCommaError(lineIdx + 1, decimalComma);
     }
 
     const freq = Number(tok0);
