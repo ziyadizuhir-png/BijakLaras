@@ -4,7 +4,7 @@
   "base_ref": "main",
   "integration_branch": "maintenance/harness-v1",
   "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
-  "integration_head": "6ed20a67099fa0eb9ce775633e5033cb32b42b0c",
+  "integration_head": "9a08cbb9621fd40cc3c9782ba7b5c92356a474d3",
   "current_stage": 3,
   "stage_owner_model": "DeepSeek V4 Pro",
   "stage_status": "stage_3_completed_waiting_owner",
@@ -120,7 +120,8 @@
       "dependencies",
       "CI workflows",
       "Android project"
-    ]
+    ],
+    "merge_commit": "6ed20a67099fa0eb9ce775633e5033cb32b42b0c"
   },
   "notes": [
     "Baseline failures: none. No pre-existing red tests.",
