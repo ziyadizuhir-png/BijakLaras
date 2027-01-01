@@ -185,10 +185,9 @@ export function cascadeMagnitudeDb(
 
 /**
  * Computes safe auto-preamp attenuation (dB) for a cascade of PEQ filters by evaluating
- * the peak positive gain across BOTH the log frequency grid AND every active filter's
- * exact center frequency `fc` (so narrow high-Q peaks straddling grid points are never
- * under-read), then rounding strictly downward onto `stepDb` so rounding never hands
- * back headroom.
+ * the peak positive gain across the log grid, realized filter centers, and additional
+ * shelf probes, then rounding strictly downward onto `stepDb` so rounding never hands
+ * back detected headroom.
  *
  * Returns 0 if the filter chain never boosts above 0 dB.
  */
@@ -250,6 +249,34 @@ export function computeFilterChainAutoPreamp(
     const ratio = Math.pow(hi / lo, 1 / steps);
     for (let k = 0; k <= steps; k++) {
       centerFreqs.push(lo * Math.pow(ratio, k));
+    }
+
+    // Near Nyquist the shelf lobe can be narrower than even the extra log sweep.
+    // The denominator's complex pole angle locates the resonance (not the half-gain
+    // center), and its distance from the unit circle sets the local frequency scale.
+    const { a1, a2 } = biquadCoeffs(band, sampleRate);
+    const discriminant = 4 * a2 - a1 * a1;
+    if (!(discriminant > 0 && a2 < 1)) continue;
+    const hzPerRadian = sampleRate / (2 * Math.PI);
+    const resonanceHz = Math.atan2(Math.sqrt(discriminant), -a1) * hzPerRadian;
+    const widthHz = -0.5 * Math.log(a2) * hzPerRadian;
+    let left = Math.max(0, resonanceHz - 4 * widthHz);
+    let right = Math.min(nyquist, resonanceHz + 4 * widthHz);
+    // Evaluate the whole cascade and zoom around the strongest local sample. Fixed
+    // passes bound the cost independently of Q and proximity to Nyquist.
+    const probes = new Float64Array(17);
+    for (let pass = 0; pass < 3; pass++) {
+      for (let k = 0; k < probes.length; k++) {
+        probes[k] = left + (right - left) * k / (probes.length - 1);
+      }
+      const response = cascadeMagnitudeDb(active, probes, sampleRate);
+      let best = 0;
+      for (let k = 1; k < response.length; k++) {
+        if (response[k]! > response[best]!) best = k;
+      }
+      if (response[best]! > maxPeak) maxPeak = response[best]!;
+      left = probes[Math.max(0, best - 1)]!;
+      right = probes[Math.min(probes.length - 1, best + 1)]!;
     }
   }
   if (centerFreqs.length > 0) {

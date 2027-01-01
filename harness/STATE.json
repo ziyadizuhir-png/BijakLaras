@@ -4,10 +4,9 @@
   "base_ref": "main",
   "integration_branch": "maintenance/harness-v1",
   "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
-  "integration_head": "7ce2fc2ff87b2236125aef3a26dccda60b1114ba",
-  "current_stage": 6,
-  "stage_owner_model": "DeepSeek V4.1 Flash 1214",
-  "stage_status": "stage_6_merged",
+  "current_stage": 7,
+  "stage_owner_model": "GPT-6.2 Sol (High)",
+  "stage_status": "stage_7_validated_resolve_merge_on_origin",
   "stages": [
     {
       "id": 1,
@@ -102,7 +101,18 @@
       "id": 7,
       "model": "GPT-6.2 Sol (High)",
       "task": "Independent cumulative diff review and residual fixes",
-      "status": "pending"
+      "status": "validated",
+      "branch": "stage/7-review",
+      "base_commit": "3fe308c7d910a5274a8e196df1e2f1f7d78fd2c4",
+      "validated_commit": "53b52eb5ebd802876faa907d23bc3e52888d544a",
+      "fixes": [
+        "S7-01",
+        "S7-02",
+        "S7-03"
+      ],
+      "tests": "467/467 in 76 files",
+      "typecheck": "pass",
+      "build_web": "pass"
     },
     {
       "id": 8,

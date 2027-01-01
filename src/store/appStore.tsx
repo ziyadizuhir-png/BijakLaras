@@ -118,7 +118,6 @@ import {
   type RestoreMode,
   type SessionRecord,
 } from '../db/index.ts';
-import { drainPendingWrites } from './pendingWrites.ts';
 import { releaseFocusWhenIdle } from './playbackFocus.ts';
 import { useI18n } from '../i18n/index.tsx';
 import {
@@ -1041,17 +1040,17 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   // Debounced IndexedDB persistence refs (draft vs isolated listeningTrimDb)
   const draftDirtyRef = useRef<boolean>(false);
   const draftTimerRef = useRef<number | null>(null);
-  const pendingDraftRef = useRef<{
-    iemId: string;
+  const pendingDraftRef = useRef(new Map<string, {
     layer0Filters: PEQFilter[];
     draftLayerA: LayerAState;
     draftLayerB: LayerBFilter[];
     tunedAtLayerA: LayerAState | null;
-  } | null>(null);
+  }>());
 
   const trimDirtyRef = useRef<boolean>(false);
   const trimTimerRef = useRef<number | null>(null);
-  const pendingTrimRef = useRef<{ iemId: string; trimDb: number } | null>(null);
+  const pendingTrimRef = useRef(new Map<string, { trimDb: number }>());
+  const writeBarrierRef = useRef<Promise<void> | null>(null);
 
   if (!engineRef.current) {
     engineRef.current = new BijakLarasAudioEngine();
@@ -1142,7 +1141,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_ERROR', message: formatStorageWriteError(actionLabel, err) });
   }, []);
 
-  const flushPendingWrites = useCallback(async () => {
+  const flushPendingWrites = useCallback(() => {
     draftDirtyRef.current = false;
     trimDirtyRef.current = false;
 
@@ -1155,28 +1154,39 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       trimTimerRef.current = null;
     }
 
-    try {
-      await drainPendingWrites([pendingDraftRef, pendingTrimRef], async ([draft, trim]) => {
-        const tasks: Promise<void>[] = [];
-        if (draft) {
-          tasks.push(
-            updateIEMDraft(draft.iemId, {
-              layer0Filters: draft.layer0Filters,
-              draftLayerA: draft.draftLayerA,
-              draftLayerB: draft.draftLayerB,
-              tunedAtLayerA: draft.tunedAtLayerA,
-            }),
-          );
+    if (writeBarrierRef.current) return writeBarrierRef.current;
+
+    const drafts = pendingDraftRef.current;
+    const trims = pendingTrimRef.current;
+    const persist = async <T,>(queue: Map<string, T>, id: string, edit: T, write: () => Promise<void>, label: string) => {
+      try {
+        await write();
+        // Do not remove a newer edit that arrived during this write.
+        if (queue.get(id) === edit) queue.delete(id);
+      } catch (err) {
+        reportStorageError(label, err);
+        throw err;
+      }
+    };
+    // Timers and explicit flushes share the same result, including any failure.
+    const barrier = Promise.resolve().then(async () => {
+      try {
+        while (drafts.size || trims.size) {
+          const results = await Promise.allSettled([
+            ...Array.from(drafts, ([id, draft]) =>
+              persist(drafts, id, draft, () => updateIEMDraft(id, draft), 'draf IEM')),
+            ...Array.from(trims, ([id, trim]) =>
+              persist(trims, id, trim, () => updateIEMListeningTrim(id, trim.trimDb), 'paras kelantangan IEM')),
+          ]);
+          const failure = results.find((result) => result.status === 'rejected');
+          if (failure) throw failure.reason;
         }
-        if (trim) {
-          tasks.push(updateIEMListeningTrim(trim.iemId, trim.trimDb));
-        }
-        await Promise.all(tasks);
-      });
-    } catch (err) {
-      reportStorageError('draf IEM', err);
-      throw err;
-    }
+      } finally {
+        writeBarrierRef.current = null;
+      }
+    });
+    writeBarrierRef.current = barrier;
+    return barrier;
   }, [reportStorageError]);
 
   const hydrateFromDb = useCallback(async (startup = false) => {
@@ -1494,29 +1504,18 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   // Debounced persistence of active IEM draft (Layer 0 / A / B / tunedAtLayerA)
   useEffect(() => {
     if (!draftDirtyRef.current || !state.isHydrated || !state.activeIem.id) return;
-    pendingDraftRef.current = {
-      iemId: state.activeIem.id,
+    pendingDraftRef.current.set(state.activeIem.id, {
       layer0Filters: state.layer0Filters,
       draftLayerA: state.layerA,
       draftLayerB: state.layerB,
       tunedAtLayerA: state.tunedAtLayerA,
-    };
+    });
 
     if (draftTimerRef.current !== null) {
       window.clearTimeout(draftTimerRef.current);
     }
     draftTimerRef.current = window.setTimeout(() => {
-      draftTimerRef.current = null;
-      draftDirtyRef.current = false;
-      const draft = pendingDraftRef.current;
-      pendingDraftRef.current = null;
-      if (!draft) return;
-      void updateIEMDraft(draft.iemId, {
-        layer0Filters: draft.layer0Filters,
-        draftLayerA: draft.draftLayerA,
-        draftLayerB: draft.draftLayerB,
-        tunedAtLayerA: draft.tunedAtLayerA,
-      }).catch((err) => reportStorageError('draf IEM', err));
+      void flushPendingWrites().catch(() => { /* Already reported by the barrier. */ });
     }, DRAFT_DEBOUNCE_MS);
   }, [
     state.isHydrated,
@@ -1525,7 +1524,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     state.layerA,
     state.layerB,
     state.tunedAtLayerA,
-    reportStorageError,
+    flushPendingWrites,
   ]);
 
   // Sync Master Volume (engine-only) + debounced isolated listeningTrimDb write
@@ -1534,22 +1533,15 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
     if (!trimDirtyRef.current || !state.isHydrated || !state.activeIem.id) return;
     const trimDb = sanitizeListeningTrimDb(sliderToMasterDb(state.masterVolumeNorm));
-    pendingTrimRef.current = { iemId: state.activeIem.id, trimDb };
+    pendingTrimRef.current.set(state.activeIem.id, { trimDb });
 
     if (trimTimerRef.current !== null) {
       window.clearTimeout(trimTimerRef.current);
     }
     trimTimerRef.current = window.setTimeout(() => {
-      trimTimerRef.current = null;
-      trimDirtyRef.current = false;
-      const pending = pendingTrimRef.current;
-      pendingTrimRef.current = null;
-      if (!pending) return;
-      void updateIEMListeningTrim(pending.iemId, pending.trimDb).catch((err) =>
-        reportStorageError('paras kelantangan IEM', err),
-      );
+      void flushPendingWrites().catch(() => { /* Already reported by the barrier. */ });
     }, DRAFT_DEBOUNCE_MS);
-  }, [state.isHydrated, state.activeIem.id, state.masterVolumeNorm, reportStorageError]);
+  }, [state.isHydrated, state.activeIem.id, state.masterVolumeNorm, flushPendingWrites]);
 
   // Sync & persist Paras Sweep offset
   useEffect(() => {

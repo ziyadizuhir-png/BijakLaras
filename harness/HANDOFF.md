@@ -1,3 +1,11 @@
+## Stage 8 handoff — DeepSeek V4.1 Flash 1214
+
+Resolve the live integration tip with `git ls-remote origin refs/heads/maintenance/harness-v1`; do not branch from the Stage 7 product commit or the old Stage 6 SHA. Verify the Stage 7 PR is squash-merged and read `MASTER.md`, `STATE.json`, `ISSUES.md` and `RESULTS.md` from that integration tree.
+
+Preserve all three Stage 7 fixes (shelf peak search, sweep channel levels, PWA write barrier). Re-run release gates on the verified integration tip: clean dependency install, typecheck, full tests, PWA and Android-target builds; verify CI and try native APK assembly with the existing signing identity if the prerequisites are available. Record blockers and distinguish digital simulation from real-device checks. Keep S6-02/03 compatibility limits and S6-04 development-tool findings visible. Prepare the final production PR into `main` for owner approval; do not merge it. Do not touch beta branches.
+
+---
+
 ## Stage 6 checkpoint (regression and stress)
 
 Branch `stage/6-validation` from `maintenance/harness-v1` @ `4cbc5d54`. 75 files / 458

@@ -212,3 +212,9 @@ Full audit: 2 critical, 5 moderate — all in **dev tooling**, none in productio
 vite-plugin-pwa 2.0.0 → workbox-build/glob/minimatch (the suggested fix is a downgrade to
 1.1.0, not acceptable), @capacitor/cli 8.7.2 → glob/minimatch. Recorded as S6-04 in
 `ISSUES.md`; no dependency version was changed in Stage 6.
+
+## Stage 7 — review and regression results
+
+- Base `3fe308c7d910a5274a8e196df1e2f1f7d78fd2c4`: `npm run typecheck` passed; `npm test` passed 458 tests in 75 files.
+- Product checkpoint `53b52eb5ebd802876faa907d23bc3e52888d544a`: `npm run typecheck` passed; `npm test` passed 467 tests in 76 files (+9); `npm run build` passed in 16.16 s, precaching 16 entries / 932.76 KiB. Entry JS: 848.44 kB / 255.00 kB gzip; Vite warned about the >500 kB chunk.
+- Reviewed all six product/test files, including the new store test; `git diff --check` passed. These are local gates, not GitHub CI or physical-device results. No signed APK was built in Stage 7.

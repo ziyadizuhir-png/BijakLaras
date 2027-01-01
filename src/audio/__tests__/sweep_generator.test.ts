@@ -78,6 +78,7 @@ function createMockWebAudioEnv(sampleRate = 48000) {
   const oscillators: MockOscillatorRecord[] = [];
   const gains: MockGainRecord[] = [];
   const panners: MockPannerRecord[] = [];
+  const merger = { connect: vi.fn(), disconnect: vi.fn() };
   const bufferSources: Array<{
     buffer: AudioBuffer | null;
     loop: boolean;
@@ -137,6 +138,7 @@ function createMockWebAudioEnv(sampleRate = 48000) {
       panners.push(panner);
       return panner as unknown as StereoPannerNode;
     }),
+    createChannelMerger: vi.fn(() => merger),
     createBuffer,
     createBufferSource: vi.fn(() => {
       const src = {
@@ -169,6 +171,7 @@ function createMockWebAudioEnv(sampleRate = 48000) {
     oscillators,
     gains,
     panners,
+    merger,
     bufferSources,
     createBuffer,
   };
@@ -309,7 +312,64 @@ describe('Phase 2 SweepGenerator: Race Conditions, Continuous Sine/Warble & Safe
     gen.dispose();
   });
 
-  it('supports L / Stereo / R channel routing and Banding Jiran A -> B -> C crisp alternation', async () => {
+  it.each(['sine', 'warble', 'thirdOctNoise'] as const)(
+    'preserves Both per-channel level when routing %s to either side', async (tone) => {
+      const env = createMockWebAudioEnv();
+      const gen = new BijakLarasSweepGenerator({
+        ensureContext: async () => env.ctx,
+        getSweepInputNode: () => env.sweepInputNode,
+        setSweepGateOpen: env.setSweepGateOpen,
+      } as unknown as BijakLarasAudioEngine);
+      await gen.start(1000, tone);
+      try {
+        const source = env.bufferSources[0] ?? env.oscillators[0]!;
+        const channels = env.bufferSources[0]?.buffer?.numberOfChannels ?? 1;
+        const read = () => {
+          const output = [0, 0];
+          // Evaluate a unit frame through the actual connections at settled gain values.
+          const visit = (node: unknown, frame: number[], input = 0) => {
+            if (node === env.sweepInputNode) {
+              output[0]! += frame[0]!;
+              output[1]! += frame[1] ?? frame[0]!;
+              return;
+            }
+            const gain = env.gains.find((g) => g === node);
+            const panner = env.panners.find((p) => p === node);
+            const connected = gain ?? panner ?? (node === env.merger ? env.merger : source);
+            expect(connected).toBe(node);
+            if (gain) frame = frame.map((x) => x * gain.gain.value);
+            if (panner) {
+              const l = frame[0]!;
+              const r = frame[1];
+              const pan = panner.pan.value;
+              // Equal-power Web Audio panning at center and the two endpoints.
+              frame = pan === 0
+                ? r === undefined ? [l * Math.SQRT1_2, l * Math.SQRT1_2] : frame
+                : pan < 0 ? [l + (r ?? 0), 0] : [0, l + (r ?? 0)];
+            }
+            if (node === env.merger) {
+              expect(frame).toHaveLength(1);
+              frame = input === 0 ? [frame[0]!, 0] : [0, frame[0]!];
+            }
+            for (const [target, , targetInput] of connected.connect.mock.calls) visit(target, frame, targetInput);
+          };
+          visit(source, Array<number>(channels).fill(1));
+          return output;
+        };
+        const baseline = tone === 'thirdOctNoise' ? 1 : 10 ** (DEFAULT_SWEEP_BASE_DBFS / 20);
+        for (const mode of ['stereo', 'left', 'right', 'stereo'] as const) {
+          gen.setChannelMode(mode);
+          const [left, right] = read();
+          expect.soft(left, `${mode} left`).toBeCloseTo(mode === 'right' ? 0 : baseline, 10);
+          expect.soft(right, `${mode} right`).toBeCloseTo(mode === 'left' ? 0 : baseline, 10);
+        }
+      } finally {
+        gen.dispose();
+      }
+    },
+  );
+
+  it('supports Banding Jiran A -> B -> C crisp alternation', async () => {
     vi.useFakeTimers();
     const env = createMockWebAudioEnv(48000);
     const mockEngine = {
@@ -322,14 +382,6 @@ describe('Phase 2 SweepGenerator: Race Conditions, Continuous Sine/Warble & Safe
     gen.setNeighborBounds(7000, 8600);
     await gen.start(7800, 'sine');
 
-    // Channel routing: Left (-1), Right (+1), Stereo (0)
-    const panner = env.panners[0]!;
-    gen.setChannelMode('left');
-    expect(panner.pan.value).toBe(-1);
-    gen.setChannelMode('right');
-    expect(panner.pan.value).toBe(1);
-    gen.setChannelMode('stereo');
-    expect(panner.pan.value).toBe(0);
 
     // Banding Jiran A -> B -> C cycle (700 ms tone, 50 ms gap)
     gen.setNeighborActive(true);
