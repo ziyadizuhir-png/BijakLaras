@@ -1,0 +1,42 @@
+{
+  "harness": "BijakLaras autonomous engineering harness v1",
+  "repo": "ziyadizuhir-png/BijakLaras",
+  "base_ref": "main",
+  "integration_branch": "maintenance/harness-v1",
+  "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
+  "integration_head": null,
+  "current_stage": 1,
+  "stage_owner_model": "DeepSeek V4.1 Flash 1214",
+  "stage_status": "in_progress",
+  "stages": [
+    { "id": 1, "model": "DeepSeek V4.1 Flash 1214", "task": "Baseline, inventory, tests, builds, benchmarks", "status": "in_progress", "branch": "stage/1-baseline", "pr": null },
+    { "id": 2, "model": "GPT-6.2 Sol (High)", "task": "Comprehensive source audit and patch queue", "status": "pending" },
+    { "id": 3, "model": "DeepSeek V4 Pro", "task": "General bug squashing: state, DB, persistence, lifecycle, playback", "status": "pending" },
+    { "id": 4, "model": "GPT-6.2 Sol (High)", "task": "DSP, AutoEQ, Joint Fit, engine, My Sound, export accuracy", "status": "pending" },
+    { "id": 5, "model": "DeepSeek V4 Pro", "task": "Evidence-based performance and UX/accessibility work", "status": "pending" },
+    { "id": 6, "model": "DeepSeek V4.1 Flash 1214", "task": "Regression, stress, simulation and E2E validation", "status": "pending" },
+    { "id": 7, "model": "GPT-6.2 Sol (High)", "task": "Independent cumulative diff review and residual fixes", "status": "pending" },
+    { "id": 8, "model": "DeepSeek V4.1 Flash 1214", "task": "Final tests, Android build, CI verification, final PR", "status": "pending" }
+  ],
+  "environment": {
+    "node": "v26.12.1",
+    "npm": "12.2.2",
+    "java": "absent",
+    "android_sdk": "absent",
+    "python_numpy_scipy": "absent",
+    "gh_cli": "absent (GitHub REST API used with stored credential)",
+    "workdir": "/opt/data/workspace/BijakLaras-audit"
+  },
+  "baseline": {
+    "typecheck": "pass (tsc --noEmit, 41s)",
+    "tests": "375/375 pass in 66 files (181.9s wall)",
+    "build_web": "pass, dist 1.1M, entry index-*.js 844.93 kB raw / 253.46 kB gzip",
+    "build_android": "pass (BUILD_TARGET=android vite build, relative base)",
+    "npm_audit_prod": "0 vulnerabilities (0 info/low/moderate/high/critical)"
+  },
+  "notes": [
+    "Baseline failures: none. No pre-existing red tests.",
+    "Android APK assembly (gradle) cannot run on this host: no JDK/Android SDK.",
+    "Physical-device and listening tests are out of scope for this host; all results are simulated/browser."
+  ]
+}

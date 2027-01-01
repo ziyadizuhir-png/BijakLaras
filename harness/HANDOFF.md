@@ -1,0 +1,71 @@
+# Handoff — after Stage 1
+
+## State
+
+- Integration branch: `maintenance/harness-v1`, created from `main` @ `093cb7ad74953b7ef81d0c644a58087a83462baf`.
+- Stage 1 branch: `stage/1-baseline`.
+- Stage 1 changed documentation only (`harness/`). No product code, no test, no dependency,
+  no workflow, no Android or native file was touched.
+- Baseline is fully green: see `RESULTS.md`.
+
+## For Stage 2 (GPT-6.2 Sol, High — comprehensive audit and patch queue)
+
+Read in this order: `AGENTS.md`, `AGENT.md`, `README.md`, `.agents/skills/*/SKILL.md`
+(especially `dsp-hptf`, `audio-research`, `diagnostics-qa`, `ui-ux`, `android-audio`),
+then `src/dsp`, `src/audio`, `src/store/appStore.tsx`, `src/db`, `src/features`.
+
+Ground rules already established:
+
+1. Never weaken a test or change an expected value to make a suite pass.
+2. Reproduce before fixing. Record evidence strings, not impressions.
+3. Priority order: correctness, stability, audio fidelity, data integrity, UX,
+   performance, maintainability.
+4. Do not touch the `pwa` or native beta branches.
+
+Open leads from Stage 1 (`ISSUES.md`):
+
+- `I-001` merge restore vs. local monitoring trim — a candidate fix exists in the local
+  branch `fix/reliability-093cb7a` (`9c980d9`); it must be re-derived and re-verified on
+  the integration branch, not cherry-picked blind.
+- `I-002` JM-1 provenance loss during migration — needs a proven reproduction before any
+  change; a fix could alter existing My Sound curves, which is a compatibility risk.
+- `I-004` no linter — do not add one without owner approval.
+- `I-003` bundle size — only with measured start-up evidence in Stage 5.
+
+Suggested audit entry points that Stage 1 did not have budget to prove:
+
+- `src/store/appStore.tsx` (~3k lines): hydration ordering, `flushPendingWrites` races,
+  `mirrorDatabaseToNativeStorage` fire-and-forget calls, pessimistic state updates.
+- `src/audio/audioEngine.ts`: `AudioContext` lifecycle, worklet URL revocation, node
+  disconnect on rapid re-unlock, limiter/clipping behaviour.
+- `src/dsp/`: solver termination and NaN guards at the import boundary, filter Q/gain
+  clamps, 10-band consolidation invariants, export/preview parity.
+- `src/db/backup.ts`, `src/native/storageMirror.ts`: merge/replace semantics, corrupt
+  payload rejection, mirror write ordering.
+- Accessibility and touch targets in `src/components`, `src/features` at 360×640.
+
+## For Stage 3+ (bug squashing)
+
+- Branch from `maintenance/harness-v1`; one logical patch per commit; regression test
+  first where practical.
+- Gates for every patch: `npm run typecheck`, `npm test`, and `npm run build` for anything
+  that touches bundling, workers or PWA.
+- Commit message style used in this repository: `type(scope): lowercase summary` plus a
+  body explaining the root cause and the measured before/after. See `git log`.
+- Do not claim Android or audio-by-ear validation from this host. It has no JDK, no
+  Android SDK and no device.
+
+## Useful commands
+
+```bash
+npm ci                    # clean install if node_modules is missing
+npm run typecheck         # tsc --noEmit, ~41 s
+npm test                  # vitest run, 375 tests, ~3 min
+npm run build             # PWA build into dist/
+BUILD_TARGET=android npx vite build
+node scripts/benchmark-autoeq.mjs <backup.json>
+node scripts/benchmark-joint.mjs <backup.json>
+```
+
+Benchmark fixtures must contain only FR curves (bundled-rig measurements), never personal
+names, notes or session preferences.

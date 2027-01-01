@@ -1,0 +1,99 @@
+# BijakLaras — Harness Results (Stage 1 baseline)
+
+Host: Linux gvisor container, Node v26.12.1, npm 12.2.2, Chromium (browser-use).
+All numbers below were produced on this host. No physical Android device was involved.
+
+## Baseline commit
+
+`093cb7ad74953b7ef81d0c644a58087a83462baf` (main, merge of PR #3 `fix/parser-koma`).
+
+## Static checks
+
+| Step | Command | Result | Time |
+| --- | --- | --- | --- |
+| Typecheck | `npm run typecheck` (`tsc --noEmit`) | PASS, 0 errors | 41 s |
+| Unit/integration tests | `npm test` (`vitest run`) | PASS 66 files / 375 tests, 0 failed, 0 skipped | 181.9 s |
+| Production build (PWA) | `npm run build` | PASS `✓ built in 13.55s` | 26 s |
+| Production build (Android target) | `BUILD_TARGET=android npx vite build` | PASS, relative `./` base | 17 s |
+| Dependency audit (prod) | `npm audit --omit=dev` | 0 vulnerabilities (info/low/moderate/high/critical = 0) | — |
+| Patch hygiene | `git diff --check` | clean | — |
+
+Pre-existing failures: **none**. The baseline is fully green, so every later failure is
+attributable to Stage changes.
+
+## Build output (baseline)
+
+```
+dist/assets/index-06i9Ezvy.css            46.7 kB
+dist/assets/index-ilOnnDeS.js            824.0 kB   (gzip 247 kB)
+dist/assets/bandCount.worker-*.js         34.1 kB
+dist/assets/smartLoopWorker-*.js           4.3 kB
+dist/assets/web-*.js                 0.8–8.5 kB (Capacitor plugin chunks)
+dist total                                 1.1 MB
+PWA precache: 16 entries / 928.50 KiB
+```
+
+Rollup emits the standard `>500 kB chunk` warning for the entry bundle. This is a
+warning, not a failure; splitting it is a Stage 5 candidate and must be justified by a
+measured start-up improvement.
+
+## Runtime measurements (built PWA served by `vite preview`, Chromium)
+
+Cold navigation to `/BijakLaras/`:
+
+| Metric | Value |
+| --- | --- |
+| TTFB | 179 ms |
+| DOMContentLoaded | 690 ms median (801, 296, 690 ms across 3 runs) |
+| load | 690 ms median |
+| Requests on first paint | 5 |
+| Transferred | 265,519 B |
+| Decoded | 976,757 B |
+| JS entry | 253 kB transferred / 824 kB decoded |
+
+## DSP benchmark scripts (`scripts/benchmark-*.mjs`)
+
+Input: synthetic two-IEM fixture `qa-synthetic.json` (bundled-rig FR curves only, no
+personal data), 48 PPO.
+
+| Script | Scope | Result | Time |
+| --- | --- | --- | --- |
+| `benchmark-autoeq.mjs` | 2 IEMs x {44.1, 48, 96, 192} kHz, baseline vs refined | PASS: refined RMS never worse than baseline, band count never grows; residual RMS 0.47–8.49 dB by region | 6 s |
+| `benchmark-joint.mjs` | 2 IEMs x 4 rates x 8/10 bands, hybrid vs direct | PASS: joint RMS improves 0.231–0.35 vs 0.349 original on the sampled cases | 11 s |
+| `benchmark-lbfgsb.mjs` | Python L-BFGS-B refinement | BLOCKED on this host: `numpy`/`scipy` not installed; host-only timing, not a required gate | 7 s (setup) |
+
+`benchmark-lbfgsb.mjs` is an optional research benchmark. It is recorded as BLOCKED
+(environment), not as a failing check.
+
+## Repository inventory
+
+| Item | Count |
+| --- | --- |
+| Tracked files | 267 |
+| `src/` files | 172 |
+| Source LOC (`src/`, excl. tests) | 29,989 |
+| Test LOC (`src/**/__tests__`) | 8,518 |
+| Test files | 66 |
+| Largest modules | `src/dsp` (25 files), `src/audio` (20), `src/features` (12), `src/components` (11) |
+| Android project | 60 files under `android/` |
+| Project-local skills | `.agents/skills/{android-audio,audio-research,diagnostics-qa,dsp-hptf,release,ui-ux}` |
+
+## CI workflows
+
+| Workflow | Trigger | Gates |
+| --- | --- | --- |
+| `deploy.yml` | `workflow_dispatch`, `if: github.ref == 'refs/heads/main'`, checks out **`pwa`** | `npm ci`, `typecheck`, `test`, `build`, upload Pages artifact, `deploy-pages` |
+| `android-apk.yml` | see file header | `npm ci`, `typecheck`, `test`, `npm run cap:sync`, disposable signing for PRs, permanent signing on main, `apksigner` verification, artifact upload + publish |
+
+Note for later stages: `deploy.yml` intentionally builds the `pwa` branch, so PWA
+deployment is unaffected by `main` (and therefore by the harness branches). The Android
+workflow runs the same three gates, so a green `typecheck` + `test` here is a faithful
+proxy for both CI jobs, minus the gradle step which cannot run on this host.
+
+## Host limitations (recorded, not fabricated)
+
+- No JDK / Android SDK: `npm run cap:sync` is possible, `gradlew assembleRelease` is not.
+- No `gh` CLI: GitHub operations use the REST API with the stored credential.
+- No `numpy` / `scipy`: Python L-BFGS-B benchmark cannot run.
+- No physical Android device: audio playback, glitch, limiter and loudness observations
+  remain unverified on hardware.
