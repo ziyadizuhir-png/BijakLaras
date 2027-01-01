@@ -70,6 +70,8 @@ export interface DipProtectionConfig {
 }
 
 export interface GenericFitOptions {
+  /** Only measurement-derived targets can contain FR outliers. */
+  robust?: boolean;
   maxFilters: number;
   sampleRate?: number;
   idPrefix?: string;
@@ -126,19 +128,28 @@ function evalBiquadFast(
   }
 }
 
-function computeWeightedSse(
+// Twice Huber loss so the quadratic region retains the existing scale relative
+// to the dip and headroom penalties. Residuals and the transition are in dB.
+export function huberLossDb(residual: number): number {
+  const delta = 3;
+  const magnitude = Math.abs(residual);
+  return magnitude <= delta ? residual * residual : delta * (2 * magnitude - delta);
+}
+
+function weightedFitLoss(
   target: Float64Array,
   approx: Float64Array,
   weights: Float64Array,
+  robust: boolean,
 ): number {
-  let sse = 0;
+  let cost = 0;
   for (let i = 0; i < target.length; i++) {
     const w = weights[i] ?? 1;
     if (w <= 0) continue;
     const diff = (target[i] ?? 0) - (approx[i] ?? 0);
-    sse += w * diff * diff;
+    cost += robust ? w * huberLossDb(diff) : w * diff * diff;
   }
-  return sse;
+  return cost;
 }
 
 function computeDipProtectionPenalty(
@@ -196,19 +207,13 @@ function computeCandidateObjective(
   candResp: Float64Array,
   weights: Float64Array,
   cand: InternalFilter,
+  robust: boolean,
   capStartIdx: number,
   cap?: CombinedResponseCap,
   dipProtection?: DipProtectionConfig,
 ): number {
-  let cost = 0;
   const n = residualWithoutK.length;
-  for (let i = 0; i < n; i++) {
-    const w = weights[i] ?? 1;
-    if (w > 0) {
-      const diff = (residualWithoutK[i] ?? 0) - (candResp[i] ?? 0);
-      cost += w * diff * diff;
-    }
-  }
+  let cost = weightedFitLoss(residualWithoutK, candResp, weights, robust);
 
   if (cap && capStartIdx < n) {
     const capWeight = cap.penaltyWeight ?? 200;
@@ -403,6 +408,7 @@ export function fitTargetResponsePEQ(
     maxFilters,
     sampleRate = DEFAULT_SAMPLE_RATE,
     idPrefix = 'peq',
+    robust = false,
     allowShelves = true,
     pruneThresholdDb = AUTOEQ_PRUNE_GAIN_DB,
     combinedResponseCap,
@@ -480,6 +486,7 @@ export function fitTargetResponsePEQ(
       candBuf,
       weights,
       best,
+      robust,
       capStartIdx,
       combinedResponseCap,
       dipProtection,
@@ -509,6 +516,7 @@ export function fitTargetResponsePEQ(
             candBuf,
             weights,
             cand,
+            robust,
             capStartIdx,
             combinedResponseCap,
             dipProtection,
@@ -537,6 +545,7 @@ export function fitTargetResponsePEQ(
             candBuf,
             weights,
             cand,
+            robust,
             capStartIdx,
             combinedResponseCap,
             dipProtection,
@@ -565,6 +574,7 @@ export function fitTargetResponsePEQ(
             candBuf,
             weights,
             cand,
+            robust,
             capStartIdx,
             combinedResponseCap,
             dipProtection,
@@ -618,17 +628,17 @@ export function fitTargetResponsePEQ(
 
   // Phase 1: Greedy seeding
   for (let band = 0; band < maxFilters; band++) {
-    let currentSse = 0;
+    let currentLoss = 0;
     for (let i = 0; i < n; i++) {
       const r = (targetResp[i] ?? 0) - (totalResp[i] ?? 0);
       residual[i] = r;
       const w = weights[i] ?? 1;
       if (w > 0) {
-        currentSse += w * r * r;
+        currentLoss += robust ? w * huberLossDb(r) : w * r * r;
       }
     }
     const currentObj =
-      currentSse +
+      currentLoss +
       computeCombinedCapPenalty(totalResp, capStartIdx, combinedResponseCap, dipProtection);
 
     // Collect top separated peak error indices (up to 4 peaks across weighted spectrum)
@@ -719,6 +729,7 @@ export function fitTargetResponsePEQ(
         candBuf,
         weights,
         cand,
+        robust,
         capStartIdx,
         combinedResponseCap,
         dipProtection,
@@ -812,7 +823,7 @@ export function fitTargetResponsePEQ(
     );
   }
 
-  // Verify final SSE isn't accidentally worse than zero (sanity guard)
+  // Require improvement over no EQ after rounding, retaining the independent SSE guard.
   if (finalFilters.length > 0) {
     const finalApprox = new Float64Array(n);
     for (const f of finalFilters) {
@@ -821,9 +832,11 @@ export function fitTargetResponsePEQ(
         finalApprox[i] = (finalApprox[i] ?? 0) + (candBuf[i] ?? 0);
       }
     }
-    const zeroSse = computeWeightedSse(targetResp, new Float64Array(n), weights);
-    const finalSse = computeWeightedSse(targetResp, finalApprox, weights);
-    if (finalSse >= zeroSse) {
+    const zero = new Float64Array(n);
+    const improves = (useHuber: boolean) =>
+      weightedFitLoss(targetResp, finalApprox, weights, useHuber) <
+      weightedFitLoss(targetResp, zero, weights, useHuber);
+    if (!improves(false) || (robust && !improves(true))) {
       return [];
     }
   }
@@ -1071,6 +1084,7 @@ export function prepareAutoEQ(rawFR: FRCurve, targetFR: FRCurve, options: AutoEQ
   };
 
   const fitOptions: GenericFitOptions = {
+    robust: true,
     maxFilters,
     sampleRate,
     idPrefix,
@@ -1147,7 +1161,7 @@ export function fitAutoEQ(
     const offset = alignmentMode === 'midband_median'
       ? computeBandMedian(freqs,residual,Math.max(200,covMinHz),Math.min(3000,covMaxHz)) : 0;
     let error = 0;
-    for (let i=0;i<n;i++) error += weights[i]!*(residual[i]!-offset)**2;
+    for (let i=0;i<n;i++) error += weights[i]!*huberLossDb(residual[i]!-offset);
     return error + 2*spill +
       computePositiveProminencePenalty(response,null,fitOptions.dipProtection);
   };
