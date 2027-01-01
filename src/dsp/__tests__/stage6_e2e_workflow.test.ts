@@ -320,7 +320,7 @@ describe('Stage 6 — full user journey survives backup and restore', () => {
         layer0Filters: [],
         layerA: { bass: index, vocal: 0, treble: 0 },
         layerB: [],
-        tunedAtLayerA: null,
+        tunedAtLayerA: undefined,
         listeningTrimDb: 0,
         qualityWeight: 1,
         blindVerified: index === 1,
