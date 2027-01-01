@@ -100,7 +100,6 @@ import {
   listIEMs,
   listSessions,
   resetAllData,
-  restoreBackup,
   sanitizeListeningTrimDb,
   saveConfirmedSessionTx,
   serializeFRCurve,
@@ -128,6 +127,7 @@ import {
   persistReferenceTrack,
   recoverDatabaseFromNativeMirrorIfEmpty,
   requestNativeAudioFocus,
+  restoreUserBackup,
   setNativeKeepAwake,
   subscribeNativeAudioGuard,
   updatePersistedReferenceLoopWindows,
@@ -1178,11 +1178,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }
   }, [reportStorageError]);
 
-  const hydrateFromDb = useCallback(async () => {
+  const hydrateFromDb = useCallback(async (startup = false) => {
     try {
       const db = getDefaultDatabase();
-      // If Android WebView evicted IndexedDB, silently recover from Directory.Data mirror first
-      await recoverDatabaseFromNativeMirrorIfEmpty(db);
+      // Android WebView can evict IndexedDB; recover from the Directory.Data mirror
+      // only at startup, so an intentional empty restore is never undone by hydration.
+      if (startup) await recoverDatabaseFromNativeMirrorIfEmpty(db);
 
       const [iems, sessions, customTargets, activeIemId, trackNorm, sweepOffset, mySoundRig] =
         await Promise.all([
@@ -1310,7 +1311,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   // Hydrate once on mount
   useEffect(() => {
-    void hydrateFromDb();
+    void hydrateFromDb(true);
   }, [hydrateFromDb]);
 
   // Restore last imported reference track & Smart Loop windows on Capacitor Android
@@ -2798,7 +2799,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         engineRef.current?.setRefinementHeadroomLock(false);
         engineRef.current?.releaseTunedSweepLock(false);
         dispatch({ type: 'SET_PLAYING', isPlaying: false });
-        const summary = await restoreBackup(getDefaultDatabase(), backup, mode);
+        const summary = await restoreUserBackup(getDefaultDatabase(), backup, mode);
         await hydrateFromDb();
         void mirrorDatabaseToNativeStorage();
         showToast(t.settingsSheet.restoreSuccessToast(mode, summary.iemCount, summary.sessionCount));
@@ -2825,8 +2826,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       clearSmartLoopCache();
       setListeningSet(null);
       setRankedBusy(false);
-      await resetAllData(getDefaultDatabase());
+      // Clear the recovery copy before wiping the primary store: if deletion fails the
+      // user keeps their data instead of silently losing it at the next launch.
       await clearNativeDatabaseMirror();
+      await resetAllData(getDefaultDatabase());
       await clearPersistedReferenceTrack();
       await hydrateFromDb();
       showToast(t.settingsSheet.resetDoneToast);
