@@ -39,3 +39,24 @@ export function neighbours(f: PEQFilter, step: number) {
     {...f, gain: roundTo1Decimal(f.gain + sign * 0.1)},
   ]);
 }
+
+// Prefer separated residual peaks inside measured coverage. A large error
+// above the correction limit must not displace a useful tonal band.
+export function relocationSites(hz: Float64Array, error: Float64Array, confidence: Float64Array,
+  threshold: number) {
+  const sites: number[] = [];
+  const spacing = 2 ** (1/3);
+  for (let pass = 0; pass < 3; pass++) {
+    let best = -1, score = threshold;
+    for (let i = 0; i < hz.length; i++) {
+      const value = confidence[i]! * Math.abs(error[i]!);
+      if (value <= score) continue;
+      if (sites.some(j => hz[i]! > hz[j]! / spacing && hz[i]! < hz[j]! * spacing)) continue;
+      best = i;
+      score = value;
+    }
+    if (best < 0) break;
+    sites.push(best);
+  }
+  return sites;
+}

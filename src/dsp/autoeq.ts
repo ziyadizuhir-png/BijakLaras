@@ -1,4 +1,4 @@
-import { irlsWeights, neighbours } from './measurementSearch.ts';
+import { irlsWeights, neighbours, relocationSites } from './measurementSearch.ts';
 import { fitGuard } from './fitGuard.ts';
 /**
  * Pure TypeScript deterministic AutoEQ & curve-fitting PEQ solver.
@@ -1300,6 +1300,69 @@ export function refineMeasured(
       }
     }
     consider(filters, response);
+  }
+  // Rank by the change in the cascade objective on removal. Gain alone
+  // cannot distinguish a useful small shelf from a redundant peaking band.
+  const residual = target.map((v,i) => v - bestResponse[i]!);
+  if (residual.some((v,i) => Math.abs(v) * prepared.weights[i]! > AUTOEQ_PRUNE_GAIN_DB)) {
+    const origin = best;
+    const ranked = origin.map((f,k) => {
+      const without = render(f);
+      for (let i = 0; i < n; i++) without[i] = bestResponse[i]! - without[i]!;
+      const loss = cost(without, weights, true) - penalty(f);
+      return { k, without, loss };
+    }).sort((a,b) => a.loss - b.loss);
+
+    // One exchange per fit, trying the two least costly slots. Every
+    // alternative is relative to the same rounded origin and rechecked.
+    for (const { k, without } of ranked.slice(0, 2)) {
+      const need = target.map((v,i) => v - without[i]!);
+      // Removing a nearby filter can shift the residual maximum.
+      const sites = relocationSites(freqs, need, prepared.weights, AUTOEQ_PRUNE_GAIN_DB);
+      // Bracket the strongest site: the exact maximum can violate a
+      // neighbouring region or the high-frequency spill budget.
+      const centres = sites.map(i => ({i, fc: Math.round(freqs[i]!)}));
+      if (sites.length) {
+        const i = sites[0]!;
+        for (const shift of [-1/24, 1/24]) {
+          centres.push({i, fc: Math.round(freqs[i]! * 2 ** shift)});
+        }
+      }
+      for (const {i, fc} of centres) {
+        if (fc < covMinHz || fc > covMaxHz || fc >= AUTOEQ_HPTF_ZERO_WEIGHT_HZ) continue;
+        const b = boundsForFc(fc, 'PK');
+        const gain = roundTo1Decimal(clamp(need[i]!, b.minGain, b.maxGain));
+        const q0 = estimateInitialQ(freqs, need, i);
+        for (const qGuess of [q0, q0 * 0.6, q0 * 1.6]) {
+          const q = Math.round(clamp(qGuess, b.minQ, b.maxQ) * 100) / 100;
+          const candidate: PEQFilter = {...origin[k]!, type: 'PK', fc, gain, q};
+          if (!valid(candidate)) continue;
+          const trial = render(candidate);
+          for (let j = 0; j < n; j++) trial[j] = trial[j]! + without[j]!;
+          const filters = origin.slice();
+          filters[k] = candidate;
+          consider(filters, trial);
+          // Project the residual onto the band shape, then re-render the
+          // rounded gain exactly (RBJ responses are nonlinear in gain).
+          let dot = 0, norm = 0;
+          for (let j = 0; j < n; j++) {
+            const x = trial[j]! - without[j]!;
+            const wx = weights[j]! * x;
+            dot += wx * Math.max(-HUBER_DELTA_DB, Math.min(HUBER_DELTA_DB, need[j]!));
+            norm += wx * x;
+          }
+          if (!norm) continue;
+          const projected = roundTo1Decimal(clamp(gain * dot / norm, b.minGain, b.maxGain));
+          const tuned = {...candidate, gain: projected};
+          if (projected === gain || !valid(tuned)) continue;
+          const adjusted = render(tuned);
+          for (let j = 0; j < n; j++) adjusted[j] = adjusted[j]! + without[j]!;
+          const alternative = origin.slice();
+          alternative[k] = tuned;
+          consider(alternative, adjusted);
+        }
+      }
+    }
   }
   return best;
 }

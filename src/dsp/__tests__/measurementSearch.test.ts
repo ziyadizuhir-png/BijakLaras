@@ -32,3 +32,24 @@ it('polishes a quantized fit without changing the input or the coverage mask', (
   expect(seed[0]!.gain).toBe(-2);
   expect(p.weights).toEqual(weights);
 });
+
+it('moves a misplaced band to the remaining error without spending another slot', () => {
+  const t = getDefaultTargetForRig('BK-5128').curve;
+  const seed = [{type: 'PK' as const, fc: 700, q: 1, gain: -0.4, enabled: true, id: 'a'}];
+  const target = referenceDb([{...seed[0]!, fc: 1800, gain: -2}], t.freqs, 48000);
+  const raw = {...t, spl: t.spl.map((x,i) => x - target[i]!)};
+  const p = prepareAutoEQ(raw, t, {maxFilters: 1})!;
+  const result = refineMeasured(p, target, p.fitOptions, seed, []);
+  expect(result).toHaveLength(1);
+  expect(result[0]!.id).toBe('a');
+  expect(Math.abs(result[0]!.fc - 1800)).toBeLessThan(100);
+  expect(result[0]!.gain).toBeLessThan(-1.5);
+});
+
+it('retains a useful low gain band when the only large residual is outside coverage', () => {
+  const t = getDefaultTargetForRig('IEC-711').curve;
+  const seed = [{type:'PK' as const, fc: 500, q: 2, gain: -0.3, enabled: true, id:'useful'}];
+  const target = referenceDb(seed, t.freqs, 48000).map((v,i) => t.freqs[i]! < 80 ? 8 : v);
+  const p = prepareAutoEQ({...t, minMeasuredHz: 100}, t)!;
+  expect(refineMeasured(p, target, p.fitOptions, seed, [])).toEqual(seed);
+});
