@@ -139,18 +139,33 @@ export function huberLossDb(residual: number): number {
   return magnitude <= delta ? residual * residual : delta * (2 * magnitude - delta);
 }
 
-function weightedFitLoss(
+export function weightedFitLoss(
   target: Float64Array,
   approx: Float64Array,
   weights: Float64Array,
   robust: boolean,
+  levelMask?: Float64Array,
 ): number {
-  let cost = 0;
+  let cost = 0, mass = 0, signed = 0;
   for (let i = 0; i < target.length; i++) {
     const w = weights[i] ?? 1;
     if (w <= 0) continue;
     const diff = (target[i] ?? 0) - (approx[i] ?? 0);
     cost += robust ? w * huberLossDb(diff) : w * diff * diff;
+    if (levelMask) {
+      const magnitude = Math.abs(diff);
+      const weight = w * levelMask[i]! *
+        (robust && magnitude > HUBER_DELTA_DB ? HUBER_DELTA_DB / magnitude : 1);
+      signed += weight * diff;
+      mass += weight;
+    }
+  }
+  // Profile out a common offset in the local weighted quadratic. Give
+  // absolute error and aligned shape equal priority. Neither target nor
+  // physical response is shifted for headroom, validation or export.
+  if (mass > 0) {
+    const offset = signed / mass;
+    cost -= 0.5 * signed * offset;
   }
   return cost;
 }
@@ -1253,8 +1268,9 @@ export function refineMeasured(
     return f.fc >= b.minFc && f.fc <= b.maxFc && f.q >= b.minQ && f.q <= b.maxQ &&
       f.gain >= b.minGain && f.gain <= b.maxGain && Math.abs(f.gain) >= AUTOEQ_PRUNE_GAIN_DB;
   };
+  let levelMask: Float64Array | undefined;
   const cost = (response: Float64Array, w: Float64Array, robust: boolean) =>
-    weightedFitLoss(target, response, w, robust) + computePositiveProminencePenalty(response, null, dipProtection);
+    weightedFitLoss(target, response, w, robust, levelMask) + computePositiveProminencePenalty(response, null, dipProtection);
   const penalty = (f: PEQFilter) => computeDipProtectionPenalty(f, dipProtection);
   const initial = sum(seed.map(render));
   const anchor = Math.max(0, freqs.findIndex(h => h >= 1000));
@@ -1420,6 +1436,17 @@ export function refineMeasured(
         consider(coarse.filters, coarse.response);
         consider(fine.filters, fine.response);
       }
+    }
+  }
+  // Keep the absolute-level solution as the starting point. Every candidate
+  // of the Joint Fit offset pass gets its own level estimate. Continue using
+  // the same unshifted regional, deep-dip and Peak/Dip acceptance checks.
+  if (taste) {
+    levelMask = prepared.weights;
+    bestCost = objective(best, bestResponse);
+    for (const step of [1/24, 1/96]) {
+      const trial = sweep(best, bestResponse, step);
+      consider(trial.filters, trial.response);
     }
   }
   return best;
