@@ -5,7 +5,7 @@ tests pass; typecheck clean; prod dependency audit 0.
 
 Fixed: **S6-01** — `computeFilterChainAutoPreamp` under-read shelf peaks (a low shelf's
 full gain is at DC, below the 20 Hz analysis grid; a high-Q shelf peaks between fc and
-Nyquist), handing headroom back so 58 of 2592 extreme combinations exceeded 0 dBFS. The
+Nyquist), handing headroom back so 164 of 2592 extreme combinations exceeded 0 dBFS. The
 search now also probes both open ends of the digital band and sweeps fc/2..Nyquist for
 shelves above the neutral slope. Margin, step and analytic evaluation unchanged; 0 of 2592
 now exceed 0 dBFS. Evidenced by `src/dsp/__tests__/stage6_numerical_stress.test.ts`.

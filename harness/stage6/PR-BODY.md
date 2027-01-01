@@ -24,7 +24,7 @@ band's exact centre. Both shelf geometries defeat that:
 - a **high-Q shelf near Nyquist** peaks between fc and Nyquist: `HSC fc=16000 gain=6 q=18`
   at 44.1 kHz reads 25.1 dB but returned −18 dB → post-preamp peak **+1.12 dB**.
 
-Before: 58 of 2592 extreme combinations exceeded 0 dBFS after the preamp. This was latent
+Before: 164 of 2592 extreme combinations exceeded 0 dBFS after the preamp. This was latent
 on the shipped path (the consolidator pins shelf Q to the RBJ neutral slope) and reachable
 through **imported presets**.
 

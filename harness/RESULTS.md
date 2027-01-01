@@ -180,7 +180,7 @@ New regression suites (38 tests): `src/dsp/__tests__/stage6_numerical_stress.tes
 - Analytic vs impulse-response DFT vs the independent analog-prototype evaluator agree to
   < 0.02 dB across a 324-filter × 4-rate sweep (0 mismatches); every filter strictly stable.
 - Auto-preamp containment: 0 of 2592 extreme filter combinations exceed 0 dBFS after the
-  preamp (58 did before the S6-01 fix). No filter becomes non-finite at fc above Nyquist;
+  preamp (164 did before the S6-01 fix, measured on the untouched tree). No filter becomes non-finite at fc above Nyquist;
   zero/NaN/Infinity gain is treated as unity.
 
 ### Stress, backup and workflow

@@ -147,8 +147,9 @@ Still open: I-003 (entry-bundle split) — no measured start-up evidence, deferr
   - a **high-Q shelf near Nyquist** peaks between fc and Nyquist, not at fc.
     `HSC fc=16000 gain=6 q=18` at 44.1 kHz measured 25.1 dB but the search returned
     −18 dB; post-preamp peak **+1.12 dB**.
-- Scope before the fix: 58 of 2592 stress-matrix combinations exceeded 0 dBFS after
-  preamp. The *shipped* AutoEQ/consolidation path never reached one in 480 randomized
+- Scope before the fix: 164 of the 2592 stress-matrix combinations (re-measured on the
+  untouched `4cbc5d5` tree with the same dense probe) exceeded 0 dBFS after preamp; a
+  further 571 landed between −0.5 dB and 0 dB. The *shipped* AutoEQ/consolidation path never reached one in 480 randomized
   full-pipeline runs (the consolidator pins shelf Q to the RBJ neutral slope, and its
   grids start at 20 Hz), so this was a latent defect reachable through **imported
   presets** and any future filter editor, not a defect users hit today.
@@ -168,10 +169,12 @@ Still open: I-003 (entry-bundle split) — no measured start-up evidence, deferr
 - Status: OBSERVED (documented, not a defect in shipped output)
 - Priority: P4
 - Area: same as S6-01
-- Evidence: after S6-01, a handful of out-of-envelope combinations (Q ≥ 8, |gain| ≥ 6,
-  fc ≥ 12 kHz at 32/44.1 kHz) still land between −0.5 dB and 0 dB instead of at or below
-  −0.5 dB. Absolute clipping is prevented; only the nominal margin is consumed, because
-  the discrete probe grid can still step over a lobe narrower than ~1/24 octave.
+- Evidence: after S6-01, 34 of the 2592 combinations (re-measured) still land above
+  −0.5 dB, all of them shelves with Q ≥ 8 at |gain| ≥ 6; the worst is −0.292 dB. (A
+  further 246 combinations end at exactly −0.500 dB, which is the floor to `floorToStep`
+  precision, not a shortfall.) Absolute clipping is prevented; only the nominal margin is
+  consumed, because the discrete probe grid can still step over a lobe narrower than
+  ~1/24 octave.
 - Why not fixed: closing it needs a root-finding pass (or a Q-proportional probe count),
   which is a change to the preamp's cost profile rather than a correctness fix. The
   shipped pipeline never produces these filters.
