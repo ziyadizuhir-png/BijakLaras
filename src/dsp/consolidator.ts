@@ -23,6 +23,7 @@ import { buildIntendedTarget, type JointSource } from './intended.ts';
 import { fitTargetResponsePEQ, refineMeasured, type GenericFitOptions, AUTOEQ_HPTF_MAX_GAIN_DB, AUTOEQ_TRANSITION_END_HZ,
   AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB, type BandBounds } from './autoeq.ts';
 import {
+  biquadMagnitudeDb,
   cascadeMagnitudeDb,
   computeFilterChainAutoPreamp,
   DEFAULT_SAMPLE_RATE,
@@ -375,21 +376,60 @@ function jointFit(source: JointSource, layerA: LayerAState, local: readonly Laye
   const { prepared, tonal, taste } = intent;
   const { rawError, smoothError, weights, fitOptions } = prepared;
   const hardware = makeTonalBoundsFn(constraints);
+  // The maximum safe Q falls monotonically through the treble transition.
+  // Restrict the initial search as well as refinement to feasible whole Hz.
+  const minQ = -floorToStep(-constraints.minQ, 0.01);
+  let maxFc = hardware(16000, 'PK').maxFc;
+  if (prepared.boundsForFc(maxFc, 'PK').maxQ < minQ) {
+    let low = 20;
+    if (prepared.boundsForFc(low, 'PK').maxQ < minQ) return null;
+    while (low < maxFc) {
+      const mid = Math.ceil((low + maxFc) / 2);
+      if (prepared.boundsForFc(mid, 'PK').maxQ >= minQ) low = mid;
+      else maxFc = mid - 1;
+    }
+  }
   const options: GenericFitOptions = {
     ...fitOptions, maxFilters: budget, idPrefix: 'joint', allowShelves: constraints.allowShelves,
     weights: buildPerceptualConsolidationWeights(freqs),
     combinedResponseCap: { ...fitOptions.combinedResponseCap!, referenceDb: taste },
     boundsForFc: (fc, type) => {
       const b = hardware(fc, type);
-      const safe = prepared.boundsForFc(fc, type);
+      const safe = prepared.boundsForFc(Math.min(fc, maxFc), type);
       // Keep broad manual shelves available even outside measured coverage.
-      return { ...b, minGain: Math.max(b.minGain, safe.minGain),
+      return { ...b, minQ, maxFc: Math.min(maxFc, b.maxFc), minGain: Math.max(b.minGain, safe.minGain),
         maxGain: Math.min(b.maxGain, safe.maxGain),
-        maxQ: Math.max(b.minQ, Math.min(b.maxQ, safe.maxQ)) };
+        maxQ: Math.min(b.maxQ, safe.maxQ) };
     },
   };
   const seed = fitTargetResponsePEQ(freqs, tonal, options);
-  const filters = refineMeasured(prepared, tonal, options, seed, local).sort((a,b) => a.fc - b.fc);
+  // A rounded seed can already exceed a deep-null ceiling. Reduce the
+  // largest contributing boost on hardware steps before the guarded search.
+  // Keep manual response outside the ceiling and verify the full result below.
+  const deep: number[] = [];
+  for (let i = 0; i < freqs.length; i++) {
+    if (weights[i] && rawError[i]! > AUTOEQ_HPTF_MAX_GAIN_DB &&
+        rawError[i]! - smoothError[i]! > AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB) deep.push(i);
+  }
+  const ceiling = (i: number) => Math.max(0, smoothError[i]!) + AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB;
+  if (deep.length) {
+    const nulls = Float64Array.from(deep, i => freqs[i]!);
+    const bands = seed.map(f => biquadMagnitudeDb(f, nulls, sampleRate));
+    for (const [i,bin] of deep.entries()) {
+      const limit = taste[bin]! + ceiling(bin);
+      while (bands.reduce((s,b) => s + b[i]!, 0) > limit) {
+        let k = -1;
+        for (let j = 0; j < seed.length; j++) {
+          if (seed[j]!.gain > 0 && bands[j]![i]! > (bands[k]?.[i] ?? 0)) k = j;
+        }
+        if (k < 0) break;
+        const f = seed[k]!;
+        f.gain = roundTo1Decimal(f.gain - 0.1);
+        bands[k] = biquadMagnitudeDb(f, nulls, sampleRate);
+      }
+    }
+  }
+  const filters = refineMeasured(prepared, tonal, options, seed.filter(f => f.gain !== 0), local).sort((a,b) => a.fc - b.fc);
   // High minimum Q on a custom device can make the safe bounds infeasible.
   if (filters.some(f => f.q > prepared.boundsForFc(f.fc, f.type).maxQ + 0.005)) return null;
   const rendered = cascadeMagnitudeDb(filters, freqs, sampleRate);
@@ -397,10 +437,8 @@ function jointFit(source: JointSource, layerA: LayerAState, local: readonly Laye
     const correction = rendered[i]! - taste[i]!;
     if (!Number.isFinite(correction) ||
         (freqs[i]! >= AUTOEQ_TRANSITION_END_HZ && Math.abs(correction) > AUTOEQ_HPTF_MAX_GAIN_DB + 1e-4)) return null;
-    if (weights[i]! && rawError[i]! > AUTOEQ_HPTF_MAX_GAIN_DB &&
-        rawError[i]! - smoothError[i]! > AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB &&
-        correction > Math.max(0, smoothError[i]!) + AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB) return null;
   }
+  if (deep.some(i => rendered[i]! - taste[i]! > ceiling(i))) return null;
   return { filters, target: intent.total };
 }
 
