@@ -303,6 +303,48 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     expect((await listSessions(undefined, db2)).length).toBe(0);
   });
 
+  it('accepts scaled Peak & Dip gains in confirmed sessions while keeping draft bounds', async () => {
+    const db = openFreshDb('scaled-gains');
+    const payload = await exportBackupPayload(db);
+    const session = makeSessionRecord('scaled', 'iem-scaled', {
+      layerB: [
+        { id: 'b1', type: 'PK', kind: 'peak', fc: 6000, gain: -0.5, q: 6, enabled: true },
+        { id: 'b2', type: 'PK', kind: 'dip', fc: 9000, gain: 0, q: 3, enabled: false },
+      ],
+    });
+    const data = { ...payload.data, sessions: [session] };
+    const parsed = parseAndValidateBackup(JSON.stringify({ ...payload, data }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    await restoreBackup(db, parsed.backup, 'replace');
+    const restored = (await exportBackupPayload(db)).data.sessions[0]!;
+    expect(restored.layerB.map((f) => [f.gain, f.enabled])).toEqual([
+      [-0.5, true],
+      [0, false],
+    ]);
+  });
+
+  it('still rejects invalid Peak & Dip gains in confirmed sessions', async () => {
+    const db = openFreshDb('bad-gains');
+    const payload = await exportBackupPayload(db);
+    for (const bad of [
+      { kind: 'peak' as const, gain: 2, enabled: true },
+      { kind: 'peak' as const, gain: -0.55, enabled: true },
+      { kind: 'dip' as const, gain: -0.5, enabled: true },
+      { kind: 'peak' as const, gain: 0, enabled: true },
+    ]) {
+      const data = {
+        ...payload.data,
+        sessions: [
+          makeSessionRecord('bad', 'iem-bad', {
+            layerB: [{ id: 'x', type: 'PK', fc: 6000, q: 6, ...bad }],
+          }),
+        ],
+      };
+      expect(parseAndValidateBackup(JSON.stringify({ ...payload, data })).ok).toBe(false);
+    }
+  });
+
   it('merges backups without duplicating sessionIds and preserves newer IEM updatedAt', async () => {
     const db = openFreshDb('backup-merge');
 

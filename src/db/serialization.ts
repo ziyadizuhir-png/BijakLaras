@@ -414,7 +414,11 @@ export function validatePEQFilter(raw: unknown, label: string): PEQFilter {
   };
 }
 
-export function validateLayerBFilters(raw: unknown, label: string): LayerBFilter[] {
+export function validateLayerBFilters(
+  raw: unknown,
+  label: string,
+  source: 'draft' | 'session' = 'draft',
+): LayerBFilter[] {
   if (!Array.isArray(raw)) {
     throw new Error(`Senarai ${label} mestilah tatasusunan.`);
   }
@@ -436,7 +440,7 @@ export function validateLayerBFilters(raw: unknown, label: string): LayerBFilter
       kind: kind as LayerBKind,
     };
     // Enforce PK-only and strict asymmetric Peak/Dip Fc, Gain, and Q bounds from layerB.ts
-    validateLayerBFilterBounds(candidate, itemLabel);
+    validateLayerBFilterBounds(candidate, itemLabel, source);
 
     if (obj.tunedAtLayerA !== undefined && obj.tunedAtLayerA !== null) {
       candidate.tunedAtLayerA = validateLayerAState(obj.tunedAtLayerA, `${itemLabel}.tunedAtLayerA`);

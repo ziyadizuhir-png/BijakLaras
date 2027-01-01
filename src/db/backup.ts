@@ -257,7 +257,7 @@ function validateSessionRecord(raw: unknown, idx: number): SessionRecord {
     validatePEQFilter(f, `sesi[${idx}].layer0[${j}]`),
   );
   const layerA = validateLayerAState(obj.layerA, `sesi[${idx}].layerA`);
-  const layerB = validateLayerBFilters(obj.layerB, `sesi[${idx}].layerB`);
+  const layerB = validateLayerBFilters(obj.layerB, `sesi[${idx}].layerB`, 'session');
   const tunedAtLayerA =
     obj.tunedAtLayerA === null || obj.tunedAtLayerA === undefined
       ? null
