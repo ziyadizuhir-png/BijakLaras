@@ -20,7 +20,7 @@ export function probeSize(rate:number, filters:readonly PEQFilter[]) {
 }
 
 // Compare exact FFT bins on a log grid. Include each filter centre and the band edges.
-export function inspectImpulse(samples: Float32Array, rate: number, filters: PEQFilter[], amplitude: number) {
+export function inspectImpulse(samples: Float32Array, rate: number, filters: PEQFilter[], amplitude: number, preampDb=0) {
   if (!(amplitude > 0) || !(rate >= 32000)) throw new Error('Invalid probe');
   const re = Float64Array.from(samples), im = new Float64Array(re.length);
   fftRadix2(re, im);
@@ -34,5 +34,5 @@ export function inspectImpulse(samples: Float32Array, rate: number, filters: PEQ
   const index = Float64Array.from(bins).sort();
   const hz = index.map(i => step * i);
   const actual = index.map(i => 20 * Math.log10(Math.hypot(re[i]!, im[i]!) / amplitude));
-  return {hz, actual, ...deviation(hz, actual, referenceDb(filters, hz, rate))};
+  return {hz, actual, ...deviation(hz, actual, referenceDb(filters, hz, rate).map(v=>v+preampDb))};
 }

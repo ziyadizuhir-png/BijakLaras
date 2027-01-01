@@ -1,3 +1,4 @@
+import { DigitalCheck } from '../diagnostics/DigitalCheck.tsx';
 import { BandCount } from '../diagnostics/BandCount.tsx';
 import { Measurement } from '../diagnostics/Measurement.tsx';
 import { selectPreview } from '../audio/previewSelection.ts';
@@ -720,6 +721,8 @@ export function PersonalPEQCard({
         </div>}
         {!usingFrozenSnapshot && effectiveMode !== 'sweepOnly' && result.bandCount > 0 &&
           <BandCount key={buildConsolidationSignature(bandInput)} input={bandInput} />}
+        {result.bandCount>0 && <DigitalCheck key={JSON.stringify([fitRate,result.filters,result.preampDb])}
+          rate={fitRate} filters={result.filters} preampDb={result.preampDb} />}
         {result.bandCount>0 && <Measurement key={JSON.stringify([fitRate,result.filters])}
           rate={fitRate} filters={result.filters} />}
       </details>
