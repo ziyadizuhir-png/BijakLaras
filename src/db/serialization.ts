@@ -97,7 +97,12 @@ export interface SessionRecord {
   targetId: string | null;
   targetChecksum: string | null;
   startingTarget?: StartingTarget;
-  startingMode?: 'ief2025' | 'mySound';
+  /**
+   * `'jm1'` marks a session tuned against the deprecated 4-slider base. It must
+   * survive import: `isLegacyJm1Session()` reads it to keep those curves out of
+   * the IEF 2025 My Sound average.
+   */
+  startingMode?: 'ief2025' | 'jm1' | 'mySound';
   startingMySoundCount?: number;
   qualityWeight: number;
   blindVerified: boolean;

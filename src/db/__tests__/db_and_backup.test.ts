@@ -3,6 +3,7 @@ import Dexie from 'dexie';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FRCurve, RigType } from '../../types/index.ts';
 import {
+  isLegacyJm1Session,
   computeMySound,
   consolidatePEQ,
   createDefaultTargetRegistry,
@@ -376,6 +377,32 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     expect((await getIEM(iem.id, db))?.listeningTrimDb).toBe(-2);
   });
 
+  it('preserves the legacy JM-1 marker so a 3-slider session stays excluded from IEF My Sound', async () => {
+    const db = openFreshDb('legacy-jm1');
+    const payload = await exportBackupPayload(db);
+    const session = makeSessionRecord('sess-legacy', 'iem-legacy', {
+      startingMode: 'jm1',
+      layerA: { bass: 2.5, vocal: 0, treble: 0 },
+    });
+    const data = { ...payload.data, sessions: [session] };
+    const parsed = parseAndValidateBackup(JSON.stringify({ ...payload, data }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    await restoreBackup(db, parsed.backup, 'replace');
+    const restored = (await listSessions(undefined, db))[0]!;
+    // Rewriting this to 'ief2025' silently admitted legacy JM-1 curves into the
+    // IEF 2025 average, which is exactly what the exclusion exists to prevent.
+    expect(isLegacyJm1Session(toIEMSessionSnapshot(restored))).toBe(true);
+    // A genuine IEF 2025 session must still be included.
+    const modern = makeSessionRecord('sess-modern', 'iem-legacy', { startingMode: 'ief2025' });
+    const data2 = { ...payload.data, sessions: [modern] };
+    const parsed2 = parseAndValidateBackup(JSON.stringify({ ...payload, data: data2 }));
+    expect(parsed2.ok).toBe(true);
+    if (!parsed2.ok) return;
+    await restoreBackup(db, parsed2.backup, 'replace');
+    expect(isLegacyJm1Session(toIEMSessionSnapshot((await listSessions(undefined, db))[0]!))).toBe(false);
+  });
+
   it('merges backups without duplicating sessionIds and preserves newer IEM updatedAt', async () => {
     const db = openFreshDb('backup-merge');
 
@@ -626,7 +653,9 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     expect(migratedSessions).toHaveLength(1);
     const s = migratedSessions[0]!;
     expect(s.sessionId).toBe('sess-v1');
-    expect(s.startingMode).toBe('ief2025');
+    // A migrated session keeps 'jm1': the marker is what excludes it from IEF 2025
+    // My Sound. Only the active IEM draft is re-labelled to 'ief2025'.
+    expect(s.startingMode).toBe('jm1');
     expect(s.layerA).toEqual({
       bass: 2.0,
       vocal: 0,
@@ -782,7 +811,7 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
       vocal: 0.5,
       treble: 0,
     });
-    expect(parsed.backup.data.sessions[0]!.startingMode).toBe('ief2025');
+    expect(parsed.backup.data.sessions[0]!.startingMode).toBe('jm1');
     // Confirmed session preserves v1_4slider for bit-exact historical My Sound curves
     expect(parsed.backup.data.sessions[0]!.layerA).toEqual({
       bass: 2.0,

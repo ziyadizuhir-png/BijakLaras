@@ -312,8 +312,11 @@ function validateSessionRecord(raw: unknown, idx: number): SessionRecord {
     consolidatedPreampDb: obj.consolidatedPreampDb,
     confirmedAt: obj.confirmedAt,
   };
+  // Unlike the active IEM draft, a historical session keeps `'jm1'`: it is the
+  // provenance marker that `isLegacyJm1Session()` uses to exclude 4-slider curves
+  // from the IEF 2025 My Sound average. Rewriting it here re-admitted them.
   if (obj.startingMode === 'ief2025' || obj.startingMode === 'jm1') {
-    record.startingMode = 'ief2025';
+    record.startingMode = obj.startingMode;
   } else if (obj.startingMode === 'mySound' || obj.startingMode === 'my_sound') {
     record.startingMode = 'mySound';
   }
