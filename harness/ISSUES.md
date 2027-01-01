@@ -227,3 +227,10 @@ Still open: I-003 (entry-bundle split) — no measured start-up evidence, deferr
   104 ms, `consolidatePEQ` < 0.1 ms, `quantizePEQForHardware` 0.6 ms,
   `cascadeMagnitudeDb` 0.21 ms, `computeFilterChainAutoPreamp` 0.49 ms,
   `fitResidual` 1.5 ms (medians; p95 is dominated by first-call JIT).
+
+## Stage 7 — independent review
+
+- **S7-01 FIXED:** Two 32 kHz Q10 low shelves (15,836 Hz / −10 dB and 20 kHz / +12 dB) exceeded 0 dB after preamp at the Stage 6 checkpoint. Pole-local refinement evaluates the whole cascade in three bounded passes; direct coefficient scans verify both cases retain approximately 0.5 dB headroom. This is not a proof for arbitrary cascades. S6-02 is addressed for these fixtures only; S6-03 remains an import-compatibility decision, not grounds to silently change saved presets.
+- **S7-02 FIXED:** Selecting one sweep channel could raise its digital level by approximately 3 dB for a mono oscillator or 6 dB for correlated stereo noise. Independent channel gains retain the previous Both level for sine, warble and noise. Mocked Web Audio graph tests verify routing; actual device levels are unverified.
+- **S7-03 FIXED:** A PWA update could activate while an already-started debounced IndexedDB write was unresolved. Timer and explicit flush now share a barrier. Four store-level cases verify rejection blocks activation and retry persists the latest draft or trim.
+- **S6-04 carried forward:** Existing audit evidence: zero production findings; two critical and five moderate in development tooling. No dependency or lockfile changes in Stage 7.
