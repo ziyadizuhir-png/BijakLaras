@@ -104,4 +104,6 @@ Benchmark fixtures must contain only FR curves (bundled-rig measurements), never
 names, notes or session preferences.
 ## Stage 4 checkpoint
 
-Headroom uses the renderer-clamped Fc; PEQ audit/graph stops at Nyquist, and Wavelet retains its fixed grid with endpoint extension. TXT/Poweramp retain requested Fc; hardware behavior at low rates remains unverified. Joint Fit reference alignment and FR parser/grid candidates remain open; resume Stage 4, not Stage 5.
+Headroom uses the renderer-clamped Fc; PEQ audit/graph stops at Nyquist, and Wavelet retains its fixed grid with endpoint extension. TXT/Poweramp retain requested Fc; hardware behavior at low rates remains unverified. Live Joint Fit audits now use solver intent while serialization audits still check the realized cascade. The FR parser preserves padded CSV and optional phase columns, rejects missing required fields and processing overflow, and the grid rejects non-finite parameters.
+
+On `86f8bac`, typecheck, 419 tests in 72 files, and both Vite builds passed locally. PR #12 remains a draft against `maintenance/harness-v1`; finish PR review and verify the integration merge before starting Stage 5.
