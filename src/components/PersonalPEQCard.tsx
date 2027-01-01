@@ -1,7 +1,7 @@
 import { BandCount } from '../diagnostics/BandCount.tsx';
 import { Measurement } from '../diagnostics/Measurement.tsx';
 import { selectPreview } from '../audio/previewSelection.ts';
-import { auditExport } from '../dsp/exportAudit.ts';
+import { auditExport, fixedShelfError } from '../dsp/exportAudit.ts';
 import { auditPEQ } from '../dsp/peqAudit.ts';
 import { useMemo, useState } from 'react';
 import type {
@@ -173,7 +173,7 @@ export function PersonalPEQCard({
   }, [layerBFilters]);
 
   const usingFrozenSnapshot =
-    presetId === 'standard10' &&
+    presetId === 'standard10' && hardwareConstraints.allowShelves &&
     frozenSnapshot !== undefined &&
     frozenSnapshot.mode === effectiveMode;
 
@@ -267,6 +267,8 @@ export function PersonalPEQCard({
   const waveletText = useMemo(() => formatWaveletGraphicEQ(audit.freqs, audit.actual), [audit]);
   const exported = useMemo(() => auditExport(result, audit,
     waveletText, fitRate), [result, audit, waveletText, fitRate]);
+  const shelfError = useMemo(()=>fixedShelfError(result.filters,audit.freqs,fitRate),
+    [result,audit,fitRate]);
   const jointFit = result.allocationStrategy === 'joint' ||
     (usingFrozenSnapshot && frozenSnapshot?.solverVersion.endsWith('-joint'));
   const range = Math.ceil(Math.max(1, ...audit.actual.map(Math.abs), ...audit.expected.map(Math.abs)));
@@ -702,6 +704,20 @@ export function PersonalPEQCard({
           </p>)}
         <p>Wavelet · {locale === 'en' ? 'Estimated shape vs PEQ' : 'Anggaran bentuk berbanding PEQ'}
           {' · log-linear @ 1 kHz · Δ Max '}{exported.wavelet.max.toFixed(2)} dB @ {Math.round(exported.wavelet.worstHz)} Hz</p>
+        {shelfError && <div className="mt-2">
+          <p>{locale==='en'
+            ? 'LSC/HSC need centre frequency and Q. Avoid copying them as LS/HS.'
+            : 'LSC/HSC perlukan frekuensi tengah dan Q. Elakkan salin sebagai LS/HS.'}</p>
+          <p>{locale==='en'?'If shelf Q is fixed at':'Jika Q shelf ditetapkan pada'} 0.707 · Δ Max{' '}
+            {shelfError.max.toFixed(3)} dB @ {Math.round(shelfError.worstHz)} Hz</p>
+          <button type="button" className="min-h-11 px-3 rounded-full bg-[var(--color-surface-2)]"
+            onClick={()=>updateCustomField({allowShelves:false})}>
+            {locale==='en'?'Refit with PK only':'Padan semula dengan PK sahaja'}
+          </button>
+          {usingFrozenSnapshot && <p>{locale==='en'
+            ? 'Refits the session layers. The saved preset stays unchanged.'
+            : 'Padanan semula guna lapisan sesi. Preset tersimpan kekal.'}</p>}
+        </div>}
         {!usingFrozenSnapshot && effectiveMode !== 'sweepOnly' && result.bandCount > 0 &&
           <BandCount key={buildConsolidationSignature(bandInput)} input={bandInput} />}
         {result.bandCount>0 && <Measurement key={JSON.stringify([fitRate,result.filters])}

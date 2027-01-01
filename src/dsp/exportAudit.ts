@@ -5,6 +5,26 @@ import { formatAutoEqPEQ, formatPowerampEQJson } from './formatter.ts';
 import type { auditPEQ } from './peqAudit.ts';
 import type { ConsolidationResult, PEQFilter } from '../types/index.ts';
 
+// Interpret only the centre-frequency + Q contract used by our exporters.
+// Plain LS/HS corner/slope syntax cannot be decoded as LSC/HSC by renaming.
+export function exportedBandType(code:string | number, q:number): PEQFilter['type'] {
+  if (!(Number.isFinite(q) && q>0)) throw new Error('Missing or invalid Q');
+  switch (code) {
+    case 3: case 'PK': case 'PEQ': return 'PK';
+    case 4: case 'LSC': return 'LSC';
+    case 5: case 'HSC': return 'HSC';
+    default: throw new Error('Unsupported filter convention');
+  }
+}
+
+// Sensitivity experiment only. Do not assume any specific player fixes Q.
+export function fixedShelfError(filters:PEQFilter[], freqs:Float64Array, rate:number) {
+  const shelves = filters.filter(f=>f.enabled && f.gain!==0 && f.type!=='PK');
+  if (!shelves.length) return null;
+  const fixed = shelves.map(f=>({...f,q:Math.SQRT1_2}));
+  return deviation(freqs,cascadeMagnitudeDb(fixed,freqs,rate),cascadeMagnitudeDb(shelves,freqs,rate));
+}
+
 // Read the serialized values, including the preamp. Wavelet has no separate
 // preamp here, so compare shapes anchored at 1 kHz over its actual grid span.
 export function auditExport(result: Pick<ConsolidationResult,'preampDb'|'filters'>,
@@ -29,14 +49,16 @@ export function auditSerialized(result: Pick<ConsolidationResult,'preampDb'|'fil
   const [header,...lines] = formatAutoEqPEQ(result).split('\n');
   const txt = check(lines.map((line,i)=>{
     const words = line.split(' ');
-    return {...result.filters[i]!,enabled:words[2]==='ON',type:words[3] as PEQFilter['type'],
-      fc:Number(words[5]),gain:Number(words[8]),q:Number(words[11])};
+    const q = Number(words[11]);
+    if (words[10]!=='Q' || !['ON','OFF'].includes(words[2]!)) throw new Error('Unexpected PEQ syntax');
+    return {id:String(i),enabled:words[2]==='ON',type:exportedBandType(words[3]!,q),
+      fc:Number(words[5]),gain:Number(words[8]),q};
   }),Number(header!.split(' ')[1]));
   const [preset] = JSON.parse(formatPowerampEQJson('EQ',result)) as {
     preamp:number; bands:{type:number;frequency:number;gain:number;q:number}[]
   }[];
   const poweramp = check(preset!.bands.slice(2).map((b,i)=>({
-    id:String(i),type:b.type===3?'PK':b.type===4?'LSC':'HSC',enabled:true,
+    id:String(i),type:exportedBandType(b.type,b.q),enabled:true,
     fc:b.frequency,q:b.q,gain:b.gain,
   })),preset!.preamp);
   return {txt,poweramp};
