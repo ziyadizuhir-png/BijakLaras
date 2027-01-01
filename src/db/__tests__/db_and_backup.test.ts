@@ -345,6 +345,17 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     }
   });
 
+  it('falls back to the default My Sound rig when the stored preference is invalid', async () => {
+    const db = openFreshDb('bad-rig');
+    await setSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, 'BK-9999' as unknown as RigType, db);
+    expect(await getSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, 'BK-5128' as RigType, db)).toBe('BK-5128');
+    await setSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, undefined as unknown as RigType, db);
+    expect(await getSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, 'BK-5128' as RigType, db)).toBe('BK-5128');
+    // A valid selection must still be honoured.
+    await setSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, 'IEC-711' as RigType, db);
+    expect(await getSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, 'BK-5128' as RigType, db)).toBe('IEC-711');
+  });
+
   it('merges backups without duplicating sessionIds and preserves newer IEM updatedAt', async () => {
     const db = openFreshDb('backup-merge');
 
