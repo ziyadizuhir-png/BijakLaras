@@ -93,7 +93,7 @@ export function IEMScreen() {
           type="button"
           onClick={openAddNew}
           aria-label={ms.iemScreen.addButton}
-          className="h-10 w-10 rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] flex items-center justify-center active:scale-95 transition shrink-0 shadow-sm"
+          className="h-11 w-11 rounded-full bg-[var(--color-paper)] text-[var(--color-canvas)] flex items-center justify-center active:scale-95 transition shrink-0 shadow-sm"
         >
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path
@@ -229,7 +229,7 @@ export function IEMScreen() {
                       type="button"
                       onClick={() => setDetailIemId(iem.id)}
                       aria-label={`Butiran ${iem.name}`}
-                      className="h-11 w-10 shrink-0 rounded-xl flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-2)] active:scale-95 transition"
+                      className="h-11 w-11 shrink-0 rounded-xl flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-2)] active:scale-95 transition"
                     >
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <path

@@ -121,3 +121,11 @@ Every entry below was red-first: the regression test failed on the integration h
 - PWA/native debounce still cannot retry after a hard failure beyond one restored
   attempt; a durable retry queue is a design change, not a bug fix.
 - No DSP code was touched (Stage 4).
+## Stage 5 — resolved
+
+| ID | Issue | Fix |
+| --- | --- | --- |
+| S5-01 | `ensureContext()` assigned `this.ctx` before worklet/rack wiring, so a second Play racing the first init returned a half-built graph and silently no-op'd | Check `initPromise` before `this.ctx`; concurrent callers await full wiring. Red-first regression in `audio_engine_integrity.test.ts`. |
+| S5-02 | Four 40×40 icon controls below the project's 44px touch-target minimum (sheet close, header gear, IEM add, IEM detail chevron) | Enlarged to 44×44 (`h-11 w-11`); glyphs unchanged. |
+
+Still open: I-003 (entry-bundle split) — no measured start-up evidence, deferred to Stage 6.

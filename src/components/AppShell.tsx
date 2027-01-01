@@ -83,7 +83,7 @@ export function AppShell({ children }: AppShellProps) {
               type="button"
               onClick={() => setActiveSheet('settings')}
               aria-label={t.header.settingsAria}
-              className="h-10 w-10 rounded-full flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-1)] active:scale-95 transition shrink-0"
+              className="h-11 w-11 rounded-full flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-1)] active:scale-95 transition shrink-0"
             >
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.7" />

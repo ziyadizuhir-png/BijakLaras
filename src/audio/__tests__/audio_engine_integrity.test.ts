@@ -277,6 +277,43 @@ describe('Phase 1 Audio Engine Integrity: Decode Cancellation, Atomic Routing & 
     expect(engine.getCurrentTimeSec()).toBe(0);
   });
 
+  it('awaits in-flight graph initialization on concurrent ensureContext() calls', async () => {
+    const engine = new BijakLarasAudioEngine();
+    const deferred = createDeferred<AudioContext>();
+    const mockCtx = {
+      state: 'running',
+      sampleRate: 48000,
+      currentTime: 0,
+      resume: vi.fn(async () => {}),
+    } as unknown as AudioContext;
+
+    // Simulate the window inside initializeGraph() where `this.ctx` is already assigned
+    // (line `this.ctx = ctx`) but the worklet registration and rack wiring are still pending.
+    const engineAny = engine as unknown as {
+      initializeGraph: () => Promise<AudioContext>;
+      ctx: AudioContext | null;
+    };
+    vi.spyOn(engineAny, 'initializeGraph').mockImplementation(() => {
+      engineAny.ctx = mockCtx;
+      return deferred.promise;
+    });
+
+    const first = engine.ensureContext();
+    const second = engine.ensureContext();
+
+    let secondResolved = false;
+    void second.then(() => { secondResolved = true; });
+    await Promise.resolve();
+    await Promise.resolve();
+    // While the graph is still wiring, the second caller must NOT short-circuit on the
+    // prematurely assigned `this.ctx` — a real play() would otherwise silently no-op.
+    expect(secondResolved).toBe(false);
+
+    deferred.resolve(mockCtx);
+    await expect(first).resolves.toBe(mockCtx);
+    await expect(second).resolves.toBe(mockCtx);
+  });
+
   it('preserves all 13 tonal filters (10-band Layer 0 + 3 Layer A biquads) in 16-slot tonal rack', () => {
     const layer0 = Array.from({ length: 10 }, (_, idx) => ({
       id: `l0-${idx}`,
