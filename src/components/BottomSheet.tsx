@@ -116,7 +116,7 @@ export function BottomSheet({
             type="button"
             onClick={onClose}
             aria-label={closeAriaLabel}
-            className="h-10 w-10 -mr-1 rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-border-strong)] active:scale-95 transition flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
+            className="h-11 w-11 -mr-1 rounded-full bg-[var(--color-surface-1)] border border-[var(--color-border-hairline)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-border-strong)] active:scale-95 transition flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
           >
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
               <path
