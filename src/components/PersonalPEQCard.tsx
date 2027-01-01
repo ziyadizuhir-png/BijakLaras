@@ -1,3 +1,4 @@
+import { BandCount } from '../diagnostics/BandCount.tsx';
 import { Measurement } from '../diagnostics/Measurement.tsx';
 import { selectPreview } from '../audio/previewSelection.ts';
 import { auditExport } from '../dsp/exportAudit.ts';
@@ -14,6 +15,7 @@ import type {
   PEQFilter,
 } from '../types/index.ts';
 import {
+  buildConsolidationSignature,
   buildPeqFilename,
   buildPowerampFilename,
   buildWaveletFilename,
@@ -227,6 +229,8 @@ export function PersonalPEQCard({
   ]);
 
   const fitRate = frozenSnapshot?.sampleRate ?? sampleRate;
+  const bandInput = {joint:jointControl?.source,layer0Filters,layerA,layerBFilters,
+    freqs,mode:effectiveMode,sampleRate:fitRate,constraints:hardwareConstraints};
   const audit = useMemo(()=>auditPEQ({layer0Filters,layerA,layerBFilters,
     mode:effectiveMode,sampleRate:fitRate},result.filters),
     [layer0Filters,layerA,layerBFilters,effectiveMode,fitRate,result]);
@@ -698,6 +702,8 @@ export function PersonalPEQCard({
           </p>)}
         <p>Wavelet · {locale === 'en' ? 'Estimated shape vs PEQ' : 'Anggaran bentuk berbanding PEQ'}
           {' · log-linear @ 1 kHz · Δ Max '}{exported.wavelet.max.toFixed(2)} dB @ {Math.round(exported.wavelet.worstHz)} Hz</p>
+        {!usingFrozenSnapshot && effectiveMode !== 'sweepOnly' && result.bandCount > 0 &&
+          <BandCount key={buildConsolidationSignature(bandInput)} input={bandInput} />}
         {result.bandCount>0 && <Measurement key={JSON.stringify([fitRate,result.filters])}
           rate={fitRate} filters={result.filters} />}
       </details>
