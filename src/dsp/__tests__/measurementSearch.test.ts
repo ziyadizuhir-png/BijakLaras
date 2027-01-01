@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { irlsWeights } from '../measurementSearch.ts';
+import { irlsWeights, restartLayouts } from '../measurementSearch.ts';
 import { createLogGrid } from '../grid.ts';
 import { prepareAutoEQ, refineMeasured } from '../autoeq.ts';
 import { getDefaultTargetForRig } from '../targets/registry.ts';
@@ -52,4 +52,29 @@ it('retains a useful low gain band when the only large residual is outside cover
   const target = referenceDb(seed, t.freqs, 48000).map((v,i) => t.freqs[i]! < 80 ? 8 : v);
   const p = prepareAutoEQ({...t, minMeasuredHz: 100}, t)!;
   expect(refineMeasured(p, target, p.fitOptions, seed, [])).toEqual(seed);
+});
+
+it('seeds distinct layouts only from significant measured residuals', () => {
+  const hz = Float64Array.of(20, 100, 250, 1200, 4000, 12000);
+  const weights = Float64Array.of(0, 1, 1, 1, 1, 0);
+  const layouts = (...error: number[]) => restartLayouts(hz, Float64Array.of(...error), weights, 0.15);
+  expect(layouts(12, 3, -2, 0, 1, 9)).toEqual([[1, 2], [1, 4]]);
+  expect(layouts(12, 3, -2, -4, 1, 9)).toEqual([[3, 1]]);
+  expect(layouts(12, 0, 0, 0.1, 1, 9)).toEqual([]);
+});
+
+it('escapes a clustered starting layout and recovers both peaks deterministically', () => {
+  const t = getDefaultTargetForRig('BK-5128').curve;
+  const seed = [450, 490].map((fc,i) =>
+    ({type:'PK' as const, fc, q: 2, gain: -0.4, enabled: true, id: String(i)}));
+  const desired = seed.map((f,i) => ({...f, fc: i ? 2100 : 150, gain: -2}));
+  const target = referenceDb(desired, t.freqs, 48000);
+  const raw = {...t, spl: t.spl.map((v,i) => v - target[i]!)};
+  const p = prepareAutoEQ(raw, t, {maxFilters: 2})!;
+  const run = () => refineMeasured(p, target, p.fitOptions, seed, []);
+  const result = run();
+  expect(result).toEqual(run());
+  expect(result).toHaveLength(2);
+  const atCentres = referenceDb(result, Float64Array.of(150, 2100), 48000);
+  for (const gain of atCentres) expect(gain).toBeLessThan(-1.5);
 });

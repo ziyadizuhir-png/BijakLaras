@@ -1,4 +1,4 @@
-import { irlsWeights, neighbours, relocationSites } from './measurementSearch.ts';
+import { irlsWeights, neighbours, relocationSites, restartLayouts } from './measurementSearch.ts';
 import { fitGuard } from './fitGuard.ts';
 /**
  * Pure TypeScript deterministic AutoEQ & curve-fitting PEQ solver.
@@ -1275,14 +1275,15 @@ export function refineMeasured(
     bestCost = score;
   }
 
-  // Two fixed-weight least-squares sweeps, recomputing weights between them.
-  for (const step of [1/48, 1/96]) {
-    const filters = best.slice();
-    let response: Float64Array = bestResponse;
+  // One fixed-weight sweep. Each start owns its filters and residual.
+  const sweep = (start: PEQFilter[], initialResponse: Float64Array, step: number, slots?: number[]) => {
+    const filters = start.slice();
+    let response = initialResponse;
     const residual = new Float64Array(n);
     for (let i = 0; i < n; i++) residual[i] = target[i]! - response[i]!;
     const w = irlsWeights(freqs, residual, weights, HUBER_DELTA_DB);
     for (let k = 0; k < filters.length; k++) {
+      if (slots && !slots.includes(k)) continue;
       const f = filters[k]!;
       const band = render(f);
       for (let i = 0; i < n; i++) band[i] = response[i]! - band[i]!;
@@ -1299,8 +1300,13 @@ export function refineMeasured(
         }
       }
     }
-    consider(filters, response);
+    return { filters, response };
+  };
+  for (const step of [1/48, 1/96]) {
+    const trial = sweep(best, bestResponse, step);
+    consider(trial.filters, trial.response);
   }
+
   // Rank by the change in the cascade objective on removal. Gain alone
   // cannot distinguish a useful small shelf from a redundant peaking band.
   const residual = target.map((v,i) => v - bestResponse[i]!);
@@ -1361,6 +1367,36 @@ export function refineMeasured(
           alternative[k] = tuned;
           consider(alternative, adjusted);
         }
+      }
+    }
+
+    // Two deterministic restarts in addition to the existing solution. Keep
+    // the strongest slots as anchors to bound work during live slider moves.
+    if (ranked.length >= 2) {
+      const slots = ranked.slice(0, 2).map(r => r.k);
+      const kept = sum(origin.filter((_,k) => !slots.includes(k)).map(render));
+      const need = target.map((v,i) => v - kept[i]!);
+      const starts = restartLayouts(freqs, need, prepared.weights, AUTOEQ_PRUNE_GAIN_DB);
+      for (const sites of starts) {
+        const layout = origin.slice();
+        for (const [j,k] of slots.entries()) {
+          const i = sites[j]!;
+          const fc = Math.round(freqs[i]!);
+          const b = boundsForFc(fc, 'PK');
+          layout[k] = {
+            ...origin[k]!, type: 'PK', fc,
+            gain: roundTo1Decimal(clamp(need[i]!, b.minGain, b.maxGain)),
+            q: Math.round(clamp(estimateInitialQ(freqs, need, i), b.minQ, b.maxQ) * 100) / 100,
+          };
+        }
+        if (slots.some(k => !valid(layout[k]!) || layout[k]!.fc < covMinHz ||
+            layout[k]!.fc > covMaxHz || layout[k]!.fc >= AUTOEQ_HPTF_ZERO_WEIGHT_HZ)) continue;
+        const response = sum(layout.map(render));
+        const coarse = sweep(layout, response, 1/16, slots);
+        const fine = sweep(coarse.filters, coarse.response, 1/48);
+        consider(layout, response);
+        consider(coarse.filters, coarse.response);
+        consider(fine.filters, fine.response);
       }
     }
   }

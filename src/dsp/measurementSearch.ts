@@ -60,3 +60,29 @@ export function relocationSites(hz: Float64Array, error: Float64Array, confidenc
   }
   return sites;
 }
+
+// Competing starts for a pair of free slots. One follows the strongest
+// residuals, the other covers the lower and upper halves of the log range.
+export function restartLayouts(hz: Float64Array, need: Float64Array, confidence: Float64Array,
+  threshold: number): number[][] {
+  const layouts: number[][] = [];
+  const peaks = relocationSites(hz, need, confidence, threshold);
+  if (peaks.length >= 2) layouts.push(peaks.slice(0, 2));
+  const first = confidence.findIndex(w => w > 0);
+  if (first < 0) return layouts;
+  let last = confidence.length - 1;
+  while (last > first && !confidence[last]) last--;
+  const mid = Math.sqrt(hz[first]! * hz[last]!);
+  let left = -1, right = -1, lowScore = threshold, highScore = threshold;
+  for (let i = first; i <= last; i++) {
+    const score = confidence[i]! * Math.abs(need[i]!);
+    if (hz[i]! < mid) {
+      if (score > lowScore) { left = i; lowScore = score; }
+    } else if (score > highScore) { right = i; highScore = score; }
+  }
+  if (left >= 0 && right >= 0 &&
+      !layouts.some(pair => pair.includes(left) && pair.includes(right))) {
+    layouts.push([left, right]);
+  }
+  return layouts;
+}
