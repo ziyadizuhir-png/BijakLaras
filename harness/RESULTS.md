@@ -102,3 +102,36 @@ proxy for both CI jobs, minus the gradle step which cannot run on this host.
 - No `numpy` / `scipy`: Python L-BFGS-B benchmark cannot run.
 - No physical Android device: audio playback, glitch, limiter and loudness observations
   remain unverified on hardware.
+
+## Stage 3 — bug squashing results
+
+Branch `stage/3-bugs`, cut from `maintenance/harness-v1` @ `ed93ee6`.
+
+| Step | Command | Result |
+| --- | --- | --- |
+| Typecheck | `npm run typecheck` | PASS (run after each fix) |
+| Full suite | `npm test` | PASS **71 files / 399 tests** |
+| Production build (PWA) | `npm run build` | PASS `✓ built in 13.20s`, precache 16 entries / 930.73 KiB |
+| Production build (Android) | `npm run build:android` | PASS `✓ built in 12.94s` |
+
+Baseline for comparison: 66 files / 375 tests. Stage 3 added 5 files / 24 tests, all of
+which failed on the integration head before their patch.
+
+New regression files: `src/store/__tests__/pendingWrites.test.ts`,
+`src/store/__tests__/playbackFocus.test.ts`, `src/pwa/__tests__/updateFlow.test.ts`,
+`src/native/__tests__/referenceTrackWrite.test.ts`, `src/audio/__tests__/playTap.test.ts`.
+Extended: `src/db/__tests__/db_and_backup.test.ts` (16 → 19),
+`src/native/__tests__/storage_mirror.test.ts` (3 → 6).
+
+Two assertions in the existing migration/import tests changed meaning, deliberately:
+`s.startingMode` and the legacy-JSON session now expect `'jm1'` instead of `'ief2025'`,
+because that field is the exclusion marker (S3-13). Their curve-shape assertions
+(`v1_4slider`, upgraded draft sliders) are unchanged.
+
+## Not verified on this host
+
+- Android APK assembly and `apksigner` verification: no JDK / Android SDK.
+- Physical playback, focus handover, headphone unplug and limiter behaviour: no device.
+- Real quota/private-mode failures: simulated with injected rejecting writes.
+- Real PWA update/reload cycle: the decision function is unit-tested, the browser flow
+  is not.

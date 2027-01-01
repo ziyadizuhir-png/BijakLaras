@@ -1,3 +1,32 @@
+# Handoff — after Stage 3
+
+Stage 4 (GPT-6.2 Sol, High): read [the DSP queue](STAGE-2-AUDIT.md#stage-4-dsp-queue) and
+`ISSUES.md` S3-01/S3-13, then re-verify every DSP claim against the integration head
+before patching. Nothing in `/src/dsp/` was modified in Stage 3 except the `source`
+argument on `validateLayerBFilterBounds()` (S3-01), so all Stage 2 DSP findings are still
+open. Start with the 32 kHz headroom/preamp case, which had numerical evidence.
+
+Do not re-open S3-02…S3-14 without new evidence; each has a red-first regression test.
+
+## Verified state
+
+- Integration branch: `maintenance/harness-v1`.
+- Stage 3 branch: `stage/3-bugs`, 8 commits, squash-merged as PR #N.
+- `npm run typecheck` clean, `npm test` 71 files / 399 tests green, both Vite builds green.
+- Product surface touched: `src/db/*`, `src/native/*`, `src/pwa/*`, `src/store/*`,
+  `src/audio/playTap.ts`, `src/i18n/{ms,en}.ts`.
+- No dependency, workflow, Android project or DSP kernel change.
+
+## For Stage 5 (performance / UX)
+
+The audit's open items are still open: `audioEngine.play()` resolving before the worklet
+graph is ready, the 40×40 CSS px sheet close button against the project's 44×44 minimum,
+and the 844 kB entry chunk. Each needs a measurement before a patch.
+
+## Historical handoff (Stage 2) follows.
+
+---
+
 # Handoff — after Stage 2
 
 Stage 3 (DeepSeek V4 Pro): branch from the verified remote integration head, read [the prioritized audit queue](STAGE-2-AUDIT.md), and start with the P1 storage/backup cases. Reproduce before patching, especially the shared PWA/native write ordering. Keep DSP changes for Stage 4. The sweep timeout predates all product edits; see RESULTS.md. The historical Stage 1 handoff follows.
