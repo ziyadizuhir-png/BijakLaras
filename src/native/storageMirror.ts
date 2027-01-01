@@ -17,7 +17,9 @@ import {
   getDefaultDatabase,
   parseAndValidateBackup,
   restoreBackup,
+  type BijakLarasBackup,
   type BijakLarasDB,
+  type RestoreMode,
 } from '../db/index.ts';
 import { isNativePlatform } from './platform.ts';
 
@@ -57,11 +59,25 @@ const capacitorFsAdapter: MirrorFileSystemAdapter = {
         path,
         directory: Directory.Data,
       });
-    } catch {
-      // Ignore missing mirror file
+    } catch (error) {
+      // Capacitor Filesystem: only a missing file is a successful no-op.
+      if ((error as { code?: string } | null)?.code !== 'OS-PLUG-FILE-0008') throw error;
     }
   },
 };
+
+// Saves are fire-and-forget. Serialise every mutation of the single mirror path,
+// including deletion, so a slow write cannot resurrect an older snapshot after
+// a reset or an explicit empty restore.
+let mirrorTail: Promise<void> = Promise.resolve();
+function queueMirrorMutation<T>(operation: () => Promise<T>): Promise<T> {
+  const result = mirrorTail.then(operation);
+  mirrorTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
 
 /**
  * Exports the current Dexie database to a validated JSON snapshot in `Directory.Data`.
@@ -73,13 +89,11 @@ export async function mirrorDatabaseToNativeStorage(
   forceRun: boolean = false,
 ): Promise<boolean> {
   if (!forceRun && !isNativePlatform()) return false;
-  try {
+  return queueMirrorMutation(async () => {
     const payload = await exportBackupPayload(db);
     await adapter.writeUtf8(NATIVE_MIRROR_PATH, JSON.stringify(payload));
     return true;
-  } catch {
-    return false;
-  }
+  }).catch(() => false);
 }
 
 /**
@@ -124,16 +138,36 @@ export async function recoverDatabaseFromNativeMirrorIfEmpty(
 }
 
 /**
- * Removes the native mirror file when the user explicitly executes "Reset All Data".
+ * Removes the native mirror file when the user explicitly executes "Reset All Data"
+ * or replaces the database with an empty backup.
+ * Errors are propagated: a failure here would let stale content return on the next
+ * launch, so callers must stop before destroying the primary database.
  */
 export async function clearNativeDatabaseMirror(
   adapter: MirrorFileSystemAdapter = capacitorFsAdapter,
   forceRun: boolean = false,
 ): Promise<void> {
   if (!forceRun && !isNativePlatform()) return;
-  try {
-    await adapter.deleteFile(NATIVE_MIRROR_PATH);
-  } catch {
-    // Ignore errors
+  await queueMirrorMutation(() => adapter.deleteFile(NATIVE_MIRROR_PATH));
+}
+
+/**
+ * Restores a user-supplied backup through the mirror-aware path.
+ *
+ * An intentional *empty* replace looks exactly like WebView eviction at the next
+ * launch, so the stale recovery copy is deleted first and the user's data is only
+ * replaced once that deletion succeeded.
+ */
+export async function restoreUserBackup(
+  db: BijakLarasDB,
+  backup: BijakLarasBackup,
+  mode: RestoreMode,
+  adapter: MirrorFileSystemAdapter = capacitorFsAdapter,
+  forceRun: boolean = false,
+): Promise<{ iemCount: number; sessionCount: number; targetCount: number }> {
+  const { iems, sessions, customTargets } = backup.data;
+  if (mode === 'replace' && iems.length === 0 && sessions.length === 0 && customTargets.length === 0) {
+    await clearNativeDatabaseMirror(adapter, forceRun);
   }
+  return restoreBackup(db, backup, mode);
 }

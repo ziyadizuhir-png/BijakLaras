@@ -88,3 +88,35 @@ Stage 1 recorded observations only. No product code was changed in Stage 1 or 2.
   green, 0 production dependency vulnerabilities.
 - `deploy.yml` builds the `pwa` branch on `workflow_dispatch` only, so harness work on
   `main`-derived branches cannot affect the live PWA.
+
+---
+
+## Stage 3 — fixed on `stage/3-bugs`
+
+Every entry below was red-first: the regression test failed on the integration head
+`ed93ee6` before the patch. Commit hashes are on `stage/3-bugs`.
+
+| ID | Issue | Root cause & fix | Commit |
+| --- | --- | --- | --- |
+| S3-01 | Restoring a backup containing a confirmed Peak & Dip session aborted at 0 %/50 % strength | Confirmed sessions persist `scaleLayerBFilters()` output, so a −1 dB peak at 50 % is stored as −0.5 dB; import re-validated it against draft bounds. Added a `source` argument: sessions may hold exact signed tenths below 1 dB with the filter's own direction, and zero gain must be disabled. Drafts keep strict bounds. | `ac53737` |
+| S3-02 | An intentional empty Replace resurrected the deleted IEM at the next cold start | `restoreBackup()` cleared IndexedDB but left the `Directory.Data` mirror, and `hydrateFromDb()` recovered from the mirror *during* the restore. Mirror recovery now runs only at startup; `restoreUserBackup()` deletes the mirror before an empty replace; `Reset All Data` deletes before wiping the DB. | `1f31bb7` |
+| S3-03 | A failed mirror deletion silently lost all user data at the next launch | `clearNativeDatabaseMirror()` swallowed every error (`catch {}`) while the caller destroyed the primary store. Deletion failures now propagate, and Reset stops before wiping. | `1f31bb7` |
+| S3-04 | A slow mirror write could re-create a deleted mirror after Reset | Saves and deletions both used the same path with no ordering. All mirror mutations now share one promise chain, so a write cannot land after a clear. | `1f31bb7` |
+| S3-05 | A restored/corrupt `activeMySoundRig` was cast unchecked and indexed the target registry | `getSetting()` now validates that key with the existing `isValidRigType()` and returns the caller's fallback; valid selections are unchanged. | `42e1a31` |
+| S3-06 | Merge restore unmuted a locally muted IEM (I-001) | Trim writes leave `updatedAt` unchanged, so a pre-mute backup won the `>=` tie. Ties now keep the local trim; a strictly newer record still wins, `replace` still honours the payload. | `cef93e9` |
+| S3-07 | A quota/private-mode write failure discarded the user's last draft with no retry | `flushPendingWrites()` cleared the queue refs before awaiting IndexedDB. `drainPendingWrites()` restores drained items when the commit rejects, never overwriting a newer pending edit. | `ea9db22` |
+| S3-08 | PWA update reloaded after a failed flush, losing the edit and the error banner | The catch block proceeded to `skipWaiting()`. `runServiceWorkerUpdate()` blocks activation, keeps the banner, and shows `updateBlockedToast`. | `ea9db22` |
+| S3-09 | “Already up to date” was shown when the update check itself failed | The catch branch showed `upToDateToast`; a worker still `installing` also counted as current. Failures now show `updateCheckFailedToast`, and an in-flight install is not reported as current. | `ea9db22` |
+| S3-10 | Install button became a permanent no-op after a dismissed prompt | `beforeinstallprompt` is single-use; the event was kept when `outcome !== 'accepted'`, leaving `canInstall` true. The event is now always dropped after one attempt. | `ea9db22` |
+| S3-11 | Closing Peak & Dip left Android audio focus held | The sheet's exit path stopped the sweep but never released the focus it had requested, leaving other media ducked. Focus is released when music is not also playing. | `d628d0c` |
+| S3-12 | Importing a new reference track could destroy the previous one | Chunks were written straight into `active_track.<ext>`, truncating the working file, then the old path was deleted *before* the metadata commit. New imports write to a unique `incoming_<ts>.<ext>`, commit metadata, then delete the old path; failures remove only the partial file. | `428cf68` |
+| S3-13 | Restored backups silently re-admitted legacy JM-1 curves into IEF 2025 My Sound (I-002) | Both the v3 migration and the backup validator rewrote `startingMode: 'jm1'` → `'ief2025'`, but `isLegacyJm1Session()` reads that field for exclusion. Sessions now keep the marker (the active draft is still normalised). | `5000813` |
+| S3-14 | Two quick Play taps could leave playback running when the user wanted silence | `togglePlayPause` branched on rendered `isPlaying`, which only flips after `engine.play()` resolves. `resolvePlayTap()` adds a pending-play state so the second tap cancels through the existing focus sequence. | `d0f8745` |
+
+### Deliberately not changed in Stage 3
+
+- `audioEngine.play()` still resolves once the context exists; the graph-ready and
+  second-unlock concerns from the audit remain open for Stage 5.
+- PWA/native debounce still cannot retry after a hard failure beyond one restored
+  attempt; a durable retry queue is a design change, not a bug fix.
+- No DSP code was touched (Stage 4).

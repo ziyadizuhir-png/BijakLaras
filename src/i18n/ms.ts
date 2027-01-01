@@ -499,6 +499,8 @@ export const ms = {
     iosInstallHint: 'Untuk pasang di iOS: ketik Kongsi → Tambah ke Skrin Utama.',
     checkUpdateButton: 'Semak Kemas Kini',
     upToDateToast: 'Aplikasi sudah pada versi terkini.',
+    updateCheckFailedToast: 'Semakan kemas kini gagal. Periksa sambungan anda dan cuba lagi.',
+    updateBlockedToast: 'Kemas kini ditahan kerana data terakhir belum tersimpan. Cuba lagi sebentar.',
     updateBannerText: 'Versi baharu tersedia',
     reloadButton: 'Muat Semula',
     dismissAria: 'Tutup notifikasi kemas kini',

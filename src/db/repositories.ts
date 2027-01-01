@@ -9,6 +9,7 @@ import { quantizeBaseDb } from '../dsp/layerB.ts';
 import { getDefaultDatabase, type BijakLarasDB } from './database.ts';
 import {
   deserializeFRCurve,
+  isValidRigType,
   sanitizeListeningTrimDb,
   type CustomTargetRecord,
   type IEMRecord,
@@ -238,6 +239,11 @@ export async function getSetting<T>(
 ): Promise<T> {
   const row = await db.settings.get(key);
   if (!row || row.value === undefined) {
+    return fallback;
+  }
+  // A corrupt or restored preference must not index the target registry with
+  // an unknown rig; fall back to the default instead of rendering undefined.
+  if (key === SETTING_KEYS.ACTIVE_MY_SOUND_RIG && !isValidRigType(row.value)) {
     return fallback;
   }
   return row.value as T;

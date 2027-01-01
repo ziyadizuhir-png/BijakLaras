@@ -7,7 +7,7 @@
   "integration_head": "ed93ee6d9094ed8760219b192c8da5c4a1a6efa9",
   "current_stage": 3,
   "stage_owner_model": "DeepSeek V4 Pro",
-  "stage_status": "stage_2_completed_waiting_owner",
+  "stage_status": "stage_3_completed_waiting_owner",
   "stages": [
     {
       "id": 1,
@@ -32,7 +32,11 @@
       "id": 3,
       "model": "DeepSeek V4 Pro",
       "task": "General bug squashing: state, DB, persistence, lifecycle, playback",
-      "status": "pending"
+      "status": "completed",
+      "branch": "stage/3-bugs",
+      "commits": 8,
+      "fixes": ["S3-01", "S3-02", "S3-03", "S3-04", "S3-05", "S3-06", "S3-07", "S3-08", "S3-09", "S3-10", "S3-11", "S3-12", "S3-13", "S3-14"],
+      "tests": "71 files / 399 tests pass (baseline 66 / 375); 5 new files, 24 new tests, all red-first"
     },
     {
       "id": 4,
@@ -81,10 +85,19 @@
     "build_android": "pass (BUILD_TARGET=android vite build, relative base)",
     "npm_audit_prod": "0 vulnerabilities (0 info/low/moderate/high/critical)"
   },
+  "stage_3_result": {
+    "typecheck": "pass",
+    "tests": "399/399 pass in 71 files",
+    "build_web": "pass, precache 16 entries / 930.73 KiB",
+    "build_android": "pass",
+    "product_areas": ["src/db", "src/native", "src/pwa", "src/store", "src/audio/playTap.ts", "src/i18n"],
+    "untouched": ["/src/dsp (except validateLayerBFilterBounds source arg)", "dependencies", "CI workflows", "Android project"]
+  },
   "notes": [
     "Baseline failures: none. No pre-existing red tests.",
     "Android APK assembly (gradle) cannot run on this host: no JDK/Android SDK.",
     "Physical-device and listening tests are out of scope for this host; all results are simulated/browser.",
-    "Stage 1 PR #5 squash-merged into maintenance/harness-v1 at d010798. No CI checks are configured on the integration branch; both repo workflows run only on main/pwa-triggered events, so gates were executed locally on this host instead."
+    "Stage 1 PR #5 squash-merged into maintenance/harness-v1 at d010798. No CI checks are configured on the integration branch; both repo workflows run only on main/pwa-triggered events, so gates were executed locally on this host instead.",
+    "Stage 3: every fix was red-first against the integration head; two existing assertions were updated because they encoded the JM-1 provenance bug (S3-13), not to make patches pass."
   ]
 }
