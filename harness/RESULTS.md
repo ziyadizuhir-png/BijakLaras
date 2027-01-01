@@ -18,8 +18,13 @@ All numbers below were produced on this host. No physical Android device was inv
 | Dependency audit (prod) | `npm audit --omit=dev` | 0 vulnerabilities (info/low/moderate/high/critical = 0) | — |
 | Patch hygiene | `git diff --check` | clean | — |
 
-Pre-existing failures: **none**. The baseline is fully green, so every later failure is
-attributable to Stage changes.
+The Stage 1 run passed. This does not rule out intermittent baseline failures.
+
+## Stage 2 baseline recheck (`2d262be`, product tree unchanged from `093cb7a`)
+
+- `npm run typecheck` passed (the command chain reached Vitest).
+- `npm test`: 374 passed, 1 failed, 65/66 files passed, 287.63 s reported by Vitest. The sweep calibration test in `src/audio/__tests__/sweep_math.test.ts` exceeded 5,000 ms; no numerical assertion failure was reported. The test makes one Vitest assertion per sample (144,000 total) before checking RMS, peak, fades and determinism. The timeout occurred without any product or test changes.
+- The chained web and Android-target builds did not run after that failure. The isolated sweep rerun passed 6/6 (calibration 4.221 s). Independent web and Android-target Vite builds both passed (15.38 s and 12.76 s Vite time). Android APK assembly and physical-device checks were not run. Audit workstreams additionally reported 10/10 focused DSP/preview tests and 20/20 focused audio/focus tests; their broader DSP/audio invocation timed out without a verdict.
 
 ## Build output (baseline)
 

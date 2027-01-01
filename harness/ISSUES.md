@@ -4,7 +4,7 @@ Status legend: `OBSERVED` (evidence recorded, root cause not yet proven), `VERIF
 (reproduced + root cause proven), `FIXED` (patch merged with regression test),
 `REJECTED` (investigated, not a defect), `BLOCKED` (cannot be exercised on this host).
 
-Stage 1 recorded observations only. No product code was changed in Stage 1.
+Stage 1 recorded observations only. No product code was changed in Stage 1 or 2. See [Stage 2 audit and prioritized patch queue](STAGE-2-AUDIT.md) for updated evidence on I-001/I-002 and new findings.
 
 ---
 
