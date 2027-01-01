@@ -501,6 +501,8 @@ export const en: AppDictionary = {
     iosInstallHint: 'To install on iOS: tap Share → Add to Home Screen.',
     checkUpdateButton: 'Check for Updates',
     upToDateToast: 'App is already on the latest version.',
+    updateCheckFailedToast: 'Could not check for updates. Check your connection and try again.',
+    updateBlockedToast: 'Update paused because your last change is not saved yet. Try again shortly.',
     updateBannerText: 'New version available',
     reloadButton: 'Reload',
     dismissAria: 'Dismiss update notification',

@@ -117,6 +117,7 @@ import {
   type RestoreMode,
   type SessionRecord,
 } from '../db/index.ts';
+import { drainPendingWrites } from './pendingWrites.ts';
 import { useI18n } from '../i18n/index.tsx';
 import {
   abandonNativeAudioFocus,
@@ -1149,32 +1150,27 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       trimTimerRef.current = null;
     }
 
-    const draft = pendingDraftRef.current;
-    pendingDraftRef.current = null;
-    const trim = pendingTrimRef.current;
-    pendingTrimRef.current = null;
-
-    const tasks: Promise<void>[] = [];
-    if (draft) {
-      tasks.push(
-        updateIEMDraft(draft.iemId, {
-          layer0Filters: draft.layer0Filters,
-          draftLayerA: draft.draftLayerA,
-          draftLayerB: draft.draftLayerB,
-          tunedAtLayerA: draft.tunedAtLayerA,
-        }),
-      );
-    }
-    if (trim) {
-      tasks.push(updateIEMListeningTrim(trim.iemId, trim.trimDb));
-    }
-    if (tasks.length > 0) {
-      try {
+    try {
+      await drainPendingWrites([pendingDraftRef, pendingTrimRef], async ([draft, trim]) => {
+        const tasks: Promise<void>[] = [];
+        if (draft) {
+          tasks.push(
+            updateIEMDraft(draft.iemId, {
+              layer0Filters: draft.layer0Filters,
+              draftLayerA: draft.draftLayerA,
+              draftLayerB: draft.draftLayerB,
+              tunedAtLayerA: draft.tunedAtLayerA,
+            }),
+          );
+        }
+        if (trim) {
+          tasks.push(updateIEMListeningTrim(trim.iemId, trim.trimDb));
+        }
         await Promise.all(tasks);
-      } catch (err) {
-        reportStorageError('draf IEM', err);
-        throw err;
-      }
+      });
+    } catch (err) {
+      reportStorageError('draf IEM', err);
+      throw err;
     }
   }, [reportStorageError]);
 
