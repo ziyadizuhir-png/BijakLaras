@@ -225,6 +225,33 @@ export function computeFilterChainAutoPreamp(
       centerFreqs.push(realizedCenterFrequency(fc, sampleRate));
     }
   }
+  // A band's own lobe can be narrower than the analysis grid, and a shelf's maximum is not
+  // at its centre: RBJ puts fc at the half-gain point, so a low shelf reaches its full gain
+  // only at DC, below the analysis grid's 20 Hz floor, and a high-Q shelf's peak migrates
+  // toward the band edge, above fc. Sampling only the grid plus the exact centres therefore
+  // under-reads the peak and hands headroom back. Probe both open ends of the digital band
+  // and, for shelves above the neutral slope, sweep the span the lobe can occupy.
+  // These probes can only raise the detected peak, so they never return margin.
+  for (let i = 0; i < active.length; i++) {
+    const band = active[i]!;
+    if (band.type === 'PK') continue;
+    // Both open ends: the sub-grid plateau of a low shelf and the Nyquist-side plateau of
+    // a high shelf. Cheap and unconditional for shelves.
+    for (const hz of [1, 2, 5, 10, 15, nyquist * 0.9, nyquist * 0.95, nyquist * 0.98, nyquist * 0.999]) {
+      centerFreqs.push(hz);
+    }
+    const q = Math.max(band.q, 1e-4);
+    if (q <= 1) continue;
+    const realizedFc = realizedCenterFrequency(band.fc, sampleRate);
+    const lo = Math.max(realizedFc / 2, 1);
+    const hi = nyquist;
+    if (!(hi > lo)) continue;
+    const steps = 512;
+    const ratio = Math.pow(hi / lo, 1 / steps);
+    for (let k = 0; k <= steps; k++) {
+      centerFreqs.push(lo * Math.pow(ratio, k));
+    }
+  }
   if (centerFreqs.length > 0) {
     const centerResp = cascadeMagnitudeDb(active, Float64Array.from(centerFreqs), sampleRate);
     for (let i = 0; i < centerResp.length; i++) {
