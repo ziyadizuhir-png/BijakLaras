@@ -10,7 +10,8 @@ Stage 1 recorded observations only. No product code was changed in Stage 1 or 2.
 
 ## I-001 — Merge restore can undo a local mute (monitoring trim)
 
-- Status: OBSERVED (reproduced on a scratch branch, fix retained for Stage 3)
+- Status: FIXED (Stage 3, PR #9) — re-derived on the integration head as S3-06, regression
+  test `src/db/__tests__/db_and_backup.test.ts` ("merge ... tied IEM")
 - Priority: P1 (data integrity / user-visible level change)
 - Area: `src/db/backup.ts` merge path
 - Evidence: `updateIEMListeningTrim()` writes `listeningTrimDb` without advancing
@@ -20,13 +21,13 @@ Stage 1 recorded observations only. No product code was changed in Stage 1 or 2.
   the incoming level.
 - Regression test to add first: merge a pre-mute payload over a muted local IEM, assert
   the local trim survives; assert `replace` still honours the payload.
-- Note: a candidate fix plus test exists on the local branch `fix/reliability-093cb7a`
-  (commit `9c980d9`). Stage 3 must re-derive it on top of the integration branch, keep
-  the `replace` semantics, and re-run the DB suite.
+- Resolution: the Stage 3 fix keeps the local trim on a tie, lets a strictly newer record
+  win, and leaves `replace` honouring the payload. The scratch branch `fix/reliability-093cb7a`
+  is superseded.
 
 ## I-002 — JM-1 provenance is erased during migration
 
-- Status: OBSERVED (needs a verified reproduction in Stage 3)
+- Status: FIXED (Stage 3, PR #9) — verified and fixed as S3-13
 - Priority: P2 (My Sound accuracy over historical data)
 - Area: `src/dsp/mysound.ts::isLegacyJm1Session` vs `src/db/database.ts` upgrade,
   `src/db/backup.ts` record coercion

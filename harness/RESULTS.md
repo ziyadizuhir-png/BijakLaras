@@ -105,7 +105,8 @@ proxy for both CI jobs, minus the gradle step which cannot run on this host.
 
 ## Stage 3 — bug squashing results
 
-Branch `stage/3-bugs`, cut from `maintenance/harness-v1` @ `ed93ee6`.
+Branch `stage/3-bugs`, cut from `maintenance/harness-v1` @ `ed93ee6`; squash-merged as
+PR #9 at `6ed20a67099fa0eb9ce775633e5033cb32b42b0c` (28 files, +976/−148).
 
 | Step | Command | Result |
 | --- | --- | --- |

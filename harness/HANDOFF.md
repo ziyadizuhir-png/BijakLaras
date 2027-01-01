@@ -4,14 +4,16 @@ Stage 4 (GPT-6.2 Sol, High): read [the DSP queue](STAGE-2-AUDIT.md#stage-4-dsp-q
 `ISSUES.md` S3-01/S3-13, then re-verify every DSP claim against the integration head
 before patching. Nothing in `/src/dsp/` was modified in Stage 3 except the `source`
 argument on `validateLayerBFilterBounds()` (S3-01), so all Stage 2 DSP findings are still
-open. Start with the 32 kHz headroom/preamp case, which had numerical evidence.
+open. Start with the 32 kHz headroom/preamp case, which had numerical evidence. Branch from
+`6ed20a6`, not from the Stage 2 head.
 
 Do not re-open S3-02…S3-14 without new evidence; each has a red-first regression test.
 
 ## Verified state
 
 - Integration branch: `maintenance/harness-v1`.
-- Stage 3 branch: `stage/3-bugs`, 8 commits, squash-merged as PR #N.
+- Stage 3 branch: `stage/3-bugs`, 9 commits, squash-merged as PR #9 → integration head
+  `6ed20a67099fa0eb9ce775633e5033cb32b42b0c`.
 - `npm run typecheck` clean, `npm test` 71 files / 399 tests green, both Vite builds green.
 - Product surface touched: `src/db/*`, `src/native/*`, `src/pwa/*`, `src/store/*`,
   `src/audio/playTap.ts`, `src/i18n/{ms,en}.ts`.

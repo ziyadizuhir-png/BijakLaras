@@ -4,7 +4,7 @@
   "base_ref": "main",
   "integration_branch": "maintenance/harness-v1",
   "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
-  "integration_head": "ed93ee6d9094ed8760219b192c8da5c4a1a6efa9",
+  "integration_head": "6ed20a67099fa0eb9ce775633e5033cb32b42b0c",
   "current_stage": 3,
   "stage_owner_model": "DeepSeek V4 Pro",
   "stage_status": "stage_3_completed_waiting_owner",
@@ -35,8 +35,25 @@
       "status": "completed",
       "branch": "stage/3-bugs",
       "commits": 8,
-      "fixes": ["S3-01", "S3-02", "S3-03", "S3-04", "S3-05", "S3-06", "S3-07", "S3-08", "S3-09", "S3-10", "S3-11", "S3-12", "S3-13", "S3-14"],
-      "tests": "71 files / 399 tests pass (baseline 66 / 375); 5 new files, 24 new tests, all red-first"
+      "fixes": [
+        "S3-01",
+        "S3-02",
+        "S3-03",
+        "S3-04",
+        "S3-05",
+        "S3-06",
+        "S3-07",
+        "S3-08",
+        "S3-09",
+        "S3-10",
+        "S3-11",
+        "S3-12",
+        "S3-13",
+        "S3-14"
+      ],
+      "tests": "71 files / 399 tests pass (baseline 66 / 375); 5 new files, 24 new tests, all red-first",
+      "pr": 9,
+      "merge_commit": "6ed20a67099fa0eb9ce775633e5033cb32b42b0c"
     },
     {
       "id": 4,
@@ -90,8 +107,20 @@
     "tests": "399/399 pass in 71 files",
     "build_web": "pass, precache 16 entries / 930.73 KiB",
     "build_android": "pass",
-    "product_areas": ["src/db", "src/native", "src/pwa", "src/store", "src/audio/playTap.ts", "src/i18n"],
-    "untouched": ["/src/dsp (except validateLayerBFilterBounds source arg)", "dependencies", "CI workflows", "Android project"]
+    "product_areas": [
+      "src/db",
+      "src/native",
+      "src/pwa",
+      "src/store",
+      "src/audio/playTap.ts",
+      "src/i18n"
+    ],
+    "untouched": [
+      "/src/dsp (except validateLayerBFilterBounds source arg)",
+      "dependencies",
+      "CI workflows",
+      "Android project"
+    ]
   },
   "notes": [
     "Baseline failures: none. No pre-existing red tests.",
