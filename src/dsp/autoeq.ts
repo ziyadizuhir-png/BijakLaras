@@ -1,3 +1,4 @@
+import { irlsWeights, neighbours } from './measurementSearch.ts';
 import { fitGuard } from './fitGuard.ts';
 /**
  * Pure TypeScript deterministic AutoEQ & curve-fitting PEQ solver.
@@ -18,6 +19,7 @@ import {
   smoothLogGaussian,
 } from './grid.ts';
 
+export const HUBER_DELTA_DB = 3;
 export const DEFAULT_LAYER0_MAX_FILTERS = 8;
 export const AUTOEQ_FULL_FIT_MAX_HZ = 5000;
 export const AUTOEQ_TRANSITION_END_HZ = 5500;
@@ -131,7 +133,7 @@ function evalBiquadFast(
 // Twice Huber loss so the quadratic region retains the existing scale relative
 // to the dip and headroom penalties. Residuals and the transition are in dB.
 export function huberLossDb(residual: number): number {
-  const delta = 3;
+  const delta = HUBER_DELTA_DB;
   const magnitude = Math.abs(residual);
   return magnitude <= delta ? residual * residual : delta * (2 * magnitude - delta);
 }
@@ -1201,5 +1203,103 @@ export function fitAutoEQ(
       }
     }
   }
-  return filters.sort((a,b)=>a.fc-b.fc);
+  return refineMeasured(prepared, desiredError, fitOptions, filters, [], accept).sort((a,b)=>a.fc-b.fc);
+}
+
+// Only the tonal part enters this search. Local Peak/Dip slots are already
+// reserved by Joint Fit and must never be relocated or compensated here.
+export function refineMeasured(
+  prepared: NonNullable<ReturnType<typeof prepareAutoEQ>>,
+  target: Float64Array,
+  options: GenericFitOptions,
+  seed: PEQFilter[],
+  local: readonly PEQFilter[],
+  layer0Guard?: (response: Float64Array) => boolean,
+): PEQFilter[] {
+  if (!seed.length) return seed;
+  const { freqs, n, sampleRate, rawError, smoothError, covMinHz, covMaxHz } = prepared;
+  const { weights, boundsForFc, dipProtection, combinedResponseCap: cap } = options;
+  if (!weights || !boundsForFc || !cap) return seed;
+  const taste = cap.referenceDb;
+  const phi = freqs.map(h => Math.sin(Math.PI * h / sampleRate) ** 2);
+  const render = (f: PEQFilter) => {
+    const band = new Float64Array(n);
+    evalBiquadFast(f, phi, sampleRate, band);
+    return band;
+  };
+  const sum = (bands: Float64Array[]) => {
+    const response = new Float64Array(n);
+    for (const band of bands) for (let i = 0; i < n; i++) response[i] = response[i]! + band[i]!;
+    return response;
+  };
+  const valid = (f: PEQFilter) => {
+    const b = boundsForFc(f.fc, f.type);
+    return f.fc >= b.minFc && f.fc <= b.maxFc && f.q >= b.minQ && f.q <= b.maxQ &&
+      f.gain >= b.minGain && f.gain <= b.maxGain && Math.abs(f.gain) >= AUTOEQ_PRUNE_GAIN_DB;
+  };
+  const cost = (response: Float64Array, w: Float64Array, robust: boolean) =>
+    weightedFitLoss(target, response, w, robust) + computePositiveProminencePenalty(response, null, dipProtection);
+  const penalty = (f: PEQFilter) => computeDipProtectionPenalty(f, dipProtection);
+  const initial = sum(seed.map(render));
+  const anchor = Math.max(0, freqs.findIndex(h => h >= 1000));
+  const deep = Array.from(freqs.keys()).filter(i => prepared.weights[i]! > 0 &&
+    rawError[i]! > AUTOEQ_HPTF_MAX_GAIN_DB && rawError[i]! - smoothError[i]! > AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB);
+  const protectedBins = local.map(f => freqs.findIndex(h => h >= f.fc)).filter(i => i >= 0);
+  const correction = (v: Float64Array) => taste ? v.map((x,i) => x - taste[i]!) : v;
+  const guard = layer0Guard ?? fitGuard(freqs, correction(target), correction(initial), covMinHz, covMaxHz, false);
+
+  let best = seed;
+  let bestResponse: Float64Array = initial;
+  const objective = (filters: PEQFilter[], response: Float64Array) =>
+    cost(response, weights, true) + filters.reduce((p,f) => p + penalty(f), 0);
+  let bestCost = objective(seed, initial);
+
+  // Compare rounded candidates with the original loss, never their own
+  // adaptive weights. Also retain the unweighted error and regional guards.
+  function consider(filters: PEQFilter[], response: Float64Array) {
+    const score = objective(filters, response);
+    if (!(score < bestCost - 1e-8)) return;
+    let improvement = 0;
+    for (let i = 0; i < n; i++) {
+      const db = response[i]! - (taste?.[i] ?? 0);
+      if (freqs[i]! >= AUTOEQ_TRANSITION_END_HZ && Math.abs(db) > AUTOEQ_HPTF_MAX_GAIN_DB) return;
+      improvement += (target[i]! - bestResponse[i]!) ** 2 - (target[i]! - response[i]!) ** 2;
+    }
+    if (improvement <= 0 || deep.some(i => response[i]! - response[anchor]! >
+        initial[i]! - initial[anchor]! + 1e-8)) return;
+    if (protectedBins.some(i => Math.abs(response[i]! - target[i]!) >
+        Math.abs(initial[i]! - target[i]!) + 0.01)) return;
+    if (!guard(correction(response))) return;
+    best = filters;
+    bestResponse = response;
+    bestCost = score;
+  }
+
+  // Two fixed-weight least-squares sweeps, recomputing weights between them.
+  for (const step of [1/48, 1/96]) {
+    const filters = best.slice();
+    let response: Float64Array = bestResponse;
+    const residual = new Float64Array(n);
+    for (let i = 0; i < n; i++) residual[i] = target[i]! - response[i]!;
+    const w = irlsWeights(freqs, residual, weights, HUBER_DELTA_DB);
+    for (let k = 0; k < filters.length; k++) {
+      const f = filters[k]!;
+      const band = render(f);
+      for (let i = 0; i < n; i++) band[i] = response[i]! - band[i]!;
+      let min = cost(response, w, false) + penalty(f);
+      for (const candidate of neighbours(f, step)) {
+        if (!valid(candidate)) continue;
+        const trial = render(candidate);
+        for (let i = 0; i < n; i++) trial[i] = trial[i]! + band[i]!;
+        const score = cost(trial, w, false) + penalty(candidate);
+        if (score < min - 1e-8) {
+          min = score;
+          filters[k] = candidate;
+          response = trial;
+        }
+      }
+    }
+    consider(filters, response);
+  }
+  return best;
 }

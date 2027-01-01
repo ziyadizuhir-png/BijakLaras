@@ -20,7 +20,7 @@ import type {
 } from '../types/index.ts';
 import { floorToStep, roundTo1Decimal } from './grid.ts';
 import { buildIntendedTarget, type JointSource } from './intended.ts';
-import { fitTargetResponsePEQ, AUTOEQ_HPTF_MAX_GAIN_DB, AUTOEQ_TRANSITION_END_HZ,
+import { fitTargetResponsePEQ, refineMeasured, type GenericFitOptions, AUTOEQ_HPTF_MAX_GAIN_DB, AUTOEQ_TRANSITION_END_HZ,
   AUTOEQ_DIP_PROMINENCE_THRESHOLD_DB, type BandBounds } from './autoeq.ts';
 import {
   cascadeMagnitudeDb,
@@ -34,7 +34,7 @@ export const MAX_PEQ_BANDS = 10 as const;
 export const TONAL_SKIP_THRESHOLD_DB = 0.15;
 export const HEADROOM_WARNING_THRESHOLD_DB = -6.0;
 export const DEFAULT_PREAMP_MARGIN_DB = 0.5;
-export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1.4';
+export const PEQ_CONSOLIDATOR_VERSION = 'cd-rbj-v1.5';
 
 const LOG2_10K_OVER_6K = Math.log2(10000 / 6000);
 const LOG2_20K_OVER_10K = Math.log2(20000 / 10000);
@@ -372,7 +372,7 @@ function jointFit(source: JointSource, layerA: LayerAState, local: readonly Laye
   const { prepared, tonal, taste } = intent;
   const { rawError, smoothError, weights, fitOptions } = prepared;
   const hardware = makeTonalBoundsFn(constraints);
-  const filters = fitTargetResponsePEQ(freqs, tonal, {
+  const options: GenericFitOptions = {
     ...fitOptions, maxFilters: budget, idPrefix: 'joint', allowShelves: constraints.allowShelves,
     weights: buildPerceptualConsolidationWeights(freqs),
     combinedResponseCap: { ...fitOptions.combinedResponseCap!, referenceDb: taste },
@@ -384,7 +384,9 @@ function jointFit(source: JointSource, layerA: LayerAState, local: readonly Laye
         maxGain: Math.min(b.maxGain, safe.maxGain),
         maxQ: Math.max(b.minQ, Math.min(b.maxQ, safe.maxQ)) };
     },
-  });
+  };
+  const seed = fitTargetResponsePEQ(freqs, tonal, options);
+  const filters = refineMeasured(prepared, tonal, options, seed, local);
   // High minimum Q on a custom device can make the safe bounds infeasible.
   if (filters.some(f => f.q > prepared.boundsForFc(f.fc, f.type).maxQ + 0.005)) return null;
   const rendered = cascadeMagnitudeDb(filters, freqs, sampleRate);
