@@ -102,3 +102,10 @@ node scripts/benchmark-joint.mjs <backup.json>
 
 Benchmark fixtures must contain only FR curves (bundled-rig measurements), never personal
 names, notes or session preferences.
+## Stage 4 checkpoint
+
+Headroom uses the renderer-clamped Fc; PEQ audit/graph stops at Nyquist, and Wavelet retains its fixed grid with endpoint extension. TXT/Poweramp retain requested Fc; hardware behavior at low rates remains unverified. Live Joint Fit audits now use solver intent while serialization audits still check the realized cascade. The FR parser preserves padded CSV and optional phase columns, rejects missing required fields and processing overflow, and the grid rejects non-finite parameters.
+
+Clean checkout `2d3df48`: npm ci, typecheck, 419 tests in 72 files, and PWA/Android-target Vite builds passed locally (14.89 s / 14.64 s). Production dependency audit: 0; full dependency audit: 5 moderate and 2 critical findings. No dependency versions changed. APK, physical audio and third-party player behavior remain unverified.
+
+Stage 5 (DeepSeek V4 Pro): fetch `origin/maintenance/harness-v1` and verify it includes squash PR #12. Measure worklet readiness, the 44 px touch-target requirement at 360×640 and keyboard focus return, and bundle/launch performance with offline precache parity before changing them. Keep real-device and signed APK validation for later stages; triage unchanged dependency findings separately. Do not revisit resolved Stage 4 audit items without new evidence.

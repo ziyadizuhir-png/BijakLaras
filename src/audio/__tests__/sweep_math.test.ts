@@ -24,9 +24,7 @@ describe('Post-EQ Peak & Dip sweep synthesis math & safety guards', () => {
 
     for (const buf of [warble, sine, noise]) {
       expect(buf.length).toBe(sampleRate);
-      for (let i = 0; i < buf.length; i++) {
-        expect(Number.isFinite(buf[i]!)).toBe(true);
-      }
+      expect(buf.findIndex((sample) => !Number.isFinite(sample))).toBe(-1);
 
       const rmsDb = computeRmsDb(buf);
       const peakDb = computePeakDb(buf);

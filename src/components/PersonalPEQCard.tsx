@@ -3,7 +3,7 @@ import { BandCount } from '../diagnostics/BandCount.tsx';
 import { Measurement } from '../diagnostics/Measurement.tsx';
 import { selectPreview } from '../audio/previewSelection.ts';
 import { auditExport, fixedShelfError } from '../dsp/exportAudit.ts';
-import { auditPEQ } from '../dsp/peqAudit.ts';
+import { auditConsolidatedPEQ } from '../dsp/peqAudit.ts';
 import { useMemo, useState } from 'react';
 import type {
   ConfirmedPEQSnapshot,
@@ -232,9 +232,14 @@ export function PersonalPEQCard({
   const fitRate = frozenSnapshot?.sampleRate ?? sampleRate;
   const bandInput = {joint:jointControl?.source,layer0Filters,layerA,layerBFilters,
     freqs,mode:effectiveMode,sampleRate:fitRate,constraints:hardwareConstraints};
-  const audit = useMemo(()=>auditPEQ({layer0Filters,layerA,layerBFilters,
-    mode:effectiveMode,sampleRate:fitRate},result.filters),
-    [layer0Filters,layerA,layerBFilters,effectiveMode,fitRate,result]);
+  const jointSource = jointControl?.source;
+  const audit = useMemo(() => auditConsolidatedPEQ({joint:jointSource,layer0Filters,layerA,layerBFilters,
+    mode:effectiveMode,sampleRate:fitRate},result),
+    [jointSource,layer0Filters,layerA,layerBFilters,effectiveMode,fitRate,result]);
+  const graphLegend = audit.reference === 'joint'
+    ? (locale === 'en' ? 'Green shows PEQ. The dashed line shows the Joint Fit target.'
+      : 'Hijau ialah PEQ. Garis putus-putus ialah sasaran Joint Fit.')
+    : t.peqCard.graphLegend;
   const peqText = useMemo(() => formatAutoEqPEQ(result), [result]);
   const rmseTier = classifyRmseQuality(result.rmseDb);
   const rmseLabel =
@@ -689,13 +694,13 @@ export function PersonalPEQCard({
       <details className="text-xs text-[var(--color-text-muted)]">
         <summary className="min-h-11 py-3 cursor-pointer">{locale === "en" ? "Verify PEQ fit" : "Semak padanan PEQ"}</summary>
         <p>{locale === 'en' ? 'EQ before preamp' : 'EQ sebelum preamp'} · ±{range} dB</p>
-        <svg viewBox="0 0 300 108" role="img" aria-label={t.peqCard.graphLegend}>
+        <svg viewBox="0 0 300 108" role="img" aria-label={graphLegend}>
           <path d="M0 54H300" stroke="currentColor" opacity=".35" />
           <polyline points={points(audit.expected)} stroke="currentColor" strokeDasharray="4 3" fill="none" />
           <polyline points={points(audit.actual)} stroke="var(--color-verified)" fill="none" />
         </svg>
         <div className="flex justify-between"><span>20 Hz</span><span>20 kHz</span></div>
-        <p>{t.peqCard.graphLegend}</p>
+        <p>{graphLegend}</p>
         <p>192 PPO · {fitRate} Hz · Δ Max {audit.error.max.toFixed(2)} dB @ {Math.round(audit.error.worstHz)} Hz</p>
         {audit.hasLocal && <p>Peak & Dip · Δ Max @ Fc {audit.localMax.toFixed(2)} dB</p>}
         <p className="mt-2">{locale === 'en' ? 'Predicted rounding error vs PEQ' : 'Ramalan ralat pembundaran berbanding PEQ'}</p>

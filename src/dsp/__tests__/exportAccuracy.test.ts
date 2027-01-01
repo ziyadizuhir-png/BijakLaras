@@ -4,6 +4,13 @@ import { auditPEQ } from '../peqAudit.ts';
 import { createLayerBFilter } from '../layerB.ts';
 import { formatWaveletGraphicEQ } from '../formatter.ts';
 
+it.each([[32000, 16000], [44100, 20000]])('audits only representable bins at %i Hz', (sampleRate, upperHz) => {
+  const fit = auditPEQ({layer0Filters: [], layerA: {bass: 0, vocal: 0, treble: 0},
+    layerBFilters: [], mode: 'full', sampleRate}, []);
+  expect(fit.freqs.at(-1)).toBe(upperHz);
+  expect(fit.error.max).toBe(0);
+});
+
 it('detects representation loss independent of the hardware fit',()=>{
   const f=createLayerBFilter('peak',6400,0,{gain:-6,q:10});
   const fit=auditPEQ({layer0Filters:[],layerA:{bass:0,vocal:0,treble:0},

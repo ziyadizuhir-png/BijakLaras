@@ -4,10 +4,10 @@
   "base_ref": "main",
   "integration_branch": "maintenance/harness-v1",
   "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
-  "integration_head": "9a08cbb9621fd40cc3c9782ba7b5c92356a474d3",
-  "current_stage": 3,
-  "stage_owner_model": "DeepSeek V4 Pro",
-  "stage_status": "stage_3_completed_waiting_owner",
+  "integration_head": null,
+  "current_stage": 4,
+  "stage_owner_model": "GPT-6.2 Sol (High)",
+  "stage_status": "stage_4_completed_waiting_owner",
   "stages": [
     {
       "id": 1,
@@ -59,7 +59,15 @@
       "id": 4,
       "model": "GPT-6.2 Sol (High)",
       "task": "DSP, AutoEQ, Joint Fit, engine, My Sound, export accuracy",
-      "status": "pending"
+      "status": "completed",
+      "branch": "stage/4-dsp",
+      "base_commit": "b46e2dfba93f7140495e7a0d43fbd8fb16dd5701",
+      "pr": 12,
+      "validated_commit": "2d3df48d4410dd5c41bf0e9d9b3d127568493697",
+      "tests": "419/419 in 72 files",
+      "typecheck": "pass",
+      "build_web": "pass",
+      "build_android_target": "pass"
     },
     {
       "id": 5,
@@ -129,5 +137,6 @@
     "Physical-device and listening tests are out of scope for this host; all results are simulated/browser.",
     "Stage 1 PR #5 squash-merged into maintenance/harness-v1 at d010798. No CI checks are configured on the integration branch; both repo workflows run only on main/pwa-triggered events, so gates were executed locally on this host instead.",
     "Stage 3: every fix was red-first against the integration head; two existing assertions were updated because they encoded the JM-1 provenance bug (S3-13), not to make patches pass."
-  ]
+  ],
+  "integration_head_source": "Resolve refs/heads/maintenance/harness-v1 on origin; this file cannot embed its own squash SHA."
 }
