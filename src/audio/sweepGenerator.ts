@@ -46,7 +46,7 @@ export interface SweepGeneratorState {
 const START_FADE_SEC = 0.025; // 25 ms fade-in
 const STOP_FADE_SEC = 0.025; // 25 ms smooth stop ramp (within 20-30 ms target)
 const FREQ_GLIDE_TAU_SEC = 0.008; // 8 ms real-time glide (8-12 ms target)
-const PAN_GLIDE_TAU_SEC = 0.015;
+const CHANNEL_GLIDE_TAU_SEC = 0.015;
 const WARBLE_RATE_HZ = 6;
 const WARBLE_DEPTH_RATIO = 0.06;
 
@@ -55,8 +55,8 @@ const NEIGHBOR_TONE_MS = 700;
 const NEIGHBOR_FADE_SEC = 0.025; // 25 ms fade-in / fade-out
 const NEIGHBOR_GAP_MS = 50; // 50 ms silent gap between A, B, C
 
-// Unit sine peak amplitude corresponding to exact -28 dBFS RMS (RMS = peak / sqrt(2))
-const OSC_RMS_CALIBRATION_GAIN = dbfsToLinear(DEFAULT_SWEEP_BASE_DBFS) * Math.SQRT2;
+// Preserve the previous Both level: the old center panner multiplied mono by 1/sqrt(2).
+const OSC_PER_CHANNEL_GAIN = dbfsToLinear(DEFAULT_SWEEP_BASE_DBFS);
 
 interface ChannelRouterHandle {
   input: AudioNode;
@@ -70,86 +70,42 @@ function clampFreqForContext(hz: number, sampleRate: number): number {
   return Math.min(Math.max(hz, SWEEP_MIN_FC), maxAllowed);
 }
 
-function channelModeToPan(mode: SweepChannelMode): number {
-  if (mode === 'left') return -1;
-  if (mode === 'right') return 1;
-  return 0;
-}
-
 function createChannelRouter(ctx: AudioContext, initialMode: SweepChannelMode): ChannelRouterHandle {
-  if (typeof ctx.createStereoPanner === 'function') {
-    const panner = ctx.createStereoPanner();
-    panner.pan.setValueAtTime(channelModeToPan(initialMode), ctx.currentTime);
-    return {
-      input: panner,
-      output: panner,
-      setMode: (mode, now) => {
-        panner.pan.cancelScheduledValues(now);
-        panner.pan.setTargetAtTime(channelModeToPan(mode), now, PAN_GLIDE_TAU_SEC);
-      },
-      dispose: () => {
-        try {
-          panner.disconnect();
-        } catch {
-          // Ignore already disconnected node
-        }
-      },
-    };
-  }
+  // Every sweep source is mono. Fan out to independent gates, never sum channels.
+  const input = ctx.createGain();
+  const leftGain = ctx.createGain();
+  const rightGain = ctx.createGain();
+  const merger = ctx.createChannelMerger(2);
 
-  // Fallback for environments without StereoPannerNode (e.g. minimal Web Audio mocks)
-  const splitterGain = ctx.createGain();
-  splitterGain.gain.setValueAtTime(1, ctx.currentTime);
-  if (typeof ctx.createChannelMerger === 'function') {
-    const leftGain = ctx.createGain();
-    const rightGain = ctx.createGain();
-    const merger = ctx.createChannelMerger(2);
+  const applyGains = (mode: SweepChannelMode, now: number, immediate: boolean) => {
+    const l = mode === 'right' ? 0 : 1;
+    const r = mode === 'left' ? 0 : 1;
+    if (immediate) {
+      leftGain.gain.setValueAtTime(l, now);
+      rightGain.gain.setValueAtTime(r, now);
+    } else {
+      leftGain.gain.setTargetAtTime(l, now, CHANNEL_GLIDE_TAU_SEC);
+      rightGain.gain.setTargetAtTime(r, now, CHANNEL_GLIDE_TAU_SEC);
+    }
+  };
 
-    const applyGains = (mode: SweepChannelMode, now: number, immediate: boolean) => {
-      const l = mode === 'right' ? 0 : 1;
-      const r = mode === 'left' ? 0 : 1;
-      if (immediate) {
-        leftGain.gain.setValueAtTime(l, now);
-        rightGain.gain.setValueAtTime(r, now);
-      } else {
-        leftGain.gain.cancelScheduledValues(now);
-        rightGain.gain.cancelScheduledValues(now);
-        leftGain.gain.setTargetAtTime(l, now, PAN_GLIDE_TAU_SEC);
-        rightGain.gain.setTargetAtTime(r, now, PAN_GLIDE_TAU_SEC);
-      }
-    };
-
-    applyGains(initialMode, ctx.currentTime, true);
-    splitterGain.connect(leftGain);
-    splitterGain.connect(rightGain);
-    leftGain.connect(merger, 0, 0);
-    rightGain.connect(merger, 0, 1);
-
-    return {
-      input: splitterGain,
-      output: merger,
-      setMode: (mode, now) => applyGains(mode, now, false),
-      dispose: () => {
-        for (const n of [splitterGain, leftGain, rightGain, merger]) {
-          try {
-            n.disconnect();
-          } catch {
-            // Ignore
-          }
-        }
-      },
-    };
-  }
+  applyGains(initialMode, ctx.currentTime, true);
+  input.connect(leftGain);
+  input.connect(rightGain);
+  leftGain.connect(merger, 0, 0);
+  rightGain.connect(merger, 0, 1);
 
   return {
-    input: splitterGain,
-    output: splitterGain,
-    setMode: () => {},
+    input,
+    output: merger,
+    setMode: (mode, now) => applyGains(mode, now, false),
     dispose: () => {
-      try {
-        splitterGain.disconnect();
-      } catch {
-        // Ignore
+      for (const node of [input, leftGain, rightGain, merger]) {
+        try {
+          node.disconnect();
+        } catch {
+          // Ignore already disconnected nodes
+        }
       }
     },
   };
@@ -506,7 +462,7 @@ export class BijakLarasSweepGenerator {
     mainOsc.frequency.setValueAtTime(safeHz, now);
 
     const calibGain = ctx.createGain();
-    calibGain.gain.setValueAtTime(OSC_RMS_CALIBRATION_GAIN, now);
+    calibGain.gain.setValueAtTime(OSC_PER_CHANNEL_GAIN, now);
 
     const envelopeGain = ctx.createGain();
     if (fadeInSec > 0) {
@@ -566,9 +522,8 @@ export class BijakLarasSweepGenerator {
       return cached;
     }
     const wavetable = getPeriodicThirdOctPinkWavetable();
-    const buffer = ctx.createBuffer(2, wavetable.length, ctx.sampleRate);
+    const buffer = ctx.createBuffer(1, wavetable.length, ctx.sampleRate);
     buffer.getChannelData(0).set(wavetable);
-    buffer.getChannelData(1).set(wavetable);
     this.pinkAudioBufferCache.set(ctx, buffer);
     return buffer;
   }
