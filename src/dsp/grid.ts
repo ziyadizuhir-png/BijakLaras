@@ -23,7 +23,7 @@ export function createLogGrid(
   maxHz: number = DEFAULT_MAX_HZ,
   ppo: number = DEFAULT_PPO,
 ): Float64Array {
-  if (minHz <= 0 || maxHz <= minHz || ppo <= 0) {
+  if (![minHz, maxHz, ppo].every(Number.isFinite) || minHz <= 0 || maxHz <= minHz || ppo <= 0) {
     throw new Error('Parameter grid frekuensi tidak sah.');
   }
 

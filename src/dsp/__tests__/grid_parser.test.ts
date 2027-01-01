@@ -26,6 +26,16 @@ function buildSyntheticFRRows(count: number, minHz = 20, maxHz = 20000): Array<[
 }
 
 describe('grid utilities (48 PPO)', () => {
+  it('rejects non-finite parameters before generating grid points', () => {
+    // Infinity as the first minimum fails safely even without validation;
+    // a NaN minimum would otherwise keep the generation loop running.
+    for (const invalid of [Infinity, -Infinity, NaN]) {
+      expect(() => createLogGrid(invalid, 20000, 48)).toThrow(/grid/i);
+      expect(() => createLogGrid(20, invalid, 48)).toThrow(/grid/i);
+      expect(() => createLogGrid(20, 20000, invalid)).toThrow(/grid/i);
+    }
+  });
+
   it('generates a 48-PPO log grid from 20 Hz to exact 20000 Hz', () => {
     const grid = createLogGrid();
     expect(grid[0]).toBeCloseTo(20, 10);
@@ -186,6 +196,14 @@ describe('FR parser (.txt / .csv)', () => {
     const curveAvg = parseFRText(textAvg);
     const at640 = interpolateLogLinear(curveAvg.freqs, curveAvg.spl, new Float64Array([640])).spl[0]!;
     expect(at640).toBeCloseTo(4.0, 2);
+  });
+
+  it.each([
+    ['duplicate averaging', '640 1e308\n640 1e308'],
+    ['interpolation', '640 -1e308\n650 1e308'],
+  ])('rejects non-finite SPL after %s', (_operation, extra) => {
+    const valid = buildSyntheticFRRows(30).map(([f, s]) => `${f} ${s}`);
+    expect(() => parseFRText([...valid, extra].join('\n'))).toThrow(/SPL/i);
   });
 
   it('rejects corrupt files, NaN/Infinity, too few points, and narrow frequency range', () => {
