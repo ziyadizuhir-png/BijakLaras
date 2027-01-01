@@ -4,10 +4,10 @@
   "base_ref": "main",
   "integration_branch": "maintenance/harness-v1",
   "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
-  "integration_head": "d010798a1cb795b7627345b6a225f43a4f76199b",
+  "integration_head": "ed93ee6d9094ed8760219b192c8da5c4a1a6efa9",
   "current_stage": 3,
   "stage_owner_model": "DeepSeek V4 Pro",
-  "stage_status": "stage_2_audit_ready_for_review",
+  "stage_status": "stage_2_completed_waiting_owner",
   "stages": [
     {
       "id": 1,
@@ -22,7 +22,9 @@
       "id": 2,
       "model": "GPT-6.2 Sol (High)",
       "task": "Comprehensive source audit and patch queue",
-      "status": "audit_complete",
+      "status": "completed",
+      "pr": 7,
+      "merge_commit": "ed93ee6d9094ed8760219b192c8da5c4a1a6efa9",
       "branch": "stage/2-audit",
       "audited_checkpoint": "2d262bea1d5bbe6b9e0947b703b545299462c7a4"
     },
