@@ -5,9 +5,9 @@
   "integration_branch": "maintenance/harness-v1",
   "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
   "integration_head": null,
-  "current_stage": 5,
-  "stage_owner_model": "DeepSeek V4 Pro",
-  "stage_status": "stage_5_completed",
+  "current_stage": 6,
+  "stage_owner_model": "DeepSeek V4.1 Flash 1214",
+  "stage_status": "stage_6_completed",
   "stages": [
     {
       "id": 1,
@@ -88,7 +88,13 @@
       "id": 6,
       "model": "DeepSeek V4.1 Flash 1214",
       "task": "Regression, stress, simulation and E2E validation",
-      "status": "pending"
+      "status": "completed",
+      "branch": "stage/6-validation",
+      "fixes": [
+        "S6-01 (auto-preamp shelf peak under-read -> headroom handed back)"
+      ],
+      "tests": "75 files / 458 tests pass (baseline 420)",
+      "typecheck": "pass"
     },
     {
       "id": 7,

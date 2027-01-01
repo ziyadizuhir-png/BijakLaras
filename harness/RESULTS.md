@@ -157,3 +157,58 @@ Fixes:
 - Four 40×40 round controls enlarged to the 44px minimum: sheet close, header gear, IEM add + detail chevron.
 
 Not changed (no measured evidence): entry-bundle split (I-003) — deferred to Stage 6 with benchmarks; keyboard focus return — native `<dialog>` restores focus, no defect reproduced.
+
+## Stage 6 — regression, stress and validation
+
+Branch `stage/6-validation`, cut from `maintenance/harness-v1` @ `4cbc5d54`. Stage 6 was
+**restarted**, not resumed: recovery found no Stage 6 branch on the remote, and the local
+`stage/6-validation` ref carried zero commits (see `harness/stage6/README.md`).
+
+| Gate | Baseline (`4cbc5d5`) | After Stage 6 |
+| --- | --- | --- |
+| `npm run typecheck` | PASS (41 s) | PASS |
+| `npm test` | PASS 72 files / 420 tests (208 s) | PASS 75 files / 458 tests |
+| `npm audit --omit=dev` | 0 vulnerabilities | 0 vulnerabilities |
+| `npm audit` (full) | 2 critical, 5 moderate | 2 critical, 5 moderate (unchanged) |
+
+New regression suites (38 tests): `src/dsp/__tests__/stage6_numerical_stress.test.ts` (9),
+`src/dsp/__tests__/stage6_e2e_workflow.test.ts` (15),
+`src/db/__tests__/stage6_backup_stress.test.ts` (14).
+
+### DSP numerical simulations
+
+- Analytic vs impulse-response DFT vs the independent analog-prototype evaluator agree to
+  < 0.02 dB across a 324-filter × 4-rate sweep (0 mismatches); every filter strictly stable.
+- Auto-preamp containment: 0 of 2592 extreme filter combinations exceed 0 dBFS after the
+  preamp (164 did before the S6-01 fix, measured on the untouched tree). No filter becomes non-finite at fc above Nyquist;
+  zero/NaN/Infinity gain is treated as unity.
+
+### Stress, backup and workflow
+
+- Backup is a fixed point: export → validate → restore → re-export is equal modulo
+  `exportedAt`; restoring twice does not duplicate rows; a rejected payload never mutates
+  the destination database; replace discards local-only rows while merge keeps them.
+- A backup file is treated as a trust boundary: non-JSON, wrong app, unsupported schema,
+  missing arrays, non-finite values, >10 bands, out-of-range gain/Q/fc and non-ascending
+  curves are all rejected with the destination untouched. Duplicate ids are upserted
+  (last wins), not duplicated.
+- End-to-end (CSV text → parse → bundled target → AutoEQ → Layer A/B → consolidate →
+  quantize → TXT/Poweramp/Wavelet export) is deterministic across repeats, belongs to the
+  band/gain/Q envelope of every hardware preset, and is byte-identical after a
+  backup/restore cycle. My Sound refuses cross-rig sessions and falls back to IEF 2025.
+
+### Performance benchmarks (synthetic 48 kHz input, no personal data)
+
+`node scripts/stage6-benchmark.mjs` (medians): `fitAutoEQ` 190 ms, `baselineOnly` 104 ms,
+`consolidatePEQ` < 0.1 ms, `quantizePEQForHardware` 0.61 ms, `cascadeMagnitudeDb` 0.21 ms,
+`computeFilterChainAutoPreamp` 0.49 ms, `fitResidual` 1.46 ms.
+`node scripts/benchmark-autoeq.mjs` over 24 synthetic cases: refinement improved 24/24
+(avg RMS 0.741 → 0.737 dB), band counts unchanged (4–6).
+
+### Outstanding dependency findings
+
+Full audit: 2 critical, 5 moderate — all in **dev tooling**, none in production deps: vitest
+3.2.7 (tinypool RCE, @vitest/mocker path traversal; fix needs vitest 5.1.2, a major),
+vite-plugin-pwa 2.0.0 → workbox-build/glob/minimatch (the suggested fix is a downgrade to
+1.1.0, not acceptable), @capacitor/cli 8.7.2 → glob/minimatch. Recorded as S6-04 in
+`ISSUES.md`; no dependency version was changed in Stage 6.

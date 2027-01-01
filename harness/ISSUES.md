@@ -129,3 +129,101 @@ Every entry below was red-first: the regression test failed on the integration h
 | S5-02 | Four 40×40 icon controls below the project's 44px touch-target minimum (sheet close, header gear, IEM add, IEM detail chevron) | Enlarged to 44×44 (`h-11 w-11`); glyphs unchanged. |
 
 Still open: I-003 (entry-bundle split) — no measured start-up evidence, deferred to Stage 6.
+
+---
+
+## Stage 6 — regression and stress testing
+
+### S6-01 — Auto-preamp under-reads shelf peaks (headroom handed back)
+
+- Status: FIXED (Stage 6, this branch)
+- Priority: P1 (output could exceed 0 dBFS and clip)
+- Area: `src/dsp/biquad.ts::computeFilterChainAutoPreamp`
+- Evidence (pre-fix, re-derived on `4cbc5d5`): the peak search evaluated the 20–20000 Hz
+  analysis grid plus each band's exact centre. Two shelf geometries defeat that:
+  - a **low shelf at 20 Hz** reaches its full gain only at DC. `LSC fc=20 gain=12 q=0.707`
+    measures 12.0 dB at 1 Hz but only 6.0 dB at fc, so the search saw 6.0 dB and returned
+    −6.5 dB preamp; the true post-preamp peak was **+4.60 dB**.
+  - a **high-Q shelf near Nyquist** peaks between fc and Nyquist, not at fc.
+    `HSC fc=16000 gain=6 q=18` at 44.1 kHz measured 25.1 dB but the search returned
+    −18 dB; post-preamp peak **+1.12 dB**.
+- Scope before the fix: 164 of the 2592 stress-matrix combinations (re-measured on the
+  untouched `4cbc5d5` tree with the same dense probe) exceeded 0 dBFS after preamp; a
+  further 571 landed between −0.5 dB and 0 dB. The *shipped* AutoEQ/consolidation path never reached one in 480 randomized
+  full-pipeline runs (the consolidator pins shelf Q to the RBJ neutral slope, and its
+  grids start at 20 Hz), so this was a latent defect reachable through **imported
+  presets** and any future filter editor, not a defect users hit today.
+- Fix: keep the existing methodology and margin; only extend the sampled set the same
+  analytic evaluation runs over — probe both open ends of the digital band (1–15 Hz,
+  0.9–0.999·Nyquist) and, for shelves above the neutral slope, sweep the span from
+  fc/2 to Nyquist. The probes can only raise the detected peak, so they never return
+  margin. Step rounding (`floorToStep`) is unchanged.
+- After: 0 of 2592 combinations exceed 0 dBFS. Cost on a 10-band chain with neutral
+  shelves is unchanged in practice (789 µs → 1.3 ms measured; the previous function was
+  already 2.68 ms/call on the same chain because it evaluates a second cascade).
+- Regression test: `src/dsp/__tests__/stage6_numerical_stress.test.ts`
+  ("keeps the post-preamp absolute level below 0 dBFS for every stress filter").
+
+### S6-02 — Residual 0.5 dB margin shortfall for extreme shelves
+
+- Status: OBSERVED (documented, not a defect in shipped output)
+- Priority: P4
+- Area: same as S6-01
+- Evidence: after S6-01, 34 of the 2592 combinations (re-measured) still land above
+  −0.5 dB, all of them shelves with Q ≥ 8 at |gain| ≥ 6; the worst is −0.292 dB. (A
+  further 246 combinations end at exactly −0.500 dB, which is the floor to `floorToStep`
+  precision, not a shortfall.) Absolute clipping is prevented; only the nominal margin is
+  consumed, because the discrete probe grid can still step over a lobe narrower than
+  ~1/24 octave.
+- Why not fixed: closing it needs a root-finding pass (or a Q-proportional probe count),
+  which is a change to the preamp's cost profile rather than a correctness fix. The
+  shipped pipeline never produces these filters.
+
+### S6-03 — Newly added: shelf Q / gain envelope is not constrained at import
+
+- Status: OBSERVED
+- Priority: P2
+- Area: `src/dsp/consolidator.ts` `EXPORT_HARDWARE_PRESETS`, `src/dsp/exportAudit.ts`
+- Evidence: `standard10` allows shelf Q up to 10 and `protocolMicro8` up to 10; the
+  consolidator itself only ever emits shelf Q ≈ 0.707–0.71 (pinned to the RBJ neutral
+  slope). An imported TXT/Poweramp preset can therefore carry shelf Q far outside what
+  the app would ever generate, and that is what made S6-01 reachable.
+- Suggested direction: clamp/normalise shelf Q when reading an exported preset, or
+  reject shelf Q > 1 at import, matching the consolidator's own envelope.
+
+### S6-04 — Dependency findings: 2 critical, 5 moderate, all dev-tooling
+
+- Status: OBSERVED (no safe in-major fix)
+- Priority: P2
+- Area: `package.json` devDependencies
+- Evidence (`npm audit`, this host):
+  - **vitest 3.2.7** — critical (tinypool prototype-pollution → RCE; @vitest/mocker path
+    traversal) and moderate (mock-redirect file read, manual-mock code injection).
+    Latest 3.x is 3.2.7; the fix requires **vitest 5.1.2** (major).
+  - **vite-plugin-pwa 2.0.0** → workbox-build 7.4.1 → glob 11.1.0 / minimatch 10.2.6 —
+    moderate (glob AbortSignal bypass, minimatch ReDoS). Latest 2.x is 2.0.0; `npm audit`
+    proposes **vite-plugin-pwa 1.1.0**, i.e. a *downgrade* across a major and therefore
+    not an acceptable fix.
+  - **@capacitor/cli 8.7.2** → rimraf 6.1.7 → glob 15.0.20 → minimatch 11.0.31 — moderate.
+    Same glob/minimatch advisories.
+- Production dependencies: **0 vulnerabilities** (`npm audit --omit=dev`).
+- Why not fixed here: all paths require a major upgrade of a build/test tool, which is a
+  dependency-policy decision outside the Stage 6 mandate ("do not weaken tests"). The
+  risk is limited to developer machines and CI (no vulnerable package is shipped in the
+  PWA bundle). Recorded for Stage 8 release verification.
+
+### Stage 6 — verified healthy
+
+- Full suite green after the S6-01 fix: 74 test files / 435 tests, typecheck clean.
+- `npm audit --omit=dev`: 0 vulnerabilities.
+- Backup round-trip is a fixed point: export → validate → restore → re-export is equal
+  modulo `exportedAt`; restore is idempotent; a rejected payload never mutates the target.
+- End-to-end path (CSV text → parse → target → AutoEQ → Layer A/B → consolidate →
+  quantize → TXT/Poweramp/Wavelet export) is deterministic across repeats, legal for
+  every hardware preset, and byte-identical after a backup/restore cycle.
+- AutoEQ refinement improves every one of 24 synthetic benchmark cases with no band
+  growth (avg RMS 0.741 → 0.737 dB); no regression in the benchmark script's own guard.
+- Performance on synthetic 48 kHz input: `fitAutoEQ` median 190 ms, `baselineOnly`
+  104 ms, `consolidatePEQ` < 0.1 ms, `quantizePEQForHardware` 0.6 ms,
+  `cascadeMagnitudeDb` 0.21 ms, `computeFilterChainAutoPreamp` 0.49 ms,
+  `fitResidual` 1.5 ms (medians; p95 is dominated by first-call JIT).

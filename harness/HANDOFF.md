@@ -1,3 +1,28 @@
+## Stage 6 checkpoint (regression and stress)
+
+Branch `stage/6-validation` from `maintenance/harness-v1` @ `4cbc5d54`. 75 files / 458
+tests pass; typecheck clean; prod dependency audit 0.
+
+Fixed: **S6-01** — `computeFilterChainAutoPreamp` under-read shelf peaks (a low shelf's
+full gain is at DC, below the 20 Hz analysis grid; a high-Q shelf peaks between fc and
+Nyquist), handing headroom back so 164 of 2592 extreme combinations exceeded 0 dBFS. The
+search now also probes both open ends of the digital band and sweeps fc/2..Nyquist for
+shelves above the neutral slope. Margin, step and analytic evaluation unchanged; 0 of 2592
+now exceed 0 dBFS. Evidenced by `src/dsp/__tests__/stage6_numerical_stress.test.ts`.
+
+Documented, not fixed: S6-02 (residual 0.5 dB margin shortfall for out-of-envelope
+shelves), S6-03 (shelf Q allowed up to 10 at import while the consolidator only emits
+~0.707 — this is what made S6-01 reachable), S6-04 (2 critical / 5 moderate dev-tooling
+dependency findings, no safe in-major fix).
+
+Benchmarks: `node scripts/stage6-benchmark.mjs` (synthetic, no personal data) and
+`node scripts/stage6-benchmark-fixture.mjs <out.json>` for `scripts/benchmark-autoeq.mjs`.
+
+Next: **Stage 7 — GPT-6.2 Sol High, independent review.** Do not re-open the Stage 6
+fixes without new evidence. Read `harness/ISSUES.md` §Stage 6 before changing the preamp.
+
+---
+
 # Handoff — after Stage 3
 
 Stage 4 (GPT-6.2 Sol, High): read [the DSP queue](STAGE-2-AUDIT.md#stage-4-dsp-queue) and
