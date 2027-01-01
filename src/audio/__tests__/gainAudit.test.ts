@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { gainAudit } from '../gainAudit.ts';
-import { readExports } from '../../dsp/exportAudit.ts';
+import { referenceDb } from '../../dsp/reference.ts';
+import { auditSerialized, readExports } from '../../dsp/exportAudit.ts';
 
 const band = {type:'PK' as const,id:'a',enabled:true,fc:1234,gain:1,q:1.1};
 const preset = readExports({filters:[band],preampDb:-1.5});
@@ -27,4 +28,15 @@ it('never compares a muted, transitioning or stale PEQ path',()=>{
     {tonal:[{...band,q:1.2}]},{gains:[NaN,1,1,1,1]}]) {
     expect(gainAudit({...path,...patch},48000,preset)).toBeNull();
   }
+});
+
+it('compares the preamped probe to file values exactly once',()=>{
+  const hz = Float64Array.of(20,1234,16000);
+  const result = {filters:[band],preampDb:-1.5};
+  const measured = referenceDb([band],hz,48000).map(v=>v-1.5);
+  const report = auditSerialized(result,hz,measured,0,48000);
+  expect(report.txt.error.max).toBeLessThan(1e-7);
+  expect(report.poweramp.error.max).toBeLessThan(1e-7);
+  const shifted = auditSerialized(result,hz,measured.map(v=>v+2.2),0,48000);
+  expect(shifted.poweramp.error.max).toBeCloseTo(2.2,6);
 });

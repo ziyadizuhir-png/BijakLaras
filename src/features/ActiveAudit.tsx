@@ -21,13 +21,14 @@ export function ActiveAudit() {
       }
       try {
         let max = 0;
-        // Replay the rack input on both channels, comparing FFT bins with serialized exports.
+        // The measured FFT already includes the captured preamp. Compare it
+        // with the files once, without adding another copy of the preamp.
         await checkRender(live.rate,live.worklet,[],live.filters,(hz,actual) => {
-          const {txt,poweramp} = auditSerialized(consolidationResult,hz,actual,live.preampDb,live.rate);
+          const {txt,poweramp} = auditSerialized(consolidationResult,hz,actual,0,live.rate);
           max = Math.max(max,txt.error.max,poweramp.error.max);
-        });
+        },live.preampDb);
         if (!cancelled) setStatus((max <= .05 ? '✓' : '⚠') + ' TXT / Poweramp · Δ Max ' +
-          max.toFixed(3) + ' dB');
+          (max>0 && max<.001 ? max.toExponential(2) : max.toFixed(3)) + ' dB');
       } catch {
         if (!cancelled) setStatus(en ? 'Audit failed' : 'Audit gagal');
       }
@@ -38,8 +39,9 @@ export function ActiveAudit() {
   return <div role="status" className="text-xs text-[var(--color-text-muted)]">
     {!initialized ? (en ? 'Start playback for auto audit' : 'Mainkan audio untuk audit automatik')
       : activeBranch !== 'preview10Band' ? (en ? 'Reference' : 'Rujukan') + ' · ' + activeBranch
-      : <><p>PEQ · {sampleRate} Hz · {status || '…'}</p>
-        <p>{en ? 'Offline replay of active filters + preamp' : 'Ujian luar talian filter aktif + preamp'}
+      : <><p>{en?'Export files':'Fail eksport'} · {sampleRate} Hz · {status || '…'}</p>
+        <p>{en ? 'Offline PEQ + preamp vs file values. Measure the player separately.'
+          : 'PEQ + preamp luar talian lawan nilai fail. Ukur pemain secara berasingan.'}
           {' · 20 Hz–'}{Math.min(16,sampleRate*.00049)} kHz · ≤ 0.05 dB</p></>}
   </div>;
 }
