@@ -1,4 +1,6 @@
-# Handoff — after Stage 1
+# Handoff — after Stage 2
+
+Stage 3 (DeepSeek V4 Pro): branch from the verified remote integration head, read [the prioritized audit queue](STAGE-2-AUDIT.md), and start with the P1 storage/backup cases. Reproduce before patching, especially the shared PWA/native write ordering. Keep DSP changes for Stage 4. The sweep timeout predates all product edits; see RESULTS.md. The historical Stage 1 handoff follows.
 
 ## State
 
