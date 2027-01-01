@@ -29,6 +29,7 @@ import {
 } from './biquad.ts';
 import { computeLayerAResponse, isLayerAFlat, layerAToFilters } from './layerA.ts';
 import { computeFilterBandwidthRange } from './layerB.ts';
+import { erbFit } from './erb.ts';
 
 export const MAX_PEQ_BANDS = 10 as const;
 export const TONAL_SKIP_THRESHOLD_DB = 0.15;
@@ -245,6 +246,7 @@ export function buildConsolidationSignature(input: ConsolidatePEQInput): string 
 function cloneConsolidationResult(res: ConsolidationResult): ConsolidationResult {
   return {
     ...res,
+    ...(res.erb && {erb: {...res.erb}}),
     filters: res.filters.map((f) => ({ ...f })),
   };
 }
@@ -898,6 +900,7 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
     tonalSlotsExhausted,
     dialedOnTunedCurve,
     headroomWarning,
+    erb: erbFit(freqs, consolidatedResp, targetResp),
     rmseDb,
     maxErrorDb,
     weightedRmseDb,

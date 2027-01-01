@@ -1,10 +1,32 @@
 import { AccuracyPanel } from './AccuracyPanel.tsx';
+import { useAppStore } from '../store/appStore.tsx';
 import { useEffect, useState } from 'react';
 import { useI18n } from '../i18n/index.tsx';
 import { downloadTextFile, exportMessage } from '../utils/fileExport.ts';
 import { clearDiagnosticLog, getDiagnosticReport } from './log.ts';
 
 type Snapshot = Parameters<typeof getDiagnosticReport>[0];
+
+function FitAccuracy() {
+  const {consolidationResult: fit} = useAppStore();
+  const en = useI18n().locale === 'en';
+  const {erb} = fit;
+  if (!erb) return null;
+  return <details className="text-xs leading-relaxed text-[var(--color-text-muted)] tabular-nums">
+    <summary className="min-h-11 py-3 cursor-pointer">
+      {en ? 'PEQ fit by auditory band' : 'Padanan PEQ mengikut jalur pendengaran'} · {fit.bandCount}/{fit.maxBands}
+    </summary>
+    <p>{en ? 'Predicted error vs current EQ target, before preamp.' :
+      'Anggaran ralat berbanding sasaran EQ semasa, sebelum preamp.'}</p>
+    <p>{en ? 'Physical RMSE (grid)' : 'RMSE fizikal (grid)'} · {fit.rmseDb.toFixed(3)} dB</p>
+    <p>{en ? 'Perceptual RMSE (ERB)' : 'RMSE persepsi (ERB)'} · {erb.rmseDb.toFixed(3)} dB</p>
+    {Math.abs(erb.worstDb) >= 0.0005 && <p>{en ? 'Worst ERB band' : 'Jalur ERB paling tersasar'} ·{' '}
+      {Math.round(erb.lowHz)}–{Math.round(erb.highHz)} Hz · {erb.worstDb > 0 ? '+' : ''}{erb.worstDb.toFixed(3)} dB</p>}
+    <p>{en ? 'ERB averages signed errors within each band. This is not an ear measurement.' :
+      'ERB mempuratakan ralat bertanda dalam setiap jalur. Ini anggaran digital, bukan ukuran telinga.'}</p>
+  </details>;
+}
+
 export function DiagnosticPanel({ open, snapshot }: { open: boolean; snapshot: Snapshot }) {
   const { locale } = useI18n();
   const en = locale === 'en';
@@ -43,6 +65,7 @@ export function DiagnosticPanel({ open, snapshot }: { open: boolean; snapshot: S
   return (
     <section className="space-y-2.5 pt-2 border-t border-[var(--color-border-hairline)]">
       <h2 className="bl-mono-label">{en ? 'Diagnostics' : 'Diagnostik'}</h2>
+      {open && <FitAccuracy />}
       {open && <AccuracyPanel />}
       <div className="rounded-[22px] border border-[var(--color-border-hairline)] bg-[var(--color-surface-1)] p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">

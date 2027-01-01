@@ -149,6 +149,8 @@ export interface ConsolidationResult {
   maxErrorDb: number;
   /** Perceptually weighted RMSE (1.0 <= 6 kHz, 0.5 @ 10 kHz, 0.2 @ 20 kHz). */
   weightedRmseDb?: number;
+  /** Estimated band-mean errors on the current fit grid, before preamp. */
+  erb?: { rmseDb: number; worstDb: number; lowHz: number; highHz: number };
   /** Local RMSE inside active Layer B resonance -3 dB bandwidths (0 when no active Layer B). */
   localResonanceErrorDb?: number;
   /** Allocation strategy selected for this export ('hybrid' fast-path or 'adaptive' constrained fallback). */
