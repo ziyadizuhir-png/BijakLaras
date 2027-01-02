@@ -258,3 +258,11 @@ Dependency audit now reports 0 full and 0 production findings. Pin Vitest 4.1.12
 - **9.6-03 ACCEPTED DEBT:** 10 `react-refresh/only-export-components` warnings remain, in files exported from the store and feature modules. They are a Fast Refresh ergonomics signal, not a defect. Suppressing them globally or splitting files purely to silence them would be the kind of unrequested rewrite the contract forbids, so they stay as warnings and the rule is not disabled.
 - **9.6-04 KEPT ON PURPOSE:** five unreferenced value exports remain after the dead-code scan — `CIRCULAR_UNVERIFIED_WEIGHT_FACTOR` (`src/dsp/mysound.ts`), `DOUBLE_BOOST_AIR_THRESHOLD_DB` (`src/dsp/layerB.ts`), `SKIPPED_SAVE_WEIGHT` (`src/audio/blindAB.ts`), `deleteSetting` and `listSessionsByIEM` (`src/db/repositories.ts`). They look like documented DSP policy constants, and deleting them is a judgement call about intent rather than mechanical cleanup. Left for 9.7 to decide with the DSP context in hand.
 - **9.6-05 OPEN (unchanged):** Android on-device verification is still blocked on this host (no JDK, Android SDK or device). Android confidence rests on `npm run cap:sync` succeeding and the synced WebView assets being consistent, plus PR #18's `build-apk` workflow passing at `f1435e7`.
+
+
+## Patch 9.7 — independent audit
+
+- **FIXED:** A rejected reference-track write still escaped through the promise returned by `.then` after successful Smart Loop analysis. Both buffer paths now consume the handled promise.
+- **VERIFIED:** Headroom and export fixture tests, mocked routing and blind-test coverage, IndexedDB backup/restore and retry tests, and all three lazy sheets in the generated precache.
+- **OPEN:** Concurrent native track replacement and same-name loop metadata ordering were not fault-injected; no universal headroom guarantee or new browser startup measurement.
+- **DEVICE-TEST-REQUIRED:** Physical Android routing, focus, DAC reconnect, listening levels, and third-party PEQ interpretation.
