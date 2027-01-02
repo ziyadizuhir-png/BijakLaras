@@ -233,3 +233,6 @@ Linux, Node 24.24.0, npm 11.21.3, JDK 21. Clean install, typecheck and all 467 t
 
 ## Patch 9.1 — Astra
 After #19, both 32 kHz regression cases failed first. Direct complex scan post-preamp +0.233 → −0.567 and +0.098 → −0.502 dB. 469/469 tests, typecheck, PWA and Android web builds passed. Next 9.2. Check PR and squash SHA on origin before continuing. Keep main pending owner approval.
+
+## Patch 9.2 — Astra
+After #20, 471/471, typecheck, PWA, Android web build and cap sync passed. Browser executable missing. Verify final Android run on #18. Next 9.3 persistence recovery, separate scope. Check PR and squash SHA on origin before continuing. Keep main pending owner approval.

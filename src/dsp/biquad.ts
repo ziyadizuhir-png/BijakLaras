@@ -16,7 +16,7 @@ import { floorToStep } from './grid.ts';
 
 export const DEFAULT_SAMPLE_RATE = 48000;
 
-function realizedCenterFrequency(fc: number, sampleRate: number): number {
+export function realizedCenterFrequency(fc: number, sampleRate: number): number {
   return Math.min(Math.max(fc, 1), sampleRate * 0.495);
 }
 
