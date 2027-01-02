@@ -25,7 +25,7 @@ Both Vite builds warned about minified chunks above 500 kB. Entry size is not to
 
 ## Evidence limits
 
-Only BijakLaras code ran. Upstream tests were read, not executed. No measured dropout rate, CPU or memory profile, true-peak margin, physical SPL, DAC output rate, phone recovery, listener repeatability or preference improvement is claimed. See [source comparison](RESEARCH.md), [proposed gates](ROADMAP.md) and [handoff](CHECKPOINT.md).
+In the initial baseline only BijakLaras code ran. The later extension separately ran the eqbyear JS suite. No measured dropout rate, CPU or memory profile, true-peak margin, physical SPL, DAC output rate, phone recovery, listener repeatability or preference improvement is claimed. See [source comparison](RESEARCH.md), [proposed gates](ROADMAP.md) and [handoff](CHECKPOINT.md).
 ## Supplement: paired hardware-fit experiment
 
 **Finding: keep both paths.** 96 full-mode consolidations ran twice, with identical recorded non-timing metrics. Joint requested beat engine matching on weighted error in 21 of 48 pairs, lost 19, tied 8 (tolerance 1e-8 dB). All eight ties were adaptive fallbacks on the five-slot A fixture. Comparing only built-in scores would mix references; [the product audit](../../src/dsp/peqAudit.ts#L16) intentionally changes reference when the strategy changes.
@@ -75,3 +75,37 @@ Mean WRMS in dB by cell across A and B, **Joint requested / engine match**:
 - **EXISTING:** preamp −9.4 to −3.4 dB; highest sampled post-preamp gain −0.5009 dB. Max TXT and Poweramp model discrepancy each < 3.1e-10 dB. Wavelet reconstruction differed by up to 0.832 dB, a normalized 127-point approximation, not an equivalent parametric preset. These are local parsers, not player or firmware measurements.
 - **IMPROVE:** stress rounding moved shape by up to 1.174 dB vs the finalized PEQ. Recomputed preamp kept sampled gain ≤ −0.5041 dB, yet **14/96** projections returned Q=0.30 below the test minimum 0.35. Isolated control: PK 1000 Hz +3 dB Q0.35 with step 0.1 also returns 0.3. The helper rounds `value/step` in binary floating point, uses a generic Q floor of 0.1 and does not accept the profile minimum. No production caller found; this is a composition hazard, **not** 14 failures of currently shipped export.
 - **UNVERIFIED:** continuous maxima, transients, device arithmetic, audibility and mobile cost. Medians above a 16.7 ms display frame on this host argue against synchronous refits on every drag event, not proof of phone lag. Two synthetic inputs cannot rank solvers for a population.
+
+## Marker and cascade extension
+
+**One isolated host pass, Node 26.12.1, starting at `653c2eea14e413afdf993f3f1238e7f647ca1a6c`.** No application delta from the original base. `npm test --` with the `.test.ts` stems `sweep_generator`, `sweep_math`, `peakAccuracy`, `biquad_layerA_layerB`, `jointRouting`, `previewAccuracy`, `previewSelection`, `exportAccuracy`, `audio_engine_integrity`, `gainAudit`: **63/63 in 10 files**. These overlap earlier suites. Separately, `node --permission --allow-fs-read=. tests/dsp.test.mjs` in [eqbyear](https://github.com/DMS3tv/eqbyear/blob/8ea63862f20baada42fcaeb75097be28b64bb930/tests/dsp.test.mjs#L54) passed **44/44 checks**, including axis, magnitude, marks and single-boost preamp. Only that upstream JS suite ran. No JVM, Android, native FluidEQ host or hardware test.
+
+### What the numbers establish
+
+For a peaking filter, width is measured between **half-gain in dB** crossings, not always at −3 dB. A +6 dB peak uses +3 dB, a −18 dB notch-shaped PK uses −9 dB. This is not the definition of a listener's onset/end marks. See Bristow-Johnson, [Audio EQ Cookbook, §2](https://www.w3.org/TR/2021/NOTE-audio-eq-cookbook-20210608/), W3C 2021. A digital half-gain pair for an isolated RBJ PK also obeys `uL × uH = u0²` and `Q = u0 / (uH − uL)` with `u = tan(πf / Fs)`. Use this as an oracle for known synthetic edges, not a reason to force perceptual marks to be symmetric.
+
+- **120 marker fixtures.** At each of 44.1/48/88.2/96 kHz, use 1/6/12 kHz centres, Q 1/3/5/10/16, +6 and −18 dB. Bisect each side of the centre for 65 steps on [independent reference magnitude](../../src/dsp/reference.ts#L5) between 1 Hz and 0.49999 × rate. **All edge comparisons passed** against [peakAudit](../../src/dsp/layerB.ts#L926) within 1e−5 Hz. Reversing the marks preserved acceptance and final Q (including absent Q on rejection). This checks forward edge math and direction, **not** exact inversion by the three-point estimator. Existing [regression](../../src/dsp/__tests__/peakAccuracy.test.ts#L6) also checks incremental gain with an adjacent band.
+- Record raw Q, bounds, final Q and rejection separately from the eqbyear heuristic. Stress each mark independently by −0.01, 0 or +0.01 octave. Also probe coincident, misplaced and too-close marks. These are deterministic sensitivity probes, not trials or confidence intervals. No aggregate ranking or repeated-run claim for this extension.
+- **Worked sensitivity control:** 8 kHz top at 48 kHz, moving both edges just 100 Hz changes estimated peak Q substantially. The table evaluates the source equations; final includes rounding and bounds. Identical top and width do not determine the gain to be corrected.
+
+| Start / end Hz | BijakLaras raw Q | Peak Q applied by estimator | eqbyear / port Q |
+|---|---:|---:|---:|
+| 7600 / 8400 | 8.258 | 8.3 | 10 |
+| 7500 / 8500 | 6.601 | 6.6 | 8 |
+| 7700 / 8300 | 11.018 | 10 (limited) | 10 (limited) |
+
+At 0.1 octave/s an illustrative 250 ms marking delay moves a rising target by 30 cents (about 140 Hz at 8 kHz). A common delay shifts the centre; unequal delays also change width. This is arithmetic, not measured latency. The [Web Audio target time constant](https://www.w3.org/TR/webaudio-1.0/#dom-audioparam-settargetattime) is not the total output delay.
+
+### Overlap and export controls
+
+**28 cascade probes:** same four rates; ordered `(Hz,dB,Q)` pairs below. Evaluate enabled PKs using default-grid automatic preamp, 768 points/octave over 20 Hz–20 kHz plus centres, reference vs production dB, local TXT/Poweramp reparse with preamp, and the second band's overlap classification. Compare eqbyear graph only at 48 kHz. The deep input models a defect, not an allowed manual −18 dB correction.
+
+| Control | Pair | Interpretation |
+|---|---|---|
+| Stack / cancel | `(1000,+3,3)` twice or with `(1000,−3,3)` | Centre +6 or 0 dB before preamp. Largest single boost alone leaves +3 dB in the stack. |
+| Adjacent | `(6000,−4,10)` + `(6500,−4,10)` | Check incremental response, not just the nearest band. |
+| Broad / narrow | `(3000,+4,2)` + `(3500,+4,2)`; `(12000,+4,5)` + `(12200,+3,5)` | Search between centres for summed boost. |
+| Deep dip | `(6000,−18,5)` + `(6000,+2,5)` | Centre remains −16 dB. This is not a recommendation to fill the remaining depth. |
+| Mixed | `(6000,−4,10)` + `(6200,+2,4)` | Partial opposition is not necessarily a duplicated correction. |
+
+Only marker edge and reversal invariants were asserted in the isolated probe. Cascade calculations were diagnostic, not new pass/fail gates. For measured serialization tolerances see the [earlier paired benchmark](#results). Neither experiment measures transient overshoot, clicks, listener repeatability, device response or SPL. Do not treat digital agreement as evidence of hearing safety.
