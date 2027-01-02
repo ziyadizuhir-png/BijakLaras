@@ -1,0 +1,15 @@
+# Stage 10.0 checkpoint: supplementary research only
+
+**STOP. Owner review required. No merge, release or implementation authorized.**
+
+- Workspace branch `stage/10.0-baseline` → `main`; [PR #30](https://github.com/ziyadizuhir-png/BijakLaras/pull/30) was open and unmerged at intake, head `e7637aae9767dc366ba6be2f6cb95e98b8cc4547`, base `e119e1ddb04b6a071e01c5a49e3854234d24f9f3`. The earlier local supplement is `653c2eea14e413afdf993f3f1238e7f647ca1a6c`. This extension builds on it. Write authentication was unavailable at intake. Derive the extension SHA from Git; do not assume either local commit is published.
+- [Baseline](BASELINE.md): original 485/485, then 48/48 focused tests and two matched 96-case passes on the same application tree. Extension: 63/63 focused BijakLaras tests and 44/44 separate eqbyear JS checks. One synthetic pass: 120 marker controls (edges and reversal asserted), 28 diagnostic cascade probes. Counts overlap; do not add suites. No repository changes to production code, tests, data, dependencies, workflows or signing. Only the four Markdown files in this directory are in scope.
+- [Research](RESEARCH.md): 13 pinned repositories including the prior nine. EQ Sweep shares eqbyear markers and vectors. FluidEQ adds restoration and headroom controls; dongleCTRL highlights lossy conversion risks. Keep conservative dip limits and a single active chain. Four fork tips were ancestors of the corresponding parent tips. No external implementation imported. Preserve the existing solver choices, local bands, protected bus and focus guards. Fix profile validity before using coarse grids; 14 stress projections violated Q, not 14 current exports.
+- [Revised sequence](ROADMAP.md): 10.1–4 marker sensitivity, numerical and audio invariants, 10.5–8 constraints/export/fit and optional editor, 10.9 repeatability, 10.10–11 optional learning, 10.12 validation. No 10.1 work started.
+- Open evidence: physical routes and clocks, transient/true peaks, phone load, actual player and firmware response, repeated listener results, full IEC table verification. No external control or device writes.
+
+## Recovery without repeating the audit
+
+1. Check `git status -sb`, `git log -3 --oneline`, then fetch and compare local HEAD, `git ls-remote origin refs/heads/stage/10.0-baseline refs/heads/main` and the live PR head/base/state. Preserve both local research commits. If PR #30 remains open and the remote is an ancestor, use a normal push to its existing branch after authentication. Never overwrite a diverged remote. If already merged, use a fresh supplementary branch from updated main for any outstanding documentation.
+2. Before publication verify `git diff --check origin/main...HEAD` and `git diff --name-only origin/main...HEAD` (exactly these four documents). Verify remote SHA and CI separately. A previous green build is not CI evidence for a new SHA.
+3. Re-read the project contract and relevant skills. Only on separate approval start with the 10.1 controls, on the then-approved base. Retain existing behavior if the proposed benefit is not demonstrated.
