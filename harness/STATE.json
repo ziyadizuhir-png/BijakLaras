@@ -5,7 +5,7 @@
   "integration_branch": "maintenance/harness-v1",
   "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
   "current_stage": 9,
-  "stage_owner_model": "Astra",
+  "stage_owner_model": "ChatGPT (owner-requested continuation)",
   "stage_status": "local_passed_verify_merge_on_origin",
   "stages": [
     {
@@ -179,11 +179,12 @@
     "Stage 5: graph-init race fixed red-first; 4 controls enlarged to 44px. I-003 (bundle) left with no measured start-up evidence; focus return found no defect."
   ],
   "integration_head_source": "Resolve refs/heads/maintenance/harness-v1 on origin; this file cannot embed its own squash SHA.",
-  "current_patch": "9.3",
+  "current_patch": "9.4",
   "patches9": {
     "9.0": "467/467, typecheck and PWA build passed. See STAGE-9-RESEARCH.md. Next 9.1.",
     "9.1": "After #19, both 32 kHz regression cases failed first. Direct complex scan post-preamp +0.233 → −0.567 and +0.098 → −0.502 dB. 469/469 tests, typecheck, PWA and Android web builds passed. Next 9.2.",
     "9.2": "After #20, 471/471, typecheck, PWA, Android web build and cap sync passed. Browser executable missing. Verify final Android run on #18. Next 9.3 persistence recovery, separate scope.",
-    "9.3": "478/478 tests in 76 files; clean npm ci, typecheck, PWA build and cap sync passed. Bounded retries, missing-row detection, partial batch recovery and atomic rollback; see STAGE-9.3-PERSISTENCE.md. Next 9.4."
+    "9.3": "478/478 tests in 76 files; clean npm ci, typecheck, PWA build and cap sync passed. Bounded retries, missing-row detection, partial batch recovery and atomic rollback; see STAGE-9.3-PERSISTENCE.md. Next 9.4.",
+    "9.4": "478/478 tests in 76 files; clean npm ci, typecheck, PWA and Android build/cap sync passed. Full and production npm audit both zero. Scoped glob override verified with all 16 precache entries and payload bytes unchanged. See STAGE-9.4-SECURITY.md. Next 9.5 performance."
   }
 }
