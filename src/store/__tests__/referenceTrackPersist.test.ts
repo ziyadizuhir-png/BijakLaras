@@ -97,3 +97,24 @@ it.each([false, true])('reports a reference-track write failure (decoded buffer:
     expect(store().state.errorMessage).toContain('Disk full');
   });
 });
+
+it('ignores delayed analysis metadata after importing a second file with the same name', async () => {
+  const { store } = await mountStore();
+  const engine = BijakLarasAudioEngine.prototype;
+  vi.spyOn(engine, 'loadAudioFile').mockResolvedValue({
+    name: 'same.wav', durationSec: 12, sampleRate: 48000, channels: 2,
+  } as never);
+  vi.spyOn(engine, 'getAudioBuffer').mockReturnValue({
+    numberOfChannels: 1, sampleRate: 8000, getChannelData: () => new Float32Array(8000),
+  } as unknown as AudioBuffer);
+  vi.spyOn(engine, 'prepareSpectra').mockImplementation(() => {});
+  const update = vi.spyOn(native, 'updatePersistedReferenceLoopWindows').mockResolvedValue();
+  let finish!: (ok: boolean) => void;
+  const pending = new Promise<boolean>(resolve => { finish = resolve; });
+  vi.spyOn(native, 'persistReferenceTrack').mockReturnValueOnce(pending).mockResolvedValueOnce(true);
+  await act(async () => store().loadAudioFile(new File(['one'], 'same.wav')));
+  await act(async () => store().loadAudioFile(new File(['two'], 'same.wav')));
+  expect(update).toHaveBeenCalledOnce();
+  await act(async () => { finish(true); });
+  expect(update).toHaveBeenCalledOnce();
+});

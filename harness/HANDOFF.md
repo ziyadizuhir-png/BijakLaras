@@ -186,3 +186,7 @@ Unverified areas left for 9.7, in priority order. First, the five dead value exp
 ## Patch 9.7 — independent audit
 
 Astra: fetch `origin/maintenance/harness-v1` and confirm Patch 9.7 is present. Read the 9.7 entries in `ISSUES.md` and `RESULTS.md`. Prioritize physical Android route/focus/USB DAC and external PEQ playback checks; APK CI does not substitute for these. If testing native persistence next, fault-inject overlapping replacement and same-name imports before changing ordering. Leave PR #18 owner-gated; do not merge to `main`. Stop at this checkpoint until the owner resumes.
+
+## Patch 9.8 — final validation
+
+Owner authorized release on green checks. Verify PR #18 and its main build on GitHub before attempting any additional release. Hardware checks remain open. See [final report](FINAL_REPORT.md).
