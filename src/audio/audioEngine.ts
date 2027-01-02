@@ -209,12 +209,14 @@ export function createWorkletRack(ctx: BaseAudioContext, maxSlots: number, initi
     },
   });
 
+  let updateSeq = 0;
+
   return {
     input: node,
     output: node,
     setFilters: (filters, sampleRate, startAt) => {
       const slots = buildWorkletSlotCoeffs(filters, sampleRate, maxSlots);
-      node.port.postMessage({ type: 'setCoeffs', slots, rampMs: 20, startAt });
+      node.port.postMessage({ type: 'setCoeffs', seq: ++updateSeq, slots, rampMs: 20, startAt });
     },
     dispose: () => {
       try {

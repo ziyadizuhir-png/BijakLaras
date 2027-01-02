@@ -211,9 +211,14 @@ class BijakLarasRbjEqProcessor extends AudioWorkletProcessor {
     this.ic2R = new Float64Array(this.maxSlots);
 
     this.pending = null;
+    this.lastSeq = -1;
     this.port.onmessage = (event) => {
       const msg = event.data;
       if (!msg || msg.type !== 'setCoeffs' || !Array.isArray(msg.slots)) return;
+      if (Number.isFinite(msg.seq)) {
+        if (msg.seq <= this.lastSeq) return;
+        this.lastSeq = msg.seq;
+      }
       if (Number.isFinite(msg.startAt)) {
         this.pending = msg;
       } else {

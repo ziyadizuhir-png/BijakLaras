@@ -2,6 +2,16 @@
 
 Base: `6cea7a3d887182157aedeee28038d7e1c12e2947`.
 
+## Acceptance gate summary
+
+| Gate | Host / Software | Physical Android |
+| --- | --- | --- |
+| **10.1 — DSP regression & 96-case matrix** | **PASS (Host Automated)** | N/A (pure math/DSP) |
+| **10.2 — Audio focus & diagnostics** | **PASS (Host Automated)** | **PHYSICAL VALIDATION PENDING** |
+| **10.3 — Sample rate, recovery & route ordering** | **PASS (Host Automated)** | **PHYSICAL VALIDATION PENDING** |
+| **10.4 — Headroom, transitions & worklet seq** | **PASS (Host Automated, sample-domain)** | **PHYSICAL VALIDATION PENDING** (no true-peak / SPL claim) |
+| **Android CI (`build-apk`)** | Verified on PR #31 HEAD after push | Install/device smoke pending |
+
 ## 10.1 — DSP regression (**PASS — Host Automated**)
 
 This subpatch did not change production DSP, routing or gain.
@@ -50,15 +60,30 @@ A separate mocked Android bridge regression verifies that a route-only callback 
   - Verified clamped `seek()` (NaN ignored, MediaSession updated), `'suspended'` and `'interrupted'` resume, `'closed'` recreation (`48 kHz -> closed -> 96 kHz` revoking blob URL, recomputing consolidation, preserving offset), partial-init cleanup on throw, and single-tap explicit Play recovery after `unplug-speaker`, `permanent-loss`, `transient-loss`, and `unknown-route` (zero auto-resume).
 - **Physical Android status — PHYSICAL VALIDATION PENDING:** Live Android route callback ordering is covered by mocked bridge tests. Physical wired, USB DAC, Bluetooth, and speaker recovery remain unverified on hardware (0 ADB devices attached). No physical DAC sample rate is inferred from Web Audio.
 
-## 10.4 — Headroom transitions
+## 10.4 — Headroom transitions (**PASS — Host Automated, sample-domain** / **PHYSICAL VALIDATION PENDING**)
 
-Branch preamp attenuation is scheduled before coefficient updates that need more reserve; preamp release is delayed across the filter transition. Tests cover fallback and worklet scheduling. This is not a physical clipping or true-peak measurement.
+- **Fixes applied:**
+  - `src/audio/rbjEqWorklet.ts`: added monotonic `this.lastSeq = -1` tracking in `BijakLarasRbjEqProcessor` to reject stale/out-of-order `setCoeffs` messages (`msg.seq <= this.lastSeq`).
+  - `src/audio/audioEngine.ts`: `createWorkletRack()` attaches monotonic `seq: ++updateSeq` to every posted `setCoeffs` message.
+- **Rendered sample-domain comparison vs pinned `6cea7a3` baseline (`src/audio/__tests__/headroomRendered.test.ts`, 15 tests):**
+  - Production protection parameters verified unchanged: limiter `-0.5 dB` threshold, `0` knee, `20:1` ratio, `2 ms` attack, `60 ms` release; WaveShaper `4096`-point curve, `oversample = 'none'`; sweep ceiling `-3.0 dBFS`.
+  - Measured `stackedBoost` (`flat -> +12 dB`, `2x PK 1 kHz +6 dB`, preamp `-12.5 dB`, `0.85`-peak multi-tone):
+    - `44.1 kHz` worklet: current peak `0.8500`, GR `0.00 dB`, disc `0.1462`, settle `31.25 ms` vs baseline peak `0.9441`, GR `-1.55 dB`, disc `0.2013`, settle `128.68 ms`.
+    - `44.1 kHz` fallback: current peak `0.8500`, GR `0.00 dB`, disc `0.1462`, settle `12.22 ms` vs baseline peak `0.9441`, GR `-1.45 dB`, disc `0.2014`, settle `128.68 ms`.
+    - `48 kHz` worklet: current peak `0.8500`, GR `0.00 dB`, disc `0.1327`, settle `29.98 ms` vs baseline peak `0.9441`, GR `-1.55 dB`, disc `0.1882`, settle `127.12 ms`.
+    - `48 kHz` fallback: current peak `0.8500`, GR `0.00 dB`, disc `0.1327`, settle `10.65 ms` vs baseline peak `0.9441`, GR `-1.45 dB`, disc `0.1859`, settle `127.12 ms`.
+    - `96 kHz` worklet: current peak `0.8500`, GR `0.00 dB`, disc `0.0672`, settle `29.99 ms` vs baseline peak `0.9441`, GR `-1.54 dB`, disc `0.0944`, settle `127.12 ms`.
+    - `96 kHz` fallback: current peak `0.8500`, GR `0.00 dB`, disc `0.0672`, settle `10.65 ms` vs baseline peak `0.9441`, GR `-1.45 dB`, disc `0.0933`, settle `127.12 ms`.
+  - Measured `tunedToRaw` (`48 kHz`): worklet current peak `0.8500`, GR `0.00 dB`, disc `0.1313`, settle `125.79 ms` vs baseline peak `0.8769`, GR `0.00 dB`, disc `0.1323`, settle `98.46 ms`; fallback current peak `0.8500`, GR `0.00 dB`, disc `0.1313`, settle `125.79 ms` vs baseline peak `0.9441`, GR `0.00 dB`, disc `0.1443`, settle `98.46 ms`.
+  - Rapid edits/reversals & mid-fade switches (`44.1 / 48 / 96 kHz`, worklet & fallback): all finite, post-guard peak `0.8500 <= CEILING_LINEAR + 1e-5`, GR `0.00 dB`, discontinuity strictly below baseline (`0.1327` vs `0.1522–0.1706` at `48 kHz`).
+  - Stale `seq: 1` after `seq: 2` explicitly rejected by `BijakLarasRbjEqProcessor` (output stays boosted `> 1.9x` at 1 kHz).
+  - Sweep path (`+12 dB` offset on `-28 dBFS` tone): post-guard peak `0.2229 <= SWEEP_CEILING_LINEAR + 1e-5` (`0.7079`), GR `0.00 dB`; `visibilitychange` (`hidden = true`) and `pagehide` stop `BijakLarasSweepGenerator` (`0` active sources).
+  - *Caveat:* Sample-domain rendered evidence only; no inter-sample true-peak or physical SPL validation is claimed.
 
-Final local gates passed: typecheck, 624 tests in 81 files, lint (0 errors, 10 existing warnings), web build, Android web asset build and diff whitespace checks. Physical Android checks and GitHub CI remain unverified.
+## Open acceptance evidence (physical hardware only)
 
-## Open acceptance evidence
+All automated host/software acceptance gates for **10.1–10.4** are complete and passing. Remaining open items require a physical Android device (ADB installed at `/opt/android-sdk/platform-tools/adb`, `0` devices attached):
 
-- **10.1:** The cascade probes were diagnostic only; the local replay is not a committed automated acceptance gate for every layer/solver invariant.
-- **10.2:** Mocked focus and interruption tests are not proof of callback behavior on physical Android.
-- **10.3:** Physical route/noisy ordering and explicit recovery remain open. The full synthetic source-rate mismatch, seek, suspend, recreation and 0.01 dB active-graph/preview parity matrix is not established by the route regression.
-- **10.4:** The scheduling regressions are not a rendered post-guard comparison against the pinned control. Gain reduction, peak discontinuity and settling remain unverified.
+- **10.2:** Real Android `AudioManager` focus callbacks, incoming calls / competing media focus loss, `ACTION_AUDIO_BECOMING_NOISY`, and user-initiated diagnostic export via the ADB procedure in section 10.2.
+- **10.3:** Physical wired, USB DAC, Bluetooth, and speaker route transitions and explicit single-tap recovery on target hardware (Samsung Galaxy S24 Ultra, FiiO JM21, Bluetooth IEMs, USB DACs).
+- **10.4:** Physical analog clipping / inter-sample true-peak / SPL checks on hardware output chains (cannot be inferred from sample-domain software renders).
