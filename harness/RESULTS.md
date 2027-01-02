@@ -236,3 +236,6 @@ After #19, both 32 kHz regression cases failed first. Direct complex scan post-p
 
 ## Patch 9.2 — Astra
 After #20, 471/471, typecheck, PWA, Android web build and cap sync passed. Browser executable missing. Verify final Android run on #18. Next 9.3 persistence recovery, separate scope. Check PR and squash SHA on origin before continuing. Keep main pending owner approval.
+
+## Patch 9.3 — Astra
+478/478 tests in 76 files; clean npm ci, typecheck, PWA build and cap sync passed. Bounded retries, missing-row detection, partial batch recovery and atomic rollback; see STAGE-9.3-PERSISTENCE.md. Next 9.4. Check PR and squash SHA on origin before continuing. Keep main pending owner approval.

@@ -869,3 +869,13 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     expect(legacyParsed.backup.data.iems[0]!.draftLayerB[0]!.tunedBaseDbAtFc).toBeUndefined();
   });
 });
+
+it('rolls back a confirmation with reset when the IEM disappeared before the transaction', async () => {
+  const db = openFreshDb('missing-reset-iem');
+  const sess = makeSessionRecord('sess-orphan', 'missing');
+  await expect(saveConfirmedSessionTx(sess, {
+    resetIemId: 'missing', resetDraftLayerA: DEFAULT_LAYER_A,
+  }, db)).rejects.toThrow('IEM record is no longer available');
+  expect(await db.sessions.count()).toBe(0);
+  expect(await db.iems.count()).toBe(0);
+});

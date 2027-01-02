@@ -102,10 +102,107 @@ it.each([
   expect(notifyBlocked).toHaveBeenCalledOnce();
   expect(store().state.errorMessage).toContain('IndexedDB write failed');
 
-  expect(await runServiceWorkerUpdate({ flush: store().flushPendingWrites, skipWaiting, notifyBlocked })).toBe('activated');
+  await act(async () => {
+    expect(await runServiceWorkerUpdate({ flush: store().flushPendingWrites, skipWaiting, notifyBlocked })).toBe('activated');
+  });
   expect(update).toHaveBeenCalledTimes(2);
   const persisted = await db.iems.get(id);
   if (kind === 'draft') expect(persisted?.draftLayerA.bass).toBe(newer ? 3 : 2);
   else expect(persisted?.listeningTrimDb).toBe(store().state.activeIem.listeningTrimDb);
   expect(skipWaiting).toHaveBeenCalledOnce();
+});
+
+it.each(['draft', 'trim'] as const)('automatically retries the latest %s after a transient failure', async (kind) => {
+  const { db, id, store } = await mountStore();
+  const update = vi.spyOn(db.iems, 'update').mockImplementationOnce(() =>
+    Dexie.Promise.reject(new Error('Temporary storage failure')));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  Object.assign(window, { setTimeout, clearTimeout });
+  await act(() => {
+    if (kind === 'draft') store().setLayerAField('bass', 2);
+    else store().setMasterVolumeNorm(0.5);
+  });
+  await act(async () => {
+    await expect(store().flushPendingWrites()).rejects.toThrow('Temporary storage failure');
+  });
+  expect(store().state.errorMessage).toContain('Temporary storage failure');
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  await vi.waitFor(async () => {
+    await act(async () => {
+      const record = await db.iems.get(id);
+      if (kind === 'draft') expect(record?.draftLayerA.bass).toBe(2);
+      else expect(record?.listeningTrimDb).toBe(store().state.activeIem.listeningTrimDb);
+    });
+    expect(store().state.errorMessage).toBeNull();
+  });
+  expect(update).toHaveBeenCalledTimes(2);
+});
+
+it('bounds automatic retries and retains edits for an explicit flush after recovery', async () => {
+  const { db, id, store } = await mountStore();
+  const originalUpdate = db.iems.update.bind(db.iems);
+  const update = vi.spyOn(db.iems, 'update').mockImplementation(() =>
+    Dexie.Promise.reject(new Error('Storage unavailable')));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  Object.assign(window, { setTimeout, clearTimeout });
+  await act(() => store().setLayerAField('bass', 3));
+  await act(async () => {
+    await expect(store().flushPendingWrites()).rejects.toThrow('Storage unavailable');
+  });
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  expect(update).toHaveBeenCalledTimes(3);
+  expect(store().state.errorMessage).toContain('Storage unavailable');
+  expect((await db.iems.get(id))?.draftLayerA.bass).toBe(0);
+  update.mockImplementation(originalUpdate);
+  await act(async () => store().flushPendingWrites());
+  expect((await db.iems.get(id))?.draftLayerA.bass).toBe(3);
+  expect(store().state.errorMessage).toBeNull();
+});
+
+it.each(['draft', 'trim'] as const)('does not acknowledge a missing IEM as a saved %s', async (kind) => {
+  const { db, id, store } = await mountStore();
+  const record = (await db.iems.get(id))!;
+  await act(() => {
+    if (kind === 'draft') store().setLayerAField('bass', 2);
+    else store().setMasterVolumeNorm(0.5);
+  });
+  await db.iems.delete(id);
+  const skipWaiting = vi.fn(async () => {});
+  await act(async () => {
+    expect(await runServiceWorkerUpdate({ flush: store().flushPendingWrites, skipWaiting, notifyBlocked: vi.fn() })).toBe('blocked');
+  });
+  expect(skipWaiting).not.toHaveBeenCalled();
+  expect(await db.iems.get(id)).toBeUndefined();
+  // Simulate storage recovery; never recreate a deleted profile from a partial patch.
+  await db.iems.put(record);
+  await act(async () => store().flushPendingWrites());
+  const recovered = await db.iems.get(id);
+  if (kind === 'draft') expect(recovered?.draftLayerA.bass).toBe(2);
+  else expect(recovered?.listeningTrimDb).toBe(store().state.activeIem.listeningTrimDb);
+});
+
+it('retries only the failed part of a batch without replaying the saved trim', async () => {
+  const { db, id, store } = await mountStore();
+  const update = vi.spyOn(db.iems, 'update').mockImplementationOnce(() =>
+    Dexie.Promise.reject(new Error('Draft unavailable')));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  Object.assign(window, { setTimeout, clearTimeout });
+  const before = (await db.iems.get(id))!;
+  await act(() => {
+    store().setLayerAField('bass', 2);
+    store().setMasterVolumeNorm(0.5);
+  });
+  await act(async () => {
+    await expect(store().flushPendingWrites()).rejects.toThrow('Draft unavailable');
+  });
+  expect(update).toHaveBeenCalledTimes(2);
+  const partial = await db.iems.get(id);
+  expect(partial?.draftLayerA).toEqual(before.draftLayerA);
+  expect(partial?.listeningTrimDb).toBe(store().state.activeIem.listeningTrimDb);
+  // A newer draft replaces the failed snapshot and the successful trim is not replayed.
+  await act(() => store().setLayerAField('bass', 4));
+  await act(async () => store().flushPendingWrites());
+  expect(update).toHaveBeenCalledTimes(3);
+  expect((await db.iems.get(id))?.draftLayerA.bass).toBe(4);
+  expect((await db.iems.get(id))?.listeningTrimDb).toBe(partial?.listeningTrimDb);
 });

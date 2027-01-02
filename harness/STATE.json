@@ -179,10 +179,11 @@
     "Stage 5: graph-init race fixed red-first; 4 controls enlarged to 44px. I-003 (bundle) left with no measured start-up evidence; focus return found no defect."
   ],
   "integration_head_source": "Resolve refs/heads/maintenance/harness-v1 on origin; this file cannot embed its own squash SHA.",
-  "current_patch": "9.2",
+  "current_patch": "9.3",
   "patches9": {
     "9.0": "467/467, typecheck and PWA build passed. See STAGE-9-RESEARCH.md. Next 9.1.",
     "9.1": "After #19, both 32 kHz regression cases failed first. Direct complex scan post-preamp +0.233 → −0.567 and +0.098 → −0.502 dB. 469/469 tests, typecheck, PWA and Android web builds passed. Next 9.2.",
-    "9.2": "After #20, 471/471, typecheck, PWA, Android web build and cap sync passed. Browser executable missing. Verify final Android run on #18. Next 9.3 persistence recovery, separate scope."
+    "9.2": "After #20, 471/471, typecheck, PWA, Android web build and cap sync passed. Browser executable missing. Verify final Android run on #18. Next 9.3 persistence recovery, separate scope.",
+    "9.3": "478/478 tests in 76 files; clean npm ci, typecheck, PWA build and cap sync passed. Bounded retries, missing-row detection, partial batch recovery and atomic rollback; see STAGE-9.3-PERSISTENCE.md. Next 9.4."
   }
 }

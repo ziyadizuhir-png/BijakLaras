@@ -37,9 +37,9 @@ function BijakLarasContent() {
       },
       onAppBackground: () => {
         stopSweep();
-        void flushPendingWrites().finally(() => {
+        void flushPendingWrites().then(() => {
           void mirrorDatabaseToNativeStorage();
-        });
+        }).catch(() => { /* The store reports failed writes and retains pending edits. */ });
       },
     });
   }, [setActiveSheet, setActiveTab, stopSweep, flushPendingWrites]);

@@ -240,3 +240,6 @@ Fixed the two overlapping-filter cases from STAGE-9-RESEARCH.md. At 32 kHz, vary
 
 ### 9.2 — S6-03 clarified
 readExports verifies internally serialized PEQ. No arbitrary TXT/Poweramp importer was found in that path. Keep Q unchanged and explain slope S in both locales. Fixed the diagnostic sampling error for a 15840 Hz HSC, +10 dB Q10 at 32 kHz. Fixed-slope mismatch estimated 17.988 → 19.331 dB vs 19.337 dB on a 0.4 Hz grid. This measures the effect of replacing Q, not the error of the exported preset. Actual external player support remains unverified.
+
+### 9.3 — write recovery
+Fixed silent acknowledgment of deleted/missing IEM rows, failure to retry transient autosave errors, and native background mirroring after failed flush. Two automatic retries (1s/2s) preserve the newest in-memory queued edit and do not replay already committed trim/draft updates. Persistent storage failure and abrupt OS process death remain real limitations. See STAGE-9.3-PERSISTENCE.md.
