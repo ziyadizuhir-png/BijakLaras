@@ -97,11 +97,14 @@ Semakan digital boleh membandingkan respons stereo dan preamp dengan jangkaan. B
 
 ```bash
 npm ci
+npm run lint
 npm run typecheck
 npm test
 npm run build
 npm run build:android
 ```
+
+`npm run lint` menjalankan ESLint (konfigurasi rata dalam `eslint.config.js`) dengan peraturan TypeScript, React Hooks dan React Refresh. Peraturan menumpu kepada ketepatan — `rules-of-hooks`, `exhaustive-deps`, pemboleh ubah tidak digunakan dan `no-explicit-any` — tanpa peraturan gaya, supaya kod sedia ada tidak ditulis semula. Fail ujian dikecualikan daripada `no-explicit-any` kerana ujian sandaran sengaja membina bentuk data yang salah untuk membuktikan penghurai menolaknya.
 
 `build:android` membina aset web untuk Android. Jalankan `npm run cap:sync` untuk membina aset dan menyegerakkan projek, kemudian `npm run cap:android` untuk membuka Android Studio. [Workflow Android](.github/workflows/android-apk.yml) membina APK dan menyemak identiti pakej serta sijil.
 

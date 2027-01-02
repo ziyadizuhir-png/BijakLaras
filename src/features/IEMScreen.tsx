@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { IEMRecord } from '../db/index.ts';
+import type { IEMRecord, SessionRecord } from '../db/index.ts';
 import { useAppStore, type NewIemWizardPreset } from '../store/appStore.tsx';
 import { useI18n } from '../i18n/index.tsx';
 import { SoundprintAppIcon } from '../components/SoundprintMark.tsx';
@@ -36,7 +36,7 @@ export function IEMScreen() {
   }, [newIemWizardPreset, clearNewIemWizardPreset]);
 
   const sessionsByIem = useMemo(() => {
-    const map = new Map<string, typeof state.sessions>();
+    const map = new Map<string, SessionRecord[]>();
     for (const s of state.sessions) {
       const list = map.get(s.iemId) ?? [];
       list.push(s);

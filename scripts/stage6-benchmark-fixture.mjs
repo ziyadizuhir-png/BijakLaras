@@ -20,7 +20,7 @@ try {
 
   const now = 1_700_000_000_000;
   const iems = [];
-  for (const [index, rigType] of ['BK-5128', 'IEC-711'].entries()) {
+  for (const rigType of ['BK-5128', 'IEC-711']) {
     for (let variant = 0; variant < 3; variant++) {
       const freqs = createLogGrid();
       const spl = new Float64Array(freqs.length);
