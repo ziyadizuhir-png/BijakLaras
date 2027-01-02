@@ -107,3 +107,27 @@ it('does not unlock the tuned path when an overlapping sweep grant completes', a
   expect(start).toHaveBeenCalledOnce();
   expect(release).not.toHaveBeenCalled();
 });
+
+it('keeps shared audio and storage callbacks stable through unrelated tuning updates', async () => {
+  const dispose = vi.spyOn(BijakLarasAudioEngine.prototype, 'dispose');
+  const setListener = vi.spyOn(BijakLarasAudioEngine.prototype, 'setExternalPlaybackListener');
+  const store = await mountStore();
+  const before = store();
+  const subscriptionCount = vi.mocked(native.subscribeNativeAudioGuard).mock.calls.length;
+  const listenerCount = setListener.mock.calls.length;
+
+  await act(() => {
+    store().setLayerAField('bass', 2);
+    store().setMasterVolumeNorm(0.5);
+  });
+
+  expect(store().state.layerA.bass).toBe(2);
+  expect(store().state.masterVolumeNorm).toBe(0.5);
+  expect(store().flushPendingWrites).toBe(before.flushPendingWrites);
+  expect(store().pauseMusic).toBe(before.pauseMusic);
+  expect(store().stopSweep).toBe(before.stopSweep);
+  expect(store().captureActivePEQ).toBe(before.captureActivePEQ);
+  expect(vi.mocked(native.subscribeNativeAudioGuard)).toHaveBeenCalledTimes(subscriptionCount);
+  expect(setListener).toHaveBeenCalledTimes(listenerCount);
+  expect(dispose).not.toHaveBeenCalled();
+});
