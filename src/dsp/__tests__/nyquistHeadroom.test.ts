@@ -4,15 +4,19 @@ import { createLogGrid } from '../grid.ts';
 import type { PEQFilter } from '../../types/index.ts';
 
 // Evaluate H(e^jw) directly, independently of the half-angle evaluator and search grid.
-function scanPeak(filter: PEQFilter, rate: number): number {
-  const { b0, b1, b2, a0, a1, a2 } = biquadCoeffs(filter, rate);
+function scanPeak(filter: PEQFilter, rate: number, second?: PEQFilter): number {
+  const sections = (second ? [filter, second] : [filter]).map(f => biquadCoeffs(f, rate));
   const power = (x: number, y: number, z: number, w: number) =>
     (x + y * Math.cos(w) + z * Math.cos(2 * w)) ** 2 +
     (y * Math.sin(w) + z * Math.sin(2 * w)) ** 2;
   let max = -Infinity;
   for (let i = 0; i <= 50000; i++) {
     const w = Math.PI * i / 50000;
-    max = Math.max(max, 10 * Math.log10(power(b0, b1, b2, w) / power(a0, a1, a2, w)));
+    let db = 0;
+    for (const { b0, b1, b2, a0, a1, a2 } of sections) {
+      db += 10 * Math.log10(power(b0, b1, b2, w) / power(a0, a1, a2, w));
+    }
+    max = Math.max(max, db);
   }
   return max;
 }
@@ -33,4 +37,16 @@ it.each([[15836, -10], [20000, 12]])('contains the 32 kHz Q10 low shelf at %i Hz
   const postPreamp = scanPeak(shelf, rate) + preamp;
   expect(postPreamp).toBeLessThanOrEqual(-0.499);
   expect(postPreamp).toBeGreaterThanOrEqual(-0.601);
+});
+
+it.each([
+  { type: 'PK', q: 10, fc: 15836 },
+  { type: 'HSC', q: 1, fc: 15756 },
+] as const)('finds the combined $type and PK peak between grid points', ({ type, q, fc }) => {
+  const first: PEQFilter = { id: 'a', type, fc: 15840, gain: 10, q, enabled: true };
+  const second: PEQFilter = { ...first, id: 'b', type: 'PK', fc, q: 10 };
+  const preamp = computeFilterChainAutoPreamp([first, second], createLogGrid(), 32000);
+  const residual = scanPeak(first, 32000, second) + preamp;
+  expect(residual).toBeLessThanOrEqual(-0.499);
+  expect(residual).toBeGreaterThanOrEqual(-0.605);
 });

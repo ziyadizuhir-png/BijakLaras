@@ -230,3 +230,6 @@ Linux, Node 24.24.0, npm 11.21.3, JDK 21. Clean install, typecheck and all 467 t
 
 ## Patch 9.0 — Astra
 467/467, typecheck and PWA build passed. See STAGE-9-RESEARCH.md. Next 9.1. Check PR and squash SHA on origin before continuing. Keep main pending owner approval.
+
+## Patch 9.1 — Astra
+After #19, both 32 kHz regression cases failed first. Direct complex scan post-preamp +0.233 → −0.567 and +0.098 → −0.502 dB. 469/469 tests, typecheck, PWA and Android web builds passed. Next 9.2. Check PR and squash SHA on origin before continuing. Keep main pending owner approval.

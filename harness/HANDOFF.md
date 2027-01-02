@@ -148,3 +148,6 @@ Clean checkout `2d3df48`: npm ci, typecheck, 419 tests in 72 files, and PWA/Andr
 Stage 5 (DeepSeek V4 Pro): fetch `origin/maintenance/harness-v1` and verify it includes squash PR #12. Measure worklet readiness, the 44 px touch-target requirement at 360×640 and keyboard focus return, and bundle/launch performance with offline precache parity before changing them. Keep real-device and signed APK validation for later stages; triage unchanged dependency findings separately. Do not revisit resolved Stage 4 audit items without new evidence.
 ## Patch 9.0 — Astra
 467/467, typecheck and PWA build passed. See STAGE-9-RESEARCH.md. Next 9.1. Check PR and squash SHA on origin before continuing. Keep main pending owner approval.
+
+## Patch 9.1 — Astra
+After #19, both 32 kHz regression cases failed first. Direct complex scan post-preamp +0.233 → −0.567 and +0.098 → −0.502 dB. 469/469 tests, typecheck, PWA and Android web builds passed. Next 9.2. Check PR and squash SHA on origin before continuing. Keep main pending owner approval.
