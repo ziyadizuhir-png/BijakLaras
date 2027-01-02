@@ -9,4 +9,6 @@ Base: `6cea7a3d887182157aedeee28038d7e1c12e2947`. No production DSP, routing or 
 
 A separate mocked Android bridge regression verifies that a route-only callback neither releases nor re-requests an existing focus grant and does not invoke interruption handlers. Typecheck and 126 focused tests passed after this addition. This does not prove physical route behavior.
 
-This is a host checkpoint, not completion of Batch 10A. Physical Android route recovery, post-guard transition measurements and the remaining roadmap gates are not established by these runs.
+## 10.2 — Focus and interruption
+
+Pending Play is tied to its focus generation. Replacement invalidates an earlier pending start, and a stale sweep grant no longer takes ownership of the rack. Typecheck and the combined focused run passed (29 tests across 5 files). These are host tests, not Android device results.
