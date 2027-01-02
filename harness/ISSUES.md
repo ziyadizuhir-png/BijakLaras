@@ -243,3 +243,6 @@ readExports verifies internally serialized PEQ. No arbitrary TXT/Poweramp import
 
 ### 9.3 — write recovery
 Fixed silent acknowledgment of deleted/missing IEM rows, failure to retry transient autosave errors, and native background mirroring after failed flush. Two automatic retries (1s/2s) preserve the newest in-memory queued edit and do not replay already committed trim/draft updates. Persistent storage failure and abrupt OS process death remain real limitations. See STAGE-9.3-PERSISTENCE.md.
+
+### 9.4 — S6-04 resolved for current audit
+Dependency audit now reports 0 full and 0 production findings. Pin Vitest 4.1.12 and scope glob 15.0.21 to Workbox; no runtime package changes. Tests, both web builds and precache parity pass. The scoped override crosses Workbox's glob major range and requires rechecking on future Workbox updates. See STAGE-9.4-SECURITY.md for advisories and verification.
