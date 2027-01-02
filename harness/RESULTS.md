@@ -252,3 +252,15 @@ After #20, 471/471, typecheck, PWA, Android web build and cap sync passed. Brows
 - Rejected (measured): gating sheets to mount only when open (~340 ms first open), splitting the two screens (~330 ms first switch).
 - PR #24 merged into maintenance/harness-v1 at ecdd10b46a0fcbd241a6b5f194788ededf787943. Final PR #18 (into main) now points at this head.
 - STOP after Patch 9.5. Full record: harness/9.5/MEASUREMENTS-AFTER.md.
+
+## Patch 9.6 — ChatGPT (code quality and regression)
+
+- Established the first lint gate for this repo: flat `eslint.config.js` (ESLint 10, typescript-eslint 8, react-hooks 7, react-refresh 0.5) plus `npm run lint`. Rules are correctness-only — `rules-of-hooks`, `exhaustive-deps`, `no-unused-vars`, `no-explicit-any` — with no stylistic rules, so no working code was reformatted. `no-explicit-any` is off for test files only, because the backup stress tests deliberately build wrong-typed payloads to prove the parser rejects them; the exception is documented in the config.
+- **Proven async defect fixed.** `loadAudioFile` started `persistReferenceTrack(file, null)` and attached a rejection handler only on the branch that had a decoded buffer. The stale-sequence guard and the no-buffer branch left it unhandled, so a failing native write escaped as an unhandled rejection with no user-visible signal and no diagnostics entry. The handler now attaches immediately and reports through `reportStorageError` on every path.
+- Latent hook defects fixed: `captureActivePEQ` added to the value memo deps (it is `useCallback(..., [])`, so behaviour-neutral today and correct going forward) and `setSaveAsNeutralChoice` added to the `ConfirmPreviewSheet` effect deps (a `useState` setter, likewise stable).
+- Dead code removed: `let x = <init>` initializers in `audioEngine.ts` (2 sites) and `consolidator.ts` (3 variables) that every branch of an exhaustive if/else overwrites, plus one in `usePwaStatus.ts`; unused loop index in `scripts/stage6-benchmark-fixture.mjs`. `IEMScreen.tsx` now types its sessions map as `SessionRecord[]` instead of `typeof state.sessions`.
+- Regression test: `src/store/__tests__/referenceTrackPersist.test.ts` drives the no-buffer path with a rejecting native write and asserts the failure reaches `errorMessage`. Confirmed it fails without the fix and passes with it.
+- Validation on a clean `npm ci`: lint 0 errors / 10 `react-refresh/only-export-components` warnings, typecheck pass, **479 tests in 77 files** (baseline 478 / 76), audit 0 vulnerabilities, build `index-Dz3GEPWT.js` 755.38 kB (gzip 233.89 kB — unchanged from 9.5), precache 20 entries, `cap:sync` pass.
+- PR #26 squash-merged into `maintenance/harness-v1` at `f1435e7c85353533fa8212fef159b30c3c81edc1`. PR #18's `build-apk` workflow succeeded at that head; PR #18 remains open, clean and owner-gated for `main`.
+- Not verified: Android on-device behaviour (no JDK, Android SDK or device on this host).
+- STOP after Patch 9.6. Next: Patch 9.7 (GPT-6.2 Sol High).
