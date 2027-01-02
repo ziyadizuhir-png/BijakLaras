@@ -43,16 +43,20 @@ Stage 1 recorded observations only. No product code was changed in Stage 1 or 2.
 - Candidate fix direction: preserve provenance (e.g. keep a `legacyJm1` flag written
   during upgrade) rather than relying on a coincidental marker.
 
-## I-003 — Single 824 kB entry chunk
+## I-003 — Single large entry chunk
 
-- Status: OBSERVED
+- Status: FIXED (Patch 9.5, PR #24, merged ecdd10b)
 - Priority: P3
 - Area: build output
-- Evidence: `dist/assets/index-*.js` = 824.0 kB raw / 247–253 kB gzip, rollup warning
+- Evidence: `dist/assets/index-*.js` was 824–850 kB raw / 247–255 kB gzip, rollup warning
   `>500 kB`. Start-up on this host: DCL 690 ms median, 5 requests, 265 kB transferred.
-- Policy: not a defect. Only worth acting on in Stage 5 with a measured before/after
-  start-up improvement and no change in first-paint behaviour or offline precache
-  correctness.
+- Resolution: split the three bottom sheets (ConfirmPreview, Peak and Dip, Settings)
+  into lazy chunks while keeping them always-mounted. Entry 849.73 -> 755.35 kB
+  (gzip 255.41 -> 233.85 kB); DCL 630.5 -> 591 ms, FCP 758 -> 678 ms; no first-open or
+  first-switch regression; 20 precache entries incl. all sheet chunks (offline
+  verified). Gating sheets to mount only when open, and splitting the two screens, were
+  both measured and rejected (each caused a ~330 ms first-interaction regression). Full
+  before/after in `harness/9.5/MEASUREMENTS-AFTER.md`.
 
 ## I-004 — Lint/static analysis is absent
 
