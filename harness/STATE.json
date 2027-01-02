@@ -4,9 +4,9 @@
   "base_ref": "main",
   "integration_branch": "maintenance/harness-v1",
   "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
-  "current_stage": 8,
-  "stage_owner_model": "ChatGPT (owner-requested takeover)",
-  "stage_status": "stage_8_local_passed_verify_final_pr_on_origin",
+  "current_stage": 9,
+  "stage_owner_model": "Astra",
+  "stage_status": "local_passed_verify_merge_on_origin",
   "stages": [
     {
       "id": 1,
@@ -178,5 +178,9 @@
     "Stage 3: every fix was red-first against the integration head; two existing assertions were updated because they encoded the JM-1 provenance bug (S3-13), not to make patches pass.",
     "Stage 5: graph-init race fixed red-first; 4 controls enlarged to 44px. I-003 (bundle) left with no measured start-up evidence; focus return found no defect."
   ],
-  "integration_head_source": "Resolve refs/heads/maintenance/harness-v1 on origin; this file cannot embed its own squash SHA."
+  "integration_head_source": "Resolve refs/heads/maintenance/harness-v1 on origin; this file cannot embed its own squash SHA.",
+  "current_patch": "9.0",
+  "patches9": {
+    "9.0": "467/467, typecheck and PWA build passed. See STAGE-9-RESEARCH.md. Next 9.1."
+  }
 }

@@ -227,3 +227,6 @@ Linux, Node 24.24.0, npm 11.21.3, JDK 21. Clean install, typecheck and all 467 t
 - Android Vite build and Capacitor sync passed. The Android entry chunk was 847.30 kB (254.60 kB gzip). The >500 kB warning remains. No startup improvement claimed.
 - npm audit --omit=dev reported zero findings. Full audit reported 2 critical and 5 moderate in development tooling. Track S6-04 separately and validate upgrades before changing the lockfile.
 - S6-03 remains a compatibility decision for imported shelf Q values. Retain old presets. Test imported high-Q shelves and external players separately.
+
+## Patch 9.0 — Astra
+467/467, typecheck and PWA build passed. See STAGE-9-RESEARCH.md. Next 9.1. Check PR and squash SHA on origin before continuing. Keep main pending owner approval.
