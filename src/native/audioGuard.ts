@@ -119,10 +119,12 @@ export function subscribeNativeAudioGuard(listeners: AudioGuardListeners): () =>
   }
 
   let disposed = false;
+  let receivedLiveRoute = false;
   const handles: PluginListenerHandle[] = [];
 
   void getNativeAudioRoute().then((initial) => {
-    if (!disposed && initial) {
+    // The initial snapshot is only a fallback until this subscription sees a live route.
+    if (!disposed && !receivedLiveRoute && initial) {
       listeners.onRouteChanged(initial);
     }
   });
@@ -161,7 +163,10 @@ export function subscribeNativeAudioGuard(listeners: AudioGuardListeners): () =>
     .catch(error => recordDiagnostic('focus.bridge_error', { reason: 'subscribe', kind: errorKind(error) }));
 
   void AudioGuard.addListener('audioRouteChanged', (route) => {
-    if (!disposed && route) { recordDiagnostic('route.changed', { route: route.route, sdk: route.sdk }); listeners.onRouteChanged(route); }
+    if (disposed || !route) return;
+    receivedLiveRoute = true;
+    recordDiagnostic('route.changed', { route: route.route, sdk: route.sdk });
+    listeners.onRouteChanged(route);
   })
     .then((h) => {
       if (disposed) void h.remove();

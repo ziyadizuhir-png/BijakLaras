@@ -12,3 +12,7 @@ A separate mocked Android bridge regression verifies that a route-only callback 
 ## 10.2 — Focus and interruption
 
 Pending Play is tied to its focus generation. Replacement invalidates an earlier pending start, and a stale sweep grant no longer takes ownership of the rack. Typecheck and the combined focused run passed (29 tests across 5 files). These are host tests, not Android device results.
+
+## 10.3 — Route recovery
+
+A live Android route callback now takes precedence over a delayed initial snapshot. The mocked bridge checks callback ordering. Physical wired, USB, Bluetooth and speaker recovery remain unverified because this host has no Android device tooling. No DAC rate is inferred from the Web Audio context rate.

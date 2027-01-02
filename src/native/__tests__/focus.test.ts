@@ -58,6 +58,48 @@ it('rejects late grants, denials and plugin errors without caching them', async 
   expect(await requestNativeAudioFocus()).toBe(true);
 });
 
+const routeTypes = ['wired', 'usb', 'bluetooth', 'speaker', 'unknown'] as const;
+
+it.each(routeTypes)('keeps a live %s route ahead of a delayed initial response', async (routeType) => {
+  const route = { route: routeType, label: routeType, isSpeaker: routeType === 'speaker', isBluetooth: routeType === 'bluetooth' };
+  const initial = { route: 'wired', label: 'Old headphones', isSpeaker: false, isBluetooth: false };
+  let resolveInitial!: (value: typeof initial) => void;
+  const pending = new Promise<typeof initial>((resolve) => { resolveInitial = resolve; });
+  mock.getAudioRoute.mockReturnValueOnce(pending);
+  const onRouteChanged = vi.fn();
+  const onBecomingNoisy = vi.fn();
+  const onAudioFocusLost = vi.fn();
+  const dispose = subscribeNativeAudioGuard({ onRouteChanged, onBecomingNoisy, onAudioFocusLost });
+  try {
+    mock.addListener.mock.calls.find(([event]) => event === 'audioRouteChanged')![1](route);
+    resolveInitial(initial);
+    await pending;
+    await Promise.resolve();
+    expect(onRouteChanged).toHaveBeenCalledExactlyOnceWith(route);
+    expect(onBecomingNoisy).not.toHaveBeenCalled();
+    expect(onAudioFocusLost).not.toHaveBeenCalled();
+    expect(mock.requestAudioFocus).not.toHaveBeenCalled();
+    expect(mock.abandonAudioFocus).not.toHaveBeenCalled();
+  } finally {
+    dispose();
+  }
+});
+
+it.each(routeTypes)('publishes the initial %s route when no live callback arrives', async (routeType) => {
+  const route = { route: routeType, label: routeType, isSpeaker: routeType === 'speaker', isBluetooth: routeType === 'bluetooth' };
+  const pending = Promise.resolve(route);
+  mock.getAudioRoute.mockReturnValueOnce(pending);
+  const onRouteChanged = vi.fn();
+  const dispose = subscribeNativeAudioGuard({ onRouteChanged, onBecomingNoisy: vi.fn(), onAudioFocusLost: vi.fn() });
+  try {
+    await pending;
+    await Promise.resolve();
+    expect(onRouteChanged).toHaveBeenCalledExactlyOnceWith(route);
+  } finally {
+    dispose();
+  }
+});
+
 it('leaves the current focus grant intact on a route-only callback', async () => {
   mock.getAudioRoute.mockResolvedValue(null);
   mock.requestAudioFocus.mockResolvedValue({ granted: true });
