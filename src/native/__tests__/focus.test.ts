@@ -58,6 +58,28 @@ it('rejects late grants, denials and plugin errors without caching them', async 
   expect(await requestNativeAudioFocus()).toBe(true);
 });
 
+it('leaves the current focus grant intact on a route-only callback', async () => {
+  mock.getAudioRoute.mockResolvedValue(null);
+  mock.requestAudioFocus.mockResolvedValue({ granted: true });
+  const onBecomingNoisy = vi.fn();
+  const onAudioFocusLost = vi.fn();
+  const onRouteChanged = vi.fn();
+  const dispose = subscribeNativeAudioGuard({ onBecomingNoisy, onAudioFocusLost, onRouteChanged });
+  try {
+    expect(await requestNativeAudioFocus()).toBe(true);
+    const route = { route: 'speaker', label: 'Speaker', isSpeaker: true, isBluetooth: false };
+    mock.addListener.mock.calls.find(([event]) => event === 'audioRouteChanged')![1](route);
+    expect(onRouteChanged).toHaveBeenCalledExactlyOnceWith(route);
+    expect(onBecomingNoisy).not.toHaveBeenCalled();
+    expect(onAudioFocusLost).not.toHaveBeenCalled();
+    expect(await requestNativeAudioFocus()).toBe(true);
+    expect(mock.requestAudioFocus).toHaveBeenCalledTimes(1);
+    expect(mock.abandonAudioFocus).not.toHaveBeenCalled();
+  } finally {
+    dispose();
+  }
+});
+
 it.each([true, false])('ignores stale losses while handling current loss once (permanent=%s) and unplug', async (permanent) => {
   const onAudioFocusLost = vi.fn();
   const onBecomingNoisy = vi.fn();
