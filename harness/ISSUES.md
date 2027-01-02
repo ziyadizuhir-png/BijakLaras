@@ -266,3 +266,7 @@ Dependency audit now reports 0 full and 0 production findings. Pin Vitest 4.1.12
 - **VERIFIED:** Headroom and export fixture tests, mocked routing and blind-test coverage, IndexedDB backup/restore and retry tests, and all three lazy sheets in the generated precache.
 - **OPEN:** Concurrent native track replacement and same-name loop metadata ordering were not fault-injected; no universal headroom guarantee or new browser startup measurement.
 - **DEVICE-TEST-REQUIRED:** Physical Android routing, focus, DAC reconnect, listening levels, and third-party PEQ interpretation.
+
+## Patch 9.8 — final validation
+
+Fixed concurrent native replacement, reset ordering, duplicate clock destinations and stale loop writes. Device-only routing, DAC and player checks remain open. See [final report](FINAL_REPORT.md).

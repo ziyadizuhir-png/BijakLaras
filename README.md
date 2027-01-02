@@ -13,11 +13,13 @@ Laras bunyi IEM dengan muzik sendiri, semak resonans mengikut telinga dan ekspor
 | Android APK | [main](https://github.com/ziyadizuhir-png/BijakLaras/tree/main) · React dalam WebView Capacitor 8 · [GitHub Releases](https://github.com/ziyadizuhir-png/BijakLaras/releases) |
 | PWA v2.4 | [pwa](https://github.com/ziyadizuhir-png/BijakLaras/tree/pwa) · GitHub Pages · penerbitan manual |
 
-Panduan ini merujuk kepada **[Android v3.7](https://github.com/ziyadizuhir-png/BijakLaras/releases/tag/android-v3.7)** pada [093cb7ad](https://github.com/ziyadizuhir-png/BijakLaras/commit/093cb7ad74953b7ef81d0c644a58087a83462baf). Ciri Android mungkin berbeza daripada PWA. [Workflow Pages](.github/workflows/deploy.yml) dijalankan secara manual dari `main` dan mengambil kod `pwa`.
+Panduan ini mengikut kod Android di `main`. Semak [keluaran rasmi terkini](https://github.com/ziyadizuhir-png/BijakLaras/releases/latest) untuk versi APK yang diterbitkan. Ciri Android mungkin berbeza daripada PWA. [Workflow Pages](.github/workflows/deploy.yml) dijalankan secara manual dari `main` dan mengambil kod `pwa`.
 
 ## Semakan sebelum kemas kini
 
 Simpan sandaran JSON sebelum mengemas kini aplikasi. Semak semula trim pendengaran selepas menggabungkan sandaran. Untuk pratetap shelf yang diimport, semak preamp dan had Q pada pemain destinasi. Kekalkan kelantangan rendah semasa menyemak saluran kiri dan kanan.
+
+Apabila dua lagu mempunyai nama fail yang sama, aplikasi menyimpan trek rujukan mengikut turutan import. Jika storan penuh atau import gagal, salinan lama mungkin masih digunakan pada pelancaran seterusnya. Elakkan menutup aplikasi secara paksa ketika menyimpan perubahan.
 
 ## Dari import hingga eksport
 

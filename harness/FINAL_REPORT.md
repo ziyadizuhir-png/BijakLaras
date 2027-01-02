@@ -1,3 +1,31 @@
+# Patch 9.8 · Final validation · 2 January 2027
+
+Release candidate for [PR #18](https://github.com/ziyadizuhir-png/BijakLaras/pull/18). Integration baseline f0bf7f32156a1a34ee967294ef72bbd421e56491 matched the verified GitHub tree. Stage 1–8 history is preserved below. Stage 9 PRs #19–#28 were verified merged before this patch.
+
+## Changes and evidence
+
+- 9.0–9.2 checked shelf Q and slope semantics, refined peak estimation for overlapping bands and corrected fixed-slope error estimates. See [research](STAGE-9-RESEARCH.md).
+- 9.3–9.4 added bounded recovery for pending writes and updated development tooling. See [persistence](STAGE-9.3-PERSISTENCE.md) and [security](STAGE-9.4-SECURITY.md).
+- 9.5–9.7 split sheet chunks, introduced ESLint and fixed two reference-track rejection paths. [Performance measurements](9.5/MEASUREMENTS-AFTER.md) are host-specific.
+- 9.8 reproduced four failures with simulated Capacitor storage before fixing them. A delayed older import replaced the latest one, a reset was undone by a delayed write, a failed same-name replacement could corrupt prior loop metadata, and a repeated clock value reused the active destination. Serialize mutations, keep the previous file separate, and guard delayed analysis by load and edit sequence. Five new tests include the store-level stale continuation.
+
+## Final local checks
+
+Clean npm ci, typecheck, lint (0 errors, 10 existing Fast Refresh warnings), 485 tests across 78 files, full and production npm audits (0 known findings), both Vite builds and cap sync passed. The Android assets have no service worker. PWA entry 755.78 kB (233.87 kB gzip) vs 849.73 kB before 9.5. The chunk size warning remains. Android entry 754.67 kB (233.46 kB gzip).
+
+- Headless Chromium 143 at 360×780: installed the generated service worker locally, confirmed control, reloaded offline, opened Settings, Peak & Dip and confirmation without page errors. Precache includes 20 entries. No Pages deployment.
+- OfflineAudioContext IIRFilterNode.getFrequencyResponse vs cascadeMagnitudeDb on the 48 PPO grid below Nyquist at 32, 44.1, 48 and 96 kHz. Sections (type, Hz, dB, Q) were LSC 85/4/0.71, PK 2000/2/0.8, PK 6450/−5/6 and HSC 4800/3/0.71. Maximum difference below 0.000003 dB and post-preamp sampled peak below −0.610 dB on this fixture only. This does not bound transient peaks or external player behavior.
+
+## Release and remaining checks
+
+Owner authorized main merge conditional on passing checks. Verify exact integration head in PR #18 Android CI, then the permanent signer, package and published assets on the main run. GitHub Actions and Releases are authoritative for post-commit status. No signing, workflow, schema or DSP changes in 9.8.
+
+Physical upgrade, focus, DAC/Bluetooth transitions and third-party PEQ playback still need hardware. The storage queue is in-memory and cannot ensure durability after forced process termination. Recheck the scoped Workbox glob override on upgrades. For rollback use a reviewed revert and a higher Android version code with the same certificate.
+
+---
+
+## Historical Stage 8 report (superseded by 9.8)
+
 # Stage 8 validation · 2 January 2027
 
 The owner requested direct completion in ChatGPT after the Hermes interruption. The original workspace was unavailable. A clean source archive of `1e0c978e44f2ef29ba6f0d23adb2bb54547648a6` matched the GitHub tree `fb786d8019e1f88cf3232073d27ecd51d55c11dd` by git write-tree. Stage 8 changes documentation and tracking only.

@@ -1036,6 +1036,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [scanProgress, setScanProgress] = useState('');
   const [rankedBusy, setRankedBusy] = useState(false);
   const trackLoadSeqRef = useRef<number>(0);
+  const loopEditSeqRef = useRef(0);
   const playbackFocusSeqRef = useRef<number>(0);
   // True between the Play tap and the moment the engine actually starts, so a
   // second tap can cancel the pending start instead of queueing another one.
@@ -2308,8 +2309,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         if (seq !== trackLoadSeqRef.current) return;
         engine.prepareSpectra(analysis.windows);
         dispatch({ type: 'SET_LOOP_WINDOWS', windows: analysis.windows, analyzing: false });
+        // A slow file write may finish after another import or manual loop edit.
+        const loopEdit = loopEditSeqRef.current;
         void persistPromise.then((saved) => {
-          if (saved) {
+          if (saved && seq === trackLoadSeqRef.current && loopEdit === loopEditSeqRef.current) {
             void updatePersistedReferenceLoopWindows(meta.name, analysis.windows);
           }
         });
@@ -2469,6 +2472,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (!engine.setLoopWindow(shifted.startSec, shifted.endSec)) return;
       dispatch({ type: 'SET_LOOP_WINDOWS', windows: nextWindows, analyzing: false });
       dispatch({ type: 'SET_CURRENT_TIME', sec: engine.getCurrentTimeSec() });
+      loopEditSeqRef.current++;
       void updatePersistedReferenceLoopWindows(state.track.name, nextWindows);
     },
     [state.track, state.loopWindows, state.activeLoopPreset, listeningSet, selectRankedLoop],
