@@ -232,6 +232,7 @@ const DEFAULT_MASTER_VOLUME_NORM = 0.9; // ~ -4 dB comfortable startup level wit
 const DEFAULT_LISTENING_TRIM_DB = sanitizeListeningTrimDb(sliderToMasterDb(DEFAULT_MASTER_VOLUME_NORM));
 const DSP_FREQS = createLogGrid(DEFAULT_MIN_HZ, DEFAULT_MAX_HZ, DEFAULT_PPO);
 const DRAFT_DEBOUNCE_MS = 350;
+const WRITE_RETRY_DELAYS_MS = [1000, 2000] as const;
 
 const INITIAL_ENGINE_STATUS: AudioEngineStatus = {
   initialized: false,
@@ -514,6 +515,7 @@ type Action =
   | { type: 'ADD_SESSION_LOCAL'; session: SessionRecord; resetLayerA?: boolean }
   | { type: 'REMOVE_SESSION_LOCAL'; sessionId: string }
   | { type: 'SET_ERROR'; message: string | null }
+  | { type: 'CLEAR_ERROR_IF_MATCH'; message: string }
   | { type: 'SET_TOAST'; message: string | null };
 
 function formatStorageWriteError(actionLabel: string, err: unknown): string {
@@ -914,6 +916,8 @@ function reducer(state: AppState, action: Action): AppState {
       };
     case 'SET_ERROR':
       return { ...state, errorMessage: action.message };
+    case 'CLEAR_ERROR_IF_MATCH':
+      return state.errorMessage === action.message ? { ...state, errorMessage: null } : state;
     case 'SET_TOAST':
       return { ...state, toastMessage: action.message };
   }
@@ -1051,6 +1055,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const trimTimerRef = useRef<number | null>(null);
   const pendingTrimRef = useRef(new Map<string, { trimDb: number }>());
   const writeBarrierRef = useRef<Promise<void> | null>(null);
+  const writeRetryTimerRef = useRef<number | null>(null);
+  const writeRetryCountRef = useRef(0);
+  const writeMountedRef = useRef(true);
+  const pendingWriteErrorRef = useRef<string | null>(null);
 
   if (!engineRef.current) {
     engineRef.current = new BijakLarasAudioEngine();
@@ -1141,7 +1149,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_ERROR', message: formatStorageWriteError(actionLabel, err) });
   }, []);
 
-  const flushPendingWrites = useCallback(() => {
+  const flushPendingWrites = useCallback((automaticRetry = false): Promise<void> => {
     draftDirtyRef.current = false;
     trimDirtyRef.current = false;
 
@@ -1154,7 +1162,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       trimTimerRef.current = null;
     }
 
+    if (writeRetryTimerRef.current !== null) {
+      window.clearTimeout(writeRetryTimerRef.current);
+      writeRetryTimerRef.current = null;
+    }
     if (writeBarrierRef.current) return writeBarrierRef.current;
+
+    // A fresh edit or explicit flush starts a new bounded retry sequence.
+    if (!automaticRetry) writeRetryCountRef.current = 0;
 
     const drafts = pendingDraftRef.current;
     const trims = pendingTrimRef.current;
@@ -1164,7 +1179,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         // Do not remove a newer edit that arrived during this write.
         if (queue.get(id) === edit) queue.delete(id);
       } catch (err) {
-        reportStorageError(label, err);
+        const message = formatStorageWriteError(label, err);
+        pendingWriteErrorRef.current = message;
+        dispatch({ type: 'SET_ERROR', message });
         throw err;
       }
     };
@@ -1181,13 +1198,30 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           const failure = results.find((result) => result.status === 'rejected');
           if (failure) throw failure.reason;
         }
+        if (pendingWriteErrorRef.current !== null) {
+          dispatch({ type: 'CLEAR_ERROR_IF_MATCH', message: pendingWriteErrorRef.current });
+          pendingWriteErrorRef.current = null;
+        }
+        writeRetryCountRef.current = 0;
+      } catch (err) {
+        // Reject this attempt immediately (including explicit save/update barriers).
+        // Retain the latest queued edits and retry later, without an infinite loop.
+        const delay = WRITE_RETRY_DELAYS_MS[writeRetryCountRef.current];
+        if (writeMountedRef.current && delay !== undefined) {
+          writeRetryCountRef.current++;
+          writeRetryTimerRef.current = window.setTimeout(() => {
+            writeRetryTimerRef.current = null;
+            void flushPendingWrites(true).catch(() => { /* Already reported. */ });
+          }, delay);
+        }
+        throw err;
       } finally {
         writeBarrierRef.current = null;
       }
     });
     writeBarrierRef.current = barrier;
     return barrier;
-  }, [reportStorageError]);
+  }, []);
 
   const hydrateFromDb = useCallback(async (startup = false) => {
     try {
@@ -1606,7 +1640,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   // Dispose engine & sweep generator cleanly on unmount
   useEffect(() => {
+    writeMountedRef.current = true;
     return () => {
+      writeMountedRef.current = false;
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }

@@ -97,10 +97,11 @@ export async function updateIEMDraft(
       ? { tunedAtLayerA: partial.tunedAtLayerA ? quantizeLayerA(partial.tunedAtLayerA) : null }
       : {}),
   };
-  await db.iems.update(id, {
+  const updated = await db.iems.update(id, {
     ...sanitizedPatch,
     updatedAt: Date.now(),
   });
+  if (updated !== 1) throw new Error('IEM record is no longer available.');
 }
 
 /**
@@ -112,9 +113,10 @@ export async function updateIEMListeningTrim(
   trimDb: number,
   db: BijakLarasDB = getDefaultDatabase(),
 ): Promise<void> {
-  await db.iems.update(id, {
+  const updated = await db.iems.update(id, {
     listeningTrimDb: sanitizeListeningTrimDb(trimDb),
   });
+  if (updated !== 1) throw new Error('IEM record is no longer available.');
 }
 
 /**
@@ -192,10 +194,11 @@ export async function saveConfirmedSessionTx(
   return db.transaction('rw', db.sessions, db.iems, async () => {
     const key = await db.sessions.put(sanitized);
     if (options?.resetIemId && options.resetDraftLayerA) {
-      await db.iems.update(options.resetIemId, {
+      const updated = await db.iems.update(options.resetIemId, {
         draftLayerA: quantizeLayerA(options.resetDraftLayerA),
         updatedAt: Date.now(),
       });
+      if (updated !== 1) throw new Error('IEM record is no longer available.');
     }
     return key;
   });
