@@ -52,12 +52,15 @@ async function mountStore() {
     await act(async () => {});
     expect(store.state.isHydrated).toBe(true);
   });
-  vi.spyOn(BijakLarasAudioEngine.prototype, 'loadAudioFile').mockImplementation(async (file) => ({
-    name: file.name, durationSec: 2, sampleRate: 48000, trimDb: 0, peakDb: -6,
-  }));
+  let engineInstance!: BijakLarasAudioEngine;
+  const captureEngine = (instance: BijakLarasAudioEngine) => { engineInstance = instance; };
+  vi.spyOn(BijakLarasAudioEngine.prototype, 'loadAudioFile').mockImplementation(async function (this: BijakLarasAudioEngine, file) {
+    captureEngine(this);
+    return { name: file.name, durationSec: 2, sampleRate: 48000, trimDb: 0, peakDb: -6 };
+  });
   await act(() => store.loadAudioFile(new File([], 'first.wav')));
   expect(store.state.track?.name).toBe('first.wav');
-  return () => store;
+  return Object.assign(() => store, { engine: () => engineInstance });
 }
 
 it.each(['focus loss', 'unplug'] as const)('the first Play tap after %s starts a fresh request', async (reason) => {
@@ -106,4 +109,130 @@ it('does not unlock the tuned path when an overlapping sweep grant completes', a
   await act(async () => { resolve(true); await Promise.all([first, second]); });
   expect(start).toHaveBeenCalledOnce();
   expect(release).not.toHaveBeenCalled();
+});
+
+it('cancels a pending externalPlayRequest when the user taps togglePlayPause', async () => {
+  const store = await mountStore();
+  const play = vi.spyOn(BijakLarasAudioEngine.prototype, 'play').mockResolvedValue();
+  const resolve = heldGrant(2);
+  await act(() => { store.engine().externalPlayRequest?.(); });
+  expect(native.requestNativeAudioFocus).toHaveBeenCalledTimes(1);
+  // Second tap must cancel the pending external Play request, not queue another Play.
+  await act(() => store().togglePlayPause());
+  expect(native.requestNativeAudioFocus).toHaveBeenCalledTimes(1);
+  await act(async () => { resolve(true); await Promise.resolve(); await Promise.resolve(); });
+  expect(play).not.toHaveBeenCalled();
+  expect(native.abandonNativeAudioFocus).toHaveBeenCalled();
+});
+
+it.each(['pause', 'denial', 'permanentLoss', 'transientLoss', 'unplug'] as const)(
+  'prevents unintended playback after delayed grant or %s',
+  async (reason) => {
+    const store = await mountStore();
+    const play = vi.spyOn(BijakLarasAudioEngine.prototype, 'play').mockResolvedValue();
+    const resolve = heldGrant();
+    let pending!: Promise<void>;
+    await act(() => { pending = store().togglePlayPause(); });
+    const guard = vi.mocked(native.subscribeNativeAudioGuard).mock.calls[0]![0];
+
+    await act(async () => {
+      if (reason === 'pause') {
+        store().pauseMusic();
+        resolve(true);
+      } else if (reason === 'denial') {
+        resolve(false);
+      } else if (reason === 'permanentLoss') {
+        guard.onAudioFocusLost?.({ requestId: 1, focusChange: -1, permanent: true });
+        resolve(true);
+      } else if (reason === 'transientLoss') {
+        guard.onAudioFocusLost?.({ requestId: 1, focusChange: -2, permanent: false });
+        resolve(true);
+      } else {
+        guard.onBecomingNoisy?.();
+        resolve(true);
+      }
+      await pending;
+    });
+
+    expect(play).not.toHaveBeenCalled();
+    if (reason === 'denial') {
+      expect(store().state.toastMessage).toMatch(/Audio (tidak tersedia|unavailable)/i);
+    }
+  },
+);
+
+it('shows toast and does not start sweep or engage lock on focus denial', async () => {
+  const store = await mountStore();
+  const start = vi.spyOn(BijakLarasSweepGenerator.prototype, 'start').mockResolvedValue();
+  const lock = vi.spyOn(BijakLarasAudioEngine.prototype, 'engageTunedSweepLock');
+  vi.mocked(native.requestNativeAudioFocus).mockResolvedValueOnce(false);
+  await act(() => store().startSweep());
+  expect(start).not.toHaveBeenCalled();
+  expect(lock).not.toHaveBeenCalled();
+  expect(store().state.toastMessage).toMatch(/Audio (tidak tersedia|unavailable)/i);
+});
+
+it.each(['stopSweep', 'focusLoss', 'unplug'] as const)(
+  'ignores delayed sweep grant after %s',
+  async (reason) => {
+    const store = await mountStore();
+    const start = vi.spyOn(BijakLarasSweepGenerator.prototype, 'start').mockResolvedValue();
+    const lock = vi.spyOn(BijakLarasAudioEngine.prototype, 'engageTunedSweepLock');
+    const resolve = heldGrant();
+    let pending!: Promise<void>;
+    await act(() => { pending = store().startSweep(); });
+    const guard = vi.mocked(native.subscribeNativeAudioGuard).mock.calls[0]![0];
+    await act(async () => {
+      if (reason === 'stopSweep') store().stopSweep();
+      else if (reason === 'focusLoss') guard.onAudioFocusLost?.({ requestId: 1, focusChange: -2, permanent: false });
+      else guard.onBecomingNoisy?.();
+      resolve(true);
+      await pending;
+    });
+    expect(start).not.toHaveBeenCalled();
+    expect(lock).not.toHaveBeenCalled();
+  },
+);
+
+it('stops active playback once on duplicate/reordered interruptions with no auto-resume and single explicit recovery', async () => {
+  const store = await mountStore();
+  const play = vi.spyOn(BijakLarasAudioEngine.prototype, 'play').mockResolvedValue();
+  const pause = vi.spyOn(BijakLarasAudioEngine.prototype, 'pause');
+  vi.mocked(native.requestNativeAudioFocus).mockResolvedValue(true);
+  await act(() => store().togglePlayPause());
+  expect(play).toHaveBeenCalledTimes(1);
+
+  const guard = vi.mocked(native.subscribeNativeAudioGuard).mock.calls[0]![0];
+  pause.mockClear();
+  await act(async () => {
+    guard.onAudioFocusLost?.({ requestId: 1, focusChange: -1, permanent: true });
+    guard.onAudioFocusLost?.({ requestId: 1, focusChange: -1, permanent: true });
+    guard.onBecomingNoisy?.();
+  });
+  expect(store().state.isPlaying).toBe(false);
+  expect(play).toHaveBeenCalledTimes(1);
+
+  await act(() => store().togglePlayPause());
+  expect(play).toHaveBeenCalledTimes(2);
+});
+
+it('stops active sweep on duplicate interruptions with no auto-resume and single explicit recovery', async () => {
+  const store = await mountStore();
+  const start = vi.spyOn(BijakLarasSweepGenerator.prototype, 'start').mockResolvedValue();
+  const stop = vi.spyOn(BijakLarasSweepGenerator.prototype, 'stop');
+  vi.mocked(native.requestNativeAudioFocus).mockResolvedValue(true);
+  await act(() => store().startSweep());
+  expect(start).toHaveBeenCalledTimes(1);
+
+  const guard = vi.mocked(native.subscribeNativeAudioGuard).mock.calls[0]![0];
+  stop.mockClear();
+  await act(async () => {
+    guard.onAudioFocusLost?.({ requestId: 1, focusChange: -2, permanent: false });
+    guard.onBecomingNoisy?.();
+  });
+  expect(stop).toHaveBeenCalled();
+  expect(start).toHaveBeenCalledTimes(1);
+
+  await act(() => store().startSweep());
+  expect(start).toHaveBeenCalledTimes(2);
 });

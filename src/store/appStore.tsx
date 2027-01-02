@@ -1110,6 +1110,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const handleInterruption = (toastMessage: string, reason: "focus" | "unplug") => {
       playbackFocusSeqRef.current++;
+      pendingPlaySeqRef.current = null;
       const engine = engineRef.current;
       const wasActive = sweepPlayingRef.current || Boolean(engine?.getStatus().isPlaying);
       recordDiagnostic('audio.interrupted', { reason, playing: Boolean(engine?.getStatus().isPlaying), sweep: sweepPlayingRef.current, position: engine?.getStatus().currentTimeSec });
@@ -1661,6 +1662,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const stopSweep = useCallback(() => {
     playbackFocusSeqRef.current++;
+    pendingPlaySeqRef.current = null;
     sweepGenRef.current?.stop();
     if (!engineRef.current?.getStatus().isPlaying) {
       void abandonNativeAudioFocus();
@@ -1669,6 +1671,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const pauseMusic = useCallback(() => {
     playbackFocusSeqRef.current++;
+    pendingPlaySeqRef.current = null;
     const engine = engineRef.current;
     if (!engine) return;
     engine.pause();
@@ -1692,6 +1695,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       if (state.activeSheet === 'peakDip' && sheet !== 'peakDip') {
         playbackFocusSeqRef.current++;
+        pendingPlaySeqRef.current = null;
         sweepGenRef.current?.stop();
         if (engineRef.current) {
           engineRef.current.setRefinementHeadroomLock(false);
@@ -1751,6 +1755,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const selectIem = useCallback(
     async (iemId: string, goToLaras = false) => {
       playbackFocusSeqRef.current++;
+      pendingPlaySeqRef.current = null;
       try {
         await flushPendingWrites();
       } catch {
@@ -2290,6 +2295,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SET_ERROR', message: null });
       // The previous track's pending playback must not start the replacement.
       playbackFocusSeqRef.current++;
+      pendingPlaySeqRef.current = null;
       sweepGenRef.current?.stop();
       if (!engine.getStatus().isPlaying) {
         engine.pause();
@@ -2342,20 +2348,25 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     sweepGenRef.current?.stop();
     if (!engine.getStatus().isPlaying) {
       const focusSeq = ++playbackFocusSeqRef.current;
-      const granted = await requestNativeAudioFocus();
-      if (!granted || focusSeq !== playbackFocusSeqRef.current) {
-        if (!granted && focusSeq === playbackFocusSeqRef.current) {
-          showToast(toastCopyRef.current.audioFocusDeniedToast);
+      pendingPlaySeqRef.current = focusSeq;
+      try {
+        const granted = await requestNativeAudioFocus();
+        if (!granted || focusSeq !== playbackFocusSeqRef.current) {
+          if (!granted && focusSeq === playbackFocusSeqRef.current) {
+            showToast(toastCopyRef.current.audioFocusDeniedToast);
+          }
+          return;
         }
-        return;
+        await engine.play();
+        if (focusSeq !== playbackFocusSeqRef.current) {
+          engine.pause();
+          return;
+        }
+        dispatch({ type: 'SET_PLAYING', isPlaying: true });
+        dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
+      } finally {
+        if (focusSeq === playbackFocusSeqRef.current) pendingPlaySeqRef.current = null;
       }
-      await engine.play();
-      if (focusSeq !== playbackFocusSeqRef.current) {
-        engine.pause();
-        return;
-      }
-      dispatch({ type: 'SET_PLAYING', isPlaying: true });
-      dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
     }
   }, [state.track, showToast]);
 
@@ -2498,6 +2509,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'SET_PLAYING', isPlaying: false });
         }
         const focusSeq = ++playbackFocusSeqRef.current;
+        pendingPlaySeqRef.current = null;
         const granted = await requestNativeAudioFocus();
         if (focusSeq !== playbackFocusSeqRef.current) return;
         if (!granted) {
@@ -2846,6 +2858,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     async (backup: BijakLarasBackup, mode: RestoreMode) => {
       try {
         playbackFocusSeqRef.current++;
+        pendingPlaySeqRef.current = null;
         await flushPendingWrites();
         sweepGenRef.current?.stop();
         engineRef.current?.pause();
@@ -2869,6 +2882,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const resetAllAppData = useCallback(async () => {
     try {
       playbackFocusSeqRef.current++;
+      pendingPlaySeqRef.current = null;
       await flushPendingWrites();
       sweepGenRef.current?.stop();
       engineRef.current?.pause();

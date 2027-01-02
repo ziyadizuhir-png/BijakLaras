@@ -15,9 +15,22 @@ This subpatch did not change production DSP, routing or gain.
 
 A separate mocked Android bridge regression verifies that a route-only callback neither releases nor re-requests an existing focus grant and does not invoke interruption handlers. This does not prove physical route behavior.
 
-## 10.2 — Focus and interruption
+## 10.2 — Focus and interruption (**PASS — Host Automated** / **PHYSICAL VALIDATION PENDING**)
 
-Pending Play is tied to its focus generation. Replacement invalidates an earlier pending start, and a stale sweep grant no longer takes ownership of the rack. Typecheck and the combined focused run passed (29 tests across 5 files). These are host tests, not Android device results.
+- **Fixes applied:**
+  - `src/native/audioGuard.ts`: when a late `granted === true` arrives after `abandonNativeAudioFocus()` with `active === null`, release the orphaned native grant via `AudioGuard.abandonAudioFocus()` (never abandoning when a newer `active.id !== id` owns focus).
+  - `src/store/appStore.tsx`: track `pendingPlaySeqRef.current = focusSeq` inside `ensureMusicPlaying()` so a user `togglePlayPause()` cancels an in-flight `externalPlayRequest`; clear `pendingPlaySeqRef.current = null` wherever `playbackFocusSeqRef.current++` invalidates a pending request (`handleInterruption`, `stopSweep`, `pauseMusic`, `setActiveSheet`, `selectIem`, `loadAudioFile`, `startSweep`, `applyBackupRestore`, `resetAllAppData`).
+- **Automated host regressions (`84` files, `690` tests passed; `typecheck` & `lint` 0 errors):**
+  - `src/native/__tests__/focus.test.ts` (21 tests): 3 overlapping requests share 1 native call, reordered late grants preserve req 2 without re-abandoning, orphaned late grant (`active === null`) releases native focus, denial clears `active` and increments `requestId`, duplicate/reordered `audioFocusLost` + `audioBecomingNoisy` handled once.
+  - `src/store/__tests__/appStoreAudioFocus.test.ts` (16 tests): `externalPlayRequest` cancelled by `togglePlayPause()` (reproduced hang before fix), delayed grants after pause/denial/permanent loss/transient loss/unplug start zero playback, sweep denial/delayed grant starts zero tone and engages zero lock, duplicate/reordered interruptions stop once with zero auto-resume and single explicit recovery.
+  - `src/diagnostics/__tests__/log.test.ts` (4 tests) & `src/diagnostics/__tests__/diagnosticPanel.test.ts` (1 test): bounded `<= 180` events, storage-failure resilience, zero PII, user-initiated export only (never on mount/open).
+- **Physical Android status — PHYSICAL VALIDATION PENDING:** ADB is installed (`/opt/android-sdk/platform-tools/adb`), `adb devices -l` reports `0` attached devices. Reproducible ADB test procedure:
+  1. `adb devices -l`
+  2. `adb install -r <signed-release.apk>`
+  3. `adb logcat -c && adb logcat -s AudioGuard:D chromium:I`
+  4. Test wired, USB DAC, Bluetooth, and speaker plug/unplug during music and Peak & Dip sweep; verify route-only callback keeps focus vs unplug (`ACTION_AUDIO_BECOMING_NOISY`) stops playback & sweep.
+  5. Trigger incoming call / competing media focus loss (transient & permanent); verify zero auto-resume and single explicit Play recovery.
+  6. Export diagnostics via **Settings → Diagnostics → Export log** (no song/profile PII) and retrieve via `adb pull /sdcard/Download/BijakLaras/`.
 
 ## 10.3 — Route recovery
 

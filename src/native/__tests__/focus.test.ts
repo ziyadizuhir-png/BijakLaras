@@ -144,3 +144,93 @@ it.each([true, false])('ignores stale losses while handling current loss once (p
   callback('audioBecomingNoisy')({});
   expect(onBecomingNoisy).toHaveBeenCalledTimes(1);
 });
+
+it('shares one native call across 3 overlapping requests', async () => {
+  let resolve!: (v: { granted: boolean }) => void;
+  mock.requestAudioFocus.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+  const pending = Promise.all([
+    requestNativeAudioFocus(),
+    requestNativeAudioFocus(),
+    requestNativeAudioFocus(),
+  ]);
+  expect(mock.requestAudioFocus).toHaveBeenCalledTimes(1);
+  resolve({ granted: true });
+  expect(await pending).toEqual([true, true, true]);
+});
+
+it('ignores a late grant from req 1 when req 2 is already active without abandoning req 2', async () => {
+  let resolve1!: (v: { granted: boolean }) => void;
+  let resolve2!: (v: { granted: boolean }) => void;
+  mock.requestAudioFocus
+    .mockReturnValueOnce(new Promise((done) => { resolve1 = done; }))
+    .mockReturnValueOnce(new Promise((done) => { resolve2 = done; }));
+
+  const req1 = requestNativeAudioFocus();
+  await abandonNativeAudioFocus();
+  expect(mock.abandonAudioFocus).toHaveBeenCalledTimes(1);
+
+  const req2 = requestNativeAudioFocus();
+  resolve2({ granted: true });
+  expect(await req2).toBe(true);
+
+  resolve1({ granted: true });
+  expect(await req1).toBe(false);
+  // Must NOT call abandonAudioFocus again while req 2 owns active focus.
+  expect(mock.abandonAudioFocus).toHaveBeenCalledTimes(1);
+  expect(await requestNativeAudioFocus()).toBe(true);
+  expect(mock.requestAudioFocus).toHaveBeenCalledTimes(2);
+});
+
+it('releases an orphaned native grant when a late granted=true arrives with no newer request', async () => {
+  let resolve1!: (v: { granted: boolean }) => void;
+  mock.requestAudioFocus.mockReturnValueOnce(new Promise((done) => { resolve1 = done; }));
+  mock.abandonAudioFocus.mockResolvedValue(undefined);
+
+  const req1 = requestNativeAudioFocus();
+  await abandonNativeAudioFocus();
+  expect(mock.abandonAudioFocus).toHaveBeenCalledTimes(1);
+
+  resolve1({ granted: true });
+  expect(await req1).toBe(false);
+  // Late grant arrived while active === null, so native focus must be abandoned again.
+  expect(mock.abandonAudioFocus).toHaveBeenCalledTimes(2);
+});
+
+it('clears active on denial and issues a fresh incremented requestId on the next request', async () => {
+  mock.requestAudioFocus
+    .mockResolvedValueOnce({ granted: false })
+    .mockResolvedValueOnce({ granted: true });
+
+  expect(await requestNativeAudioFocus()).toBe(false);
+  expect(await requestNativeAudioFocus()).toBe(true);
+  expect(mock.requestAudioFocus).toHaveBeenCalledTimes(2);
+  const id1 = mock.requestAudioFocus.mock.calls[0]![0].requestId as number;
+  const id2 = mock.requestAudioFocus.mock.calls[1]![0].requestId as number;
+  expect(id2).toBeGreaterThan(id1);
+});
+
+it('handles unplug followed by stale/reordered audioFocusLost without double interruption', async () => {
+  const onAudioFocusLost = vi.fn();
+  const onBecomingNoisy = vi.fn();
+  const dispose = subscribeNativeAudioGuard({ onAudioFocusLost, onBecomingNoisy, onRouteChanged: vi.fn() });
+  try {
+    const callback = (name: string) => mock.addListener.mock.calls.find(([event]) => event === name)![1];
+    mock.requestAudioFocus.mockResolvedValue({ granted: true });
+    await requestNativeAudioFocus();
+    const id1 = mock.requestAudioFocus.mock.calls[0]![0].requestId as number;
+    await abandonNativeAudioFocus();
+    await requestNativeAudioFocus();
+    const id2 = mock.requestAudioFocus.mock.calls[1]![0].requestId as number;
+
+    callback('audioBecomingNoisy')({ reason: 'unplug' });
+    callback('audioFocusLost')({ requestId: id1, focusChange: -1, permanent: true });
+    callback('audioFocusLost')({ requestId: id2, focusChange: -2, permanent: false });
+    callback('audioFocusLost')({ requestId: id2, focusChange: -2, permanent: false });
+
+    expect(onBecomingNoisy).toHaveBeenCalledTimes(1);
+    expect(onAudioFocusLost).toHaveBeenCalledTimes(1);
+    expect(onAudioFocusLost).toHaveBeenCalledWith({ requestId: id2, focusChange: -2, permanent: false });
+  } finally {
+    dispose();
+  }
+});
