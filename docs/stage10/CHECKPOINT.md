@@ -1,13 +1,15 @@
-# Checkpoint — stop after Stage 10.0
+# Stage 10.0 checkpoint: supplementary research only
 
-**Decision pending: owner review. No merge or 10.1 work authorized.** This checkpoint records documentation for a PR from `stage/10.0-baseline` to `main`, not an implementation or release. Use the [branch PR lookup](https://github.com/ziyadizuhir-png/BijakLaras/pulls?q=is%3Apr+head%3Astage%2F10.0-baseline) for live status and the review head; this file does not predict its own commit hash.
+**STOP. Owner review required. No merge, release or implementation authorized.**
 
-- Tested base: `e119e1ddb04b6a071e01c5a49e3854234d24f9f3` (PR #18). [Baseline](BASELINE.md): typecheck, 485/485 tests, web build, lint with 10 warnings, Android web build passed locally.
-- [Research](RESEARCH.md): inspected pinned source, not upstream binaries. Retain the common protected bus and existing focus guards. Prioritize route evidence; treat preference estimation as a separate, optional experiment. No third-party implementation imported.
-- [Roadmap](ROADMAP.md): twelve proposals only. No production, test, dependency, workflow, signing, data or DSP changes. No physical-device, listener or external player results.
+- Workspace branch `stage/10.0-baseline` → `main`; [PR #30](https://github.com/ziyadizuhir-png/BijakLaras/pull/30) was open and unmerged at intake, head `e7637aae9767dc366ba6be2f6cb95e98b8cc4547`, base `e119e1ddb04b6a071e01c5a49e3854234d24f9f3`. These are anchors, not a claim that this supplement is published. Derive its SHA from Git and verify the live PR separately.
+- [Baseline](BASELINE.md): original 485/485, then 48/48 focused tests and two matched 96-case passes on the same application tree. No new production code, tests, data, dependencies, workflow or signing changes. Only the four Markdown files in this directory are in scope.
+- [Research](RESEARCH.md): previous Mornye and Jadoo-DSP analysis plus seven pinned references. Four fork tips were ancestors of the corresponding parent tips. No external implementation imported. Preserve the existing solver choices, local bands, protected bus and focus guards. Fix profile validity before using coarse grids; 14 stress projections violated Q, not 14 current exports.
+- [Revised sequence](ROADMAP.md): 10.1–4 numerical and audio invariants, 10.5–8 constraints/export/fit and optional editor, 10.9 repeatability, 10.10–11 optional learning, 10.12 validation. No 10.1 work started.
+- Open evidence: physical routes and clocks, transient/true peaks, phone load, actual player and firmware response, repeated listener results, full IEC table verification. No external control or device writes.
 
-## Resume only on explicit instruction
+## Recovery without repeating the audit
 
-1. Fetch `origin/main` and check the PR state, approved head, CI and changed files. Before merge, verify `git diff --name-only origin/main...origin/stage/10.0-baseline` contains only these four Markdown files. After merge, resolve the actual merge SHA from GitHub instead of assuming the branch still exists.
-2. Re-read the project contract, relevant skills and baseline. Re-run gates on the then-approved base if it differs. Do not use the old maintenance branch as the source of truth.
-3. If separately authorized, begin with 10.1 diagnostic evidence. Use synthetic inputs and sanitized, user-exported logs. Hardware and listener questions remain open; no recovery algorithm or adaptive defaults selected.
+1. Check `git status -sb`, `git log -2 --oneline`, then fetch and compare local HEAD, `git ls-remote origin refs/heads/stage/10.0-baseline refs/heads/main` and the live PR head/base/state. Preserve an unpushed local supplement. Never overwrite a diverged remote. If already merged, use a fresh supplementary branch from updated main for any outstanding documentation.
+2. Before publication verify `git diff --check origin/main...HEAD` and `git diff --name-only origin/main...HEAD` (exactly these four documents). Verify remote SHA and CI separately. A previous green build is not CI evidence for a new SHA.
+3. Re-read the project contract and relevant skills. Only on separate approval start with the 10.1 controls, on the then-approved base. Retain existing behavior if the proposed benefit is not demonstrated.
