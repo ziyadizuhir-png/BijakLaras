@@ -16,3 +16,9 @@ Pending Play is tied to its focus generation. Replacement invalidates an earlier
 ## 10.3 — Route recovery
 
 A live Android route callback now takes precedence over a delayed initial snapshot. The mocked bridge checks callback ordering. Physical wired, USB, Bluetooth and speaker recovery remain unverified because this host has no Android device tooling. No DAC rate is inferred from the Web Audio context rate.
+
+## 10.4 — Headroom transitions
+
+Branch preamp attenuation is scheduled before coefficient updates that need more reserve; preamp release is delayed across the filter transition. Tests cover fallback and worklet scheduling. This is not a physical clipping or true-peak measurement.
+
+Final local gates passed: typecheck, 624 tests in 81 files, lint (0 errors, 10 existing warnings), web build, Android web asset build and diff whitespace checks. Physical Android checks and GitHub CI remain unverified.

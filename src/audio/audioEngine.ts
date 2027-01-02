@@ -132,7 +132,7 @@ export interface AudioEngineStatus {
 interface FilterRackHandle {
   input: AudioNode;
   output: AudioNode;
-  setFilters: (filters: readonly PEQFilter[], sampleRate: number) => void;
+  setFilters: (filters: readonly PEQFilter[], sampleRate: number, startAt?: number) => void;
   dispose: () => void;
 }
 
@@ -148,6 +148,25 @@ function reserveHardwareHeadroom(base: number) {
 
 const PARAM_TAU_SEC = 0.02;
 const CROSSFADE_SEC = 0.022;
+const PREAMP_ATTACK_SEC = 0.01;
+
+function stageBranchPreamp(ctx: AudioContext, gain: AudioParam, db: number): number {
+  const now = ctx.currentTime;
+  const target = dbToLinear(db);
+  const level = gain.value;
+  gain.cancelScheduledValues(now);
+  gain.setValueAtTime(level, now);
+  if (target < level) {
+    const ready = now + PREAMP_ATTACK_SEC;
+    gain.linearRampToValueAtTime(target, ready);
+    return ready;
+  }
+  if (target > level) {
+    // Also cover render-quantum alignment and a late message under normal delivery.
+    gain.setTargetAtTime(target, now + CROSSFADE_SEC + 256 / ctx.sampleRate, PARAM_TAU_SEC);
+  }
+  return now;
+}
 const SWEEP_FADE_SEC = 0.025;
 const CEILING_LINEAR = Math.pow(10, -0.5 / 20); // ~0.944 (-0.5 dBFS music clip guard)
 const SWEEP_CEILING_LINEAR = Math.pow(10, -3.0 / 20); // ~0.708 (-3.0 dBFS dedicated test-tone ceiling)
@@ -193,9 +212,9 @@ export function createWorkletRack(ctx: BaseAudioContext, maxSlots: number, initi
   return {
     input: node,
     output: node,
-    setFilters: (filters, sampleRate) => {
+    setFilters: (filters, sampleRate, startAt) => {
       const slots = buildWorkletSlotCoeffs(filters, sampleRate, maxSlots);
-      node.port.postMessage({ type: 'setCoeffs', slots, rampMs: 20 });
+      node.port.postMessage({ type: 'setCoeffs', slots, rampMs: 20, startAt });
     },
     dispose: () => {
       try {
@@ -1191,9 +1210,9 @@ export class BijakLarasAudioEngine {
       const lockedPreampDb = this.lockedBranchAPreampDb ?? 0;
       const lockedMatchDb = this.lockedAbMatchDb ?? 0;
 
-      this.branchAPreamp.gain.setTargetAtTime(dbToLinear(lockedPreampDb), now, PARAM_TAU_SEC);
-      this.branchATonalRack.setFilters(branchATonalFilters, sampleRate);
-      this.branchALayerBRack.setFilters(branchALayerBFilters, sampleRate);
+      const startAt = stageBranchPreamp(this.ctx, this.branchAPreamp.gain, lockedPreampDb);
+      this.branchATonalRack.setFilters(branchATonalFilters, sampleRate, startAt);
+      this.branchALayerBRack.setFilters(branchALayerBFilters, sampleRate, startAt);
 
       // Force Branch A live rack while refining
       this.branchACrossfade.gain.cancelScheduledValues(now);
@@ -1299,17 +1318,14 @@ export class BijakLarasAudioEngine {
       branchAPreampDb = snapshot.branches.fullEngine.preampDb;
     }
 
-    this.branchAPreamp.gain.setTargetAtTime(dbToLinear(branchAPreampDb), now, PARAM_TAU_SEC);
-    this.branchATonalRack.setFilters(branchATonalFilters, sampleRate);
-    this.branchALayerBRack.setFilters(branchALayerBFilters, sampleRate);
+    const startA = stageBranchPreamp(this.ctx, this.branchAPreamp.gain, branchAPreampDb);
+    this.branchATonalRack.setFilters(branchATonalFilters, sampleRate, startA);
+    this.branchALayerBRack.setFilters(branchALayerBFilters, sampleRate, startA);
 
     // Configure Branch B (Pratonton PEQ 10-Band)
-    this.branchBPreamp.gain.setTargetAtTime(
-      dbToLinear(this.lockedBranchAPreampDb ?? snapshot.branches.preview10Band.preampDb),
-      now,
-      PARAM_TAU_SEC,
-    );
-    this.branchB10BandRack.setFilters(snapshot.branches.preview10Band.filters, sampleRate);
+    const startB = stageBranchPreamp(this.ctx, this.branchBPreamp.gain,
+      this.lockedBranchAPreampDb ?? snapshot.branches.preview10Band.preampDb);
+    this.branchB10BandRack.setFilters(snapshot.branches.preview10Band.filters, sampleRate, startB);
     this.sentPEQ = snapshot.branches.preview10Band.filters.map(f => ({...f}));
 
     // Smooth ~22ms crossfade between Branch A and Branch B

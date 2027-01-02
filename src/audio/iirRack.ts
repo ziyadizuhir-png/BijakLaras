@@ -21,7 +21,7 @@ export function createIirRack(ctx: BaseAudioContext, maxSlots: number) {
     if (pending && ctx.state === 'running') cleanup = setTimeout(collect, 40);
   }
 
-  function setFilters(filters: readonly PEQFilter[]) {
+  function setFilters(filters: readonly PEQFilter[], _sampleRate?: number, startAt = ctx.currentTime) {
     const active = filters.filter(f => f.enabled && Math.abs(f.gain) > 1e-9).slice(0,maxSlots);
     const next = JSON.stringify(active.map(f => [f.type,f.fc,f.gain,f.q]));
     if (key === next) return;
@@ -33,17 +33,20 @@ export function createIirRack(ctx: BaseAudioContext, maxSlots: number) {
     const first = chain[0] ?? end;
     chain.forEach((node,i) => node.connect(chain[i+1] ?? end));
     const now = ctx.currentTime;
-    const until = now + (ctx.state === 'running' ? .022 : 0);
+    const start = Math.max(startAt, now);
+    const until = start + (ctx.state === 'running' || start > now ? .022 : 0);
     for (const path of paths) {
       if (path.retireAt <= now) continue;
       const gain = path.end.gain;
       const level = gain.value;
       gain.cancelScheduledValues(now);
       gain.setValueAtTime(level,now);
+      if (start > now) gain.setValueAtTime(level,start);
       gain.linearRampToValueAtTime(0,until);
       path.retireAt = until;
     }
     end.gain.setValueAtTime(paths.size && until > now ? 0 : 1,now);
+    if (start > now) end.gain.setValueAtTime(0,start);
     end.gain.linearRampToValueAtTime(1,until);
     input.connect(first);
     end.connect(output);

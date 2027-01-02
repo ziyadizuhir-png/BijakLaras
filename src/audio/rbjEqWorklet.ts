@@ -210,9 +210,22 @@ class BijakLarasRbjEqProcessor extends AudioWorkletProcessor {
     this.ic1R = new Float64Array(this.maxSlots);
     this.ic2R = new Float64Array(this.maxSlots);
 
+    this.pending = null;
     this.port.onmessage = (event) => {
       const msg = event.data;
       if (!msg || msg.type !== 'setCoeffs' || !Array.isArray(msg.slots)) return;
+      if (Number.isFinite(msg.startAt)) {
+        this.pending = msg;
+      } else {
+        this.pending = null;
+        this.applyCoeffs(msg);
+      }
+    };
+    // Offline rendering may finish before a posted message is delivered.
+    if (opts.initialSlots) this.applyCoeffs({ slots: opts.initialSlots });
+  }
+
+  applyCoeffs(msg) {
 
       const rampSamples = Math.max(1, Math.round((sampleRate * (msg.rampMs || this.rampMs)) / 1000));
       const incoming = msg.slots;
@@ -275,12 +288,15 @@ class BijakLarasRbjEqProcessor extends AudioWorkletProcessor {
       this.activeSlots = maxActive;
       this.targetActiveSlots = incomingCount;
       this.rampRemaining = rampSamples;
-    };
-    // Offline rendering may finish before a posted message is delivered.
-    if (opts.initialSlots) this.port.onmessage({ data: { type: "setCoeffs", slots: opts.initialSlots } });
+
   }
 
   process(inputs, outputs) {
+    if (this.pending && currentTime >= this.pending.startAt) {
+      const msg = this.pending;
+      this.pending = null;
+      this.applyCoeffs(msg);
+    }
     const input = inputs[0];
     const output = outputs[0];
     if (!output || output.length === 0) return true;
