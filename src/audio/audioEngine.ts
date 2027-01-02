@@ -132,7 +132,7 @@ export interface AudioEngineStatus {
 interface FilterRackHandle {
   input: AudioNode;
   output: AudioNode;
-  setFilters: (filters: readonly PEQFilter[], sampleRate: number) => void;
+  setFilters: (filters: readonly PEQFilter[], sampleRate: number, startAt?: number) => void;
   dispose: () => void;
 }
 
@@ -148,6 +148,25 @@ function reserveHardwareHeadroom(base: number) {
 
 const PARAM_TAU_SEC = 0.02;
 const CROSSFADE_SEC = 0.022;
+const PREAMP_ATTACK_SEC = 0.01;
+
+function stageBranchPreamp(ctx: AudioContext, gain: AudioParam, db: number): number {
+  const now = ctx.currentTime;
+  const target = dbToLinear(db);
+  const level = gain.value;
+  gain.cancelScheduledValues(now);
+  gain.setValueAtTime(level, now);
+  if (target < level) {
+    const ready = now + PREAMP_ATTACK_SEC;
+    gain.linearRampToValueAtTime(target, ready);
+    return ready;
+  }
+  if (target > level) {
+    // Also cover render-quantum alignment and a late message under normal delivery.
+    gain.setTargetAtTime(target, now + CROSSFADE_SEC + 256 / ctx.sampleRate, PARAM_TAU_SEC);
+  }
+  return now;
+}
 const SWEEP_FADE_SEC = 0.025;
 const CEILING_LINEAR = Math.pow(10, -0.5 / 20); // ~0.944 (-0.5 dBFS music clip guard)
 const SWEEP_CEILING_LINEAR = Math.pow(10, -3.0 / 20); // ~0.708 (-3.0 dBFS dedicated test-tone ceiling)
@@ -190,12 +209,14 @@ export function createWorkletRack(ctx: BaseAudioContext, maxSlots: number, initi
     },
   });
 
+  let updateSeq = 0;
+
   return {
     input: node,
     output: node,
-    setFilters: (filters, sampleRate) => {
+    setFilters: (filters, sampleRate, startAt) => {
       const slots = buildWorkletSlotCoeffs(filters, sampleRate, maxSlots);
-      node.port.postMessage({ type: 'setCoeffs', slots, rampMs: 20 });
+      node.port.postMessage({ type: 'setCoeffs', seq: ++updateSeq, slots, rampMs: 20, startAt });
     },
     dispose: () => {
       try {
@@ -294,6 +315,7 @@ export class BijakLarasAudioEngine {
   private lockedMusicMakeupDb: number | null = null;
   private lastSnapshot: RoutingSnapshot | null = null;
   private lastConsolidationSig: string | null = null;
+  private lastConsolidationRate: number | null = null;
   private lastConsolidationResult: ConsolidationResult | null = null;
   private routingApplyCount = 0;
   private consolidationComputeCount = 0;
@@ -382,34 +404,51 @@ export class BijakLarasAudioEngine {
    * inside a user gesture (satisfying browser autoplay policies).
    */
   public async ensureContext(): Promise<AudioContext> {
+    const needsResume = (state: string) => state === 'suspended' || state === 'interrupted';
+
     // An in-flight initialization must finish before the context is usable.
     // initializeGraph() assigns `this.ctx` before the worklet and graph are wired, so a
     // concurrent caller arriving mid-init would otherwise short-circuit on a half-built
     // context and a follow-up play() could silently no-op.
     if (this.initPromise) {
       const ctx = await this.initPromise;
-      if (ctx.state === 'suspended') {
-        await ctx.resume();
+      if (ctx.state !== 'closed') {
+        if (needsResume(ctx.state)) {
+          await ctx.resume();
+        }
+        return ctx;
       }
-      return ctx;
+      if (this.ctx === ctx) {
+        this.teardownGraphForRecreation();
+      }
     }
 
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
-        await this.ctx.resume();
+      if (this.ctx.state === 'closed') {
+        this.teardownGraphForRecreation();
+      } else {
+        if (needsResume(this.ctx.state)) {
+          await this.ctx.resume();
+        }
+        return this.ctx;
       }
-      return this.ctx;
     }
 
-    this.initPromise = this.initializeGraph();
+    const init = this.initializeGraph().catch((err) => {
+      this.teardownGraphForRecreation();
+      throw err;
+    });
+    this.initPromise = init;
     try {
-      const ctx = await this.initPromise;
-      if (ctx.state === 'suspended') {
+      const ctx = await init;
+      if (needsResume(ctx.state)) {
         await ctx.resume();
       }
       return ctx;
     } finally {
-      this.initPromise = null;
+      if (this.initPromise === init) {
+        this.initPromise = null;
+      }
     }
   }
 
@@ -658,7 +697,7 @@ export class BijakLarasAudioEngine {
     return {
       name: file.name,
       durationSec: decoded.duration,
-      sampleRate: ctx.sampleRate,
+      sampleRate: decoded.sampleRate || ctx.sampleRate,
       trimDb: analysis.trimDb,
       peakDb: analysis.peakDb,
     };
@@ -1191,9 +1230,9 @@ export class BijakLarasAudioEngine {
       const lockedPreampDb = this.lockedBranchAPreampDb ?? 0;
       const lockedMatchDb = this.lockedAbMatchDb ?? 0;
 
-      this.branchAPreamp.gain.setTargetAtTime(dbToLinear(lockedPreampDb), now, PARAM_TAU_SEC);
-      this.branchATonalRack.setFilters(branchATonalFilters, sampleRate);
-      this.branchALayerBRack.setFilters(branchALayerBFilters, sampleRate);
+      const startAt = stageBranchPreamp(this.ctx, this.branchAPreamp.gain, lockedPreampDb);
+      this.branchATonalRack.setFilters(branchATonalFilters, sampleRate, startAt);
+      this.branchALayerBRack.setFilters(branchALayerBFilters, sampleRate, startAt);
 
       // Force Branch A live rack while refining
       this.branchACrossfade.gain.cancelScheduledValues(now);
@@ -1222,11 +1261,14 @@ export class BijakLarasAudioEngine {
     const sig = buildConsolidationSignature(consolidationInput);
     let cachedConsolidation = this.lastConsolidationResult;
     const needsConsolidation =
-      !cachedConsolidation || (this.preview10Band && this.lastConsolidationSig !== sig);
+      !cachedConsolidation ||
+      this.lastConsolidationRate !== sampleRate ||
+      (this.preview10Band && this.lastConsolidationSig !== sig);
     if (needsConsolidation) {
       cachedConsolidation = consolidatePEQ(consolidationInput);
       this.consolidationComputeCount++;
       this.lastConsolidationSig = sig;
+      this.lastConsolidationRate = sampleRate;
       this.lastConsolidationResult = cachedConsolidation;
     }
 
@@ -1299,17 +1341,14 @@ export class BijakLarasAudioEngine {
       branchAPreampDb = snapshot.branches.fullEngine.preampDb;
     }
 
-    this.branchAPreamp.gain.setTargetAtTime(dbToLinear(branchAPreampDb), now, PARAM_TAU_SEC);
-    this.branchATonalRack.setFilters(branchATonalFilters, sampleRate);
-    this.branchALayerBRack.setFilters(branchALayerBFilters, sampleRate);
+    const startA = stageBranchPreamp(this.ctx, this.branchAPreamp.gain, branchAPreampDb);
+    this.branchATonalRack.setFilters(branchATonalFilters, sampleRate, startA);
+    this.branchALayerBRack.setFilters(branchALayerBFilters, sampleRate, startA);
 
     // Configure Branch B (Pratonton PEQ 10-Band)
-    this.branchBPreamp.gain.setTargetAtTime(
-      dbToLinear(this.lockedBranchAPreampDb ?? snapshot.branches.preview10Band.preampDb),
-      now,
-      PARAM_TAU_SEC,
-    );
-    this.branchB10BandRack.setFilters(snapshot.branches.preview10Band.filters, sampleRate);
+    const startB = stageBranchPreamp(this.ctx, this.branchBPreamp.gain,
+      this.lockedBranchAPreampDb ?? snapshot.branches.preview10Band.preampDb);
+    this.branchB10BandRack.setFilters(snapshot.branches.preview10Band.filters, sampleRate, startB);
     this.sentPEQ = snapshot.branches.preview10Band.filters.map(f => ({...f}));
 
     // Smooth ~22ms crossfade between Branch A and Branch B
@@ -1462,30 +1501,68 @@ export class BijakLarasAudioEngine {
     this.sourceNode = null;
   }
 
-  public async dispose(): Promise<void> {
-    this.playRequest++;
-    this.loadSessionId++;
+  private teardownGraphForRecreation(): void {
+    // Snapshot playback offset before stopping so closed-context recreation resumes at the same point.
+    if (this.isPlaying) {
+      this.playOffsetSec = this.getCurrentTimeSec();
+    }
     this.stopSourceNode();
     this.isPlaying = false;
-    this.activeSpectrumWeights = null;
-    this.externalPlaybackListener = null;
-    this.mediaSession.dispose();
+
     this.branchATonalRack?.dispose();
     this.branchALayerBRack?.dispose();
     this.branchB10BandRack?.dispose();
+
+    this.trackTrimGain = null;
+    this.musicMakeupGain = null;
+    this.sweepInputGain = null;
+    this.sweepTrimGain = null;
+    this.sweepGateGain = null;
+    this.sweepSafetyCeiling = null;
+    this.preEqSum = null;
+
+    this.branchAPreamp = null;
+    this.branchATonalRack = null;
+    this.branchALayerBRack = null;
+    this.branchACrossfade = null;
+
+    this.branchBPreamp = null;
+    this.branchB10BandRack = null;
+    this.branchBCrossfade = null;
+
+    this.postEqSum = null;
+    this.abLoudnessMatchGain = null;
+    this.masterVolumeGain = null;
+    this.safetyLimiter = null;
+    this.clipGuard = null;
 
     if (this.workletBlobUrl) {
       URL.revokeObjectURL(this.workletBlobUrl);
       this.workletBlobUrl = null;
     }
+    this.usingWorklet = false;
+    this.lastConsolidationSig = null;
+    this.lastConsolidationRate = null;
+    this.lastConsolidationResult = null;
+    this.sentPEQ = [];
+    this.ctx = null;
+  }
 
-    if (this.ctx) {
+  public async dispose(): Promise<void> {
+    this.playRequest++;
+    this.loadSessionId++;
+    this.activeSpectrumWeights = null;
+    this.externalPlaybackListener = null;
+    this.mediaSession.dispose();
+
+    const ctx = this.ctx;
+    this.teardownGraphForRecreation();
+    if (ctx) {
       try {
-        await this.ctx.close();
+        await ctx.close();
       } catch {
         // Ignore close error
       }
-      this.ctx = null;
     }
   }
 }

@@ -77,6 +77,12 @@ export function requestNativeAudioFocus(): Promise<boolean> {
   const result = AudioGuard.requestAudioFocus({ requestId: id })
     .then(({ granted, status }) => {
       recordDiagnostic('focus.result', { id, granted, status, accepted: active?.id === id });
+      if (granted === true && active === null) {
+        // Release an orphaned native grant left behind after abandonNativeAudioFocus().
+        // Never abandon when active !== null && active.id !== id, which belongs to a newer session.
+        void AudioGuard.abandonAudioFocus().catch(() => {});
+        return false;
+      }
       return active?.id === id && granted === true;
     })
     .catch(error => {
@@ -119,10 +125,12 @@ export function subscribeNativeAudioGuard(listeners: AudioGuardListeners): () =>
   }
 
   let disposed = false;
+  let receivedLiveRoute = false;
   const handles: PluginListenerHandle[] = [];
 
   void getNativeAudioRoute().then((initial) => {
-    if (!disposed && initial) {
+    // The initial snapshot is only a fallback until this subscription sees a live route.
+    if (!disposed && !receivedLiveRoute && initial) {
       listeners.onRouteChanged(initial);
     }
   });
@@ -161,7 +169,10 @@ export function subscribeNativeAudioGuard(listeners: AudioGuardListeners): () =>
     .catch(error => recordDiagnostic('focus.bridge_error', { reason: 'subscribe', kind: errorKind(error) }));
 
   void AudioGuard.addListener('audioRouteChanged', (route) => {
-    if (!disposed && route) { recordDiagnostic('route.changed', { route: route.route, sdk: route.sdk }); listeners.onRouteChanged(route); }
+    if (disposed || !route) return;
+    receivedLiveRoute = true;
+    recordDiagnostic('route.changed', { route: route.route, sdk: route.sdk });
+    listeners.onRouteChanged(route);
   })
     .then((h) => {
       if (disposed) void h.remove();
