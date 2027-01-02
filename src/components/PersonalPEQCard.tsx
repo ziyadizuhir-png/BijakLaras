@@ -712,9 +712,9 @@ export function PersonalPEQCard({
           {' · log-linear @ 1 kHz · Δ Max '}{exported.wavelet.max.toFixed(2)} dB @ {Math.round(exported.wavelet.worstHz)} Hz</p>
         {shelfError && <div className="mt-2">
           <p>{locale==='en'
-            ? 'LSC/HSC need centre frequency and Q. Avoid copying them as LS/HS.'
-            : 'LSC/HSC perlukan frekuensi tengah dan Q. Elakkan salin sebagai LS/HS.'}</p>
-          <p>{locale==='en'?'If shelf Q is fixed at':'Jika Q shelf ditetapkan pada'} 0.707 · Δ Max{' '}
+            ? 'Use centre frequency and Q for LSC/HSC. Don’t enter Q as slope S or copy as LS/HS.'
+            : 'Guna frekuensi tengah dan Q untuk LSC/HSC. Jangan isi Q sebagai cerun S atau salin sebagai LS/HS.'}</p>
+          <p>{locale==='en'?'Estimated difference at S = 1, Q ≈':'Anggaran beza pada S = 1, Q ≈'} 0.707 · Δ Max{' '}
             {shelfError.max.toFixed(3)} dB @ {Math.round(shelfError.worstHz)} Hz</p>
           <button type="button" className="min-h-11 px-3 rounded-full bg-[var(--color-surface-2)]"
             onClick={()=>updateCustomField({allowShelves:false})}>

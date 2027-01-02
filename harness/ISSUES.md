@@ -237,3 +237,6 @@ Still open: I-003 (entry-bundle split) — no measured start-up evidence, deferr
 
 ### 9.1 — S6-02 follow-up
 Fixed the two overlapping-filter cases from STAGE-9-RESEARCH.md. At 32 kHz, varying first type PK/LSC/HSC and Q 0.8/1/2/8/10, second PK Q10 at 15840−4i Hz (i=0..23), both +10 dB, the 360-case 0.4 Hz scan had worst residual −0.5000 dB after refinement. This finite sweep does not bound arbitrary cascades or time-domain peaks. Additional cost up to 51 cascade samples per eligible band.
+
+### 9.2 — S6-03 clarified
+readExports verifies internally serialized PEQ. No arbitrary TXT/Poweramp importer was found in that path. Keep Q unchanged and explain slope S in both locales. Fixed the diagnostic sampling error for a 15840 Hz HSC, +10 dB Q10 at 32 kHz. Fixed-slope mismatch estimated 17.988 → 19.331 dB vs 19.337 dB on a 0.4 Hz grid. This measures the effect of replacing Q, not the error of the exported preset. Actual external player support remains unverified.
