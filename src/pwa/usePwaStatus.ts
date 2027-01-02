@@ -170,7 +170,7 @@ export function PwaStatusProvider({ children }: { children: ReactNode }) {
       return;
     }
     setCheckingUpdate(true);
-    let updatedOk = false;
+    let updatedOk: boolean;
     try {
       await reg.update();
       updatedOk = true;

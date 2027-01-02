@@ -806,9 +806,9 @@ export function consolidatePEQ(input: ConsolidatePEQInput): ConsolidationResult 
     tonalResp[i] = (layer0Resp[i] ?? 0) + (layerAResp[i] ?? 0);
   }
 
-  let resultFilters: PEQFilter[] = [];
-  let reservedLayerBCount = 0;
-  let tonalBudget = 0;
+  let resultFilters: PEQFilter[];
+  let reservedLayerBCount: number;
+  let tonalBudget: number;
   let tonalSlotsExhausted = false;
   let dialedOnTunedCurve = false;
   let allocationStrategy: ConsolidationResult['allocationStrategy'] = 'hybrid';

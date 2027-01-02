@@ -1171,8 +1171,8 @@ export class BijakLarasAudioEngine {
         (f) => f.enabled && Math.abs(f.gain) > 1e-9,
       );
 
-      let branchATonalFilters: PEQFilter[] = [];
-      let branchALayerBFilters: PEQFilter[] = [];
+      let branchATonalFilters: PEQFilter[];
+      let branchALayerBFilters: PEQFilter[];
 
       if (this.auditionMode === 'raw') {
         branchATonalFilters = [];
@@ -1277,9 +1277,9 @@ export class BijakLarasAudioEngine {
       (f) => f.enabled && Math.abs(f.gain) > 1e-9,
     );
 
-    let branchATonalFilters: PEQFilter[] = [];
-    let branchALayerBFilters: PEQFilter[] = [];
-    let branchAPreampDb = 0;
+    let branchATonalFilters: PEQFilter[];
+    let branchALayerBFilters: PEQFilter[];
+    let branchAPreampDb: number;
 
     if (this.auditionMode === 'raw') {
       branchATonalFilters = [];

@@ -63,7 +63,7 @@ export function ConfirmPreviewSheet() {
       setSaveAsNeutralChoice(false);
       setSessionSaved(false);
     }
-  }, [open]);
+  }, [open, setSaveAsNeutralChoice]);
 
   const close = () => setActiveSheet('none');
 
