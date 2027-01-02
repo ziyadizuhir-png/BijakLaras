@@ -32,9 +32,23 @@ A separate mocked Android bridge regression verifies that a route-only callback 
   5. Trigger incoming call / competing media focus loss (transient & permanent); verify zero auto-resume and single explicit Play recovery.
   6. Export diagnostics via **Settings → Diagnostics → Export log** (no song/profile PII) and retrieve via `adb pull /sdcard/Download/BijakLaras/`.
 
-## 10.3 — Route recovery
+## 10.3 — Sample rate, recovery and route ordering (**PASS — Host Automated** / **PHYSICAL VALIDATION PENDING**)
 
-A live Android route callback now takes precedence over a delayed initial snapshot. The mocked bridge checks callback ordering. Physical wired, USB, Bluetooth and speaker recovery remain unverified because this host has no Android device tooling. No DAC rate is inferred from the Web Audio context rate.
+- **Fixes applied (`src/audio/audioEngine.ts`):**
+  - Added `lastConsolidationRate` tracking so sample-rate changes invalidate the consolidation cache even when `preview10Band === false`.
+  - Added `teardownGraphForRecreation()` (snapshots `playOffsetSec` before stopping, disposes racks, revokes `workletBlobUrl`, resets cached consolidation and node refs, does **not** increment `playRequest`) and reused it from `dispose()`.
+  - Updated `ensureContext()` to resume both `'suspended'` and `'interrupted'`, tear down and recreate on `'closed'` (guarded with `this.ctx === ctx`), and clean up partial state if `initializeGraph()` throws.
+  - Preserved `decoded.sampleRate || ctx.sampleRate` in `loadAudioFile()` metadata when decoder output rate differs from context rate.
+- **Multi-rate active two-rack vs preview parity (`src/audio/__tests__/sampleRateRecovery.test.ts`, 17 tests; threshold `< 0.01 dB`):**
+  - `44,100 Hz`: two-rack full max `4.84e-7 dB` (worklet) / `3.10e-7 dB` (fallback); max across full + `standard10` / `protocolMicro8` / `tws5pk`: `4.84e-7 dB` (worklet) / `4.32e-7 dB` (fallback); Branch A vs `standard10` diff `0.00527 dB`; TXT/Poweramp `6.12e-12 dB`.
+  - `48,000 Hz`: two-rack full max `5.86e-7 dB` (worklet) / `2.40e-7 dB` (fallback); max across all: `6.05e-7 dB` (worklet) / `4.98e-7 dB` (fallback); Branch A vs `standard10` diff `0.00527 dB`; TXT/Poweramp `9.17e-12 dB`.
+  - `88,200 Hz`: two-rack full max `4.94e-7 dB` (worklet) / `3.62e-7 dB` (fallback); max across all: `5.57e-7 dB` (worklet) / `3.62e-7 dB` (fallback); Branch A vs `standard10` diff `0.00527 dB`; TXT/Poweramp `4.17e-11 dB`.
+  - `96,000 Hz`: two-rack full max `4.07e-7 dB` (worklet) / `3.00e-7 dB` (fallback); max across all: `5.43e-7 dB` (worklet) / `5.55e-7 dB` (fallback); Branch A vs `standard10` diff `0.00527 dB`; TXT/Poweramp `1.54e-10 dB`.
+  - Probe centres `>= rate / 2` reject explicitly. `captureActivePEQ()` and `captureMusicPath()` verified without inferring physical DAC sample rate from Web Audio context rate.
+- **Mismatched rates, seek, context lifecycle & explicit recovery:**
+  - Verified all 6 `(sourceRate, contextRate)` pairs `(44.1/48, 44.1/96, 48/44.1, 96/44.1, 96/48, 48/88.2 kHz)` keep metadata/loop/spectrum on `sourceRate` and EQ/status on `contextRate`.
+  - Verified clamped `seek()` (NaN ignored, MediaSession updated), `'suspended'` and `'interrupted'` resume, `'closed'` recreation (`48 kHz -> closed -> 96 kHz` revoking blob URL, recomputing consolidation, preserving offset), partial-init cleanup on throw, and single-tap explicit Play recovery after `unplug-speaker`, `permanent-loss`, `transient-loss`, and `unknown-route` (zero auto-resume).
+- **Physical Android status — PHYSICAL VALIDATION PENDING:** Live Android route callback ordering is covered by mocked bridge tests. Physical wired, USB DAC, Bluetooth, and speaker recovery remain unverified on hardware (0 ADB devices attached). No physical DAC sample rate is inferred from Web Audio.
 
 ## 10.4 — Headroom transitions
 

@@ -313,6 +313,7 @@ export class BijakLarasAudioEngine {
   private lockedMusicMakeupDb: number | null = null;
   private lastSnapshot: RoutingSnapshot | null = null;
   private lastConsolidationSig: string | null = null;
+  private lastConsolidationRate: number | null = null;
   private lastConsolidationResult: ConsolidationResult | null = null;
   private routingApplyCount = 0;
   private consolidationComputeCount = 0;
@@ -401,34 +402,51 @@ export class BijakLarasAudioEngine {
    * inside a user gesture (satisfying browser autoplay policies).
    */
   public async ensureContext(): Promise<AudioContext> {
+    const needsResume = (state: string) => state === 'suspended' || state === 'interrupted';
+
     // An in-flight initialization must finish before the context is usable.
     // initializeGraph() assigns `this.ctx` before the worklet and graph are wired, so a
     // concurrent caller arriving mid-init would otherwise short-circuit on a half-built
     // context and a follow-up play() could silently no-op.
     if (this.initPromise) {
       const ctx = await this.initPromise;
-      if (ctx.state === 'suspended') {
-        await ctx.resume();
+      if (ctx.state !== 'closed') {
+        if (needsResume(ctx.state)) {
+          await ctx.resume();
+        }
+        return ctx;
       }
-      return ctx;
+      if (this.ctx === ctx) {
+        this.teardownGraphForRecreation();
+      }
     }
 
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
-        await this.ctx.resume();
+      if (this.ctx.state === 'closed') {
+        this.teardownGraphForRecreation();
+      } else {
+        if (needsResume(this.ctx.state)) {
+          await this.ctx.resume();
+        }
+        return this.ctx;
       }
-      return this.ctx;
     }
 
-    this.initPromise = this.initializeGraph();
+    const init = this.initializeGraph().catch((err) => {
+      this.teardownGraphForRecreation();
+      throw err;
+    });
+    this.initPromise = init;
     try {
-      const ctx = await this.initPromise;
-      if (ctx.state === 'suspended') {
+      const ctx = await init;
+      if (needsResume(ctx.state)) {
         await ctx.resume();
       }
       return ctx;
     } finally {
-      this.initPromise = null;
+      if (this.initPromise === init) {
+        this.initPromise = null;
+      }
     }
   }
 
@@ -677,7 +695,7 @@ export class BijakLarasAudioEngine {
     return {
       name: file.name,
       durationSec: decoded.duration,
-      sampleRate: ctx.sampleRate,
+      sampleRate: decoded.sampleRate || ctx.sampleRate,
       trimDb: analysis.trimDb,
       peakDb: analysis.peakDb,
     };
@@ -1241,11 +1259,14 @@ export class BijakLarasAudioEngine {
     const sig = buildConsolidationSignature(consolidationInput);
     let cachedConsolidation = this.lastConsolidationResult;
     const needsConsolidation =
-      !cachedConsolidation || (this.preview10Band && this.lastConsolidationSig !== sig);
+      !cachedConsolidation ||
+      this.lastConsolidationRate !== sampleRate ||
+      (this.preview10Band && this.lastConsolidationSig !== sig);
     if (needsConsolidation) {
       cachedConsolidation = consolidatePEQ(consolidationInput);
       this.consolidationComputeCount++;
       this.lastConsolidationSig = sig;
+      this.lastConsolidationRate = sampleRate;
       this.lastConsolidationResult = cachedConsolidation;
     }
 
@@ -1478,30 +1499,68 @@ export class BijakLarasAudioEngine {
     this.sourceNode = null;
   }
 
-  public async dispose(): Promise<void> {
-    this.playRequest++;
-    this.loadSessionId++;
+  private teardownGraphForRecreation(): void {
+    // Snapshot playback offset before stopping so closed-context recreation resumes at the same point.
+    if (this.isPlaying) {
+      this.playOffsetSec = this.getCurrentTimeSec();
+    }
     this.stopSourceNode();
     this.isPlaying = false;
-    this.activeSpectrumWeights = null;
-    this.externalPlaybackListener = null;
-    this.mediaSession.dispose();
+
     this.branchATonalRack?.dispose();
     this.branchALayerBRack?.dispose();
     this.branchB10BandRack?.dispose();
+
+    this.trackTrimGain = null;
+    this.musicMakeupGain = null;
+    this.sweepInputGain = null;
+    this.sweepTrimGain = null;
+    this.sweepGateGain = null;
+    this.sweepSafetyCeiling = null;
+    this.preEqSum = null;
+
+    this.branchAPreamp = null;
+    this.branchATonalRack = null;
+    this.branchALayerBRack = null;
+    this.branchACrossfade = null;
+
+    this.branchBPreamp = null;
+    this.branchB10BandRack = null;
+    this.branchBCrossfade = null;
+
+    this.postEqSum = null;
+    this.abLoudnessMatchGain = null;
+    this.masterVolumeGain = null;
+    this.safetyLimiter = null;
+    this.clipGuard = null;
 
     if (this.workletBlobUrl) {
       URL.revokeObjectURL(this.workletBlobUrl);
       this.workletBlobUrl = null;
     }
+    this.usingWorklet = false;
+    this.lastConsolidationSig = null;
+    this.lastConsolidationRate = null;
+    this.lastConsolidationResult = null;
+    this.sentPEQ = [];
+    this.ctx = null;
+  }
 
-    if (this.ctx) {
+  public async dispose(): Promise<void> {
+    this.playRequest++;
+    this.loadSessionId++;
+    this.activeSpectrumWeights = null;
+    this.externalPlaybackListener = null;
+    this.mediaSession.dispose();
+
+    const ctx = this.ctx;
+    this.teardownGraphForRecreation();
+    if (ctx) {
       try {
-        await this.ctx.close();
+        await ctx.close();
       } catch {
         // Ignore close error
       }
-      this.ctx = null;
     }
   }
 }
