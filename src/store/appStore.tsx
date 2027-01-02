@@ -1,21 +1,88 @@
 import { selectPreview } from '../audio/previewSelection.ts';
-import { exportMessage } from '../utils/fileExport.ts';
 import { prepareTrack, prepareClip, type PreparedTrack } from '../audio/preparedTrack.ts';
 import { rankTracks, scanTracks, type ListeningSet } from '../audio/rankedLoops.ts';
 import { errorKind, recordDiagnostic } from '../diagnostics/log.ts';
-import { createContext, useCallback, useContext, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import type { ConfirmedPEQSnapshot, ConsolidationMode, ConsolidationResult, ExportHardwareConstraints, FRCurve, LayerAAxis, LayerAState, LayerBFilter, LayerBKind, PEQFilter, RigType, TargetKind } from '../types/index.ts';
-import { fitAutoEQ, type JointSource, computeBaseResponseAtFc, consolidatePEQ, createLayerBFilter, DEFAULT_DF_MODIFIER, DEFAULT_LAYER_A, getTargetReferenceForRig, hasAnyStaleLayerBFilter, parseCustomDFTarget, PEQ_CONSOLIDATOR_VERSION, quantizeLayerA, resolveBaseTarget, sanitizeExportConstraints, scaleLayerBFilters, type CreateLayerBOverrides, type StartingBaseMode } from '../dsp/index.ts';
-import { analyzeAudioBufferSmartLoops, BijakLarasAudioEngine, BijakLarasSweepGenerator, clampSweepOffsetDb, clearSmartLoopCache, masterDbToSlider, shiftLoopWindow, sliderToMasterDb, type AuditionMode, type LoudnessMatchMode, type SmartLoopWindows, type SweepChannelMode, type SweepGeneratorState, type SweepToneMode, type TuningAudioContext, resolvePlayTap } from '../audio/index.ts';
-import { computeTargetChecksum, deleteCustomTarget, deleteIEM, deleteSession, deserializeFRCurve, downloadBackupJson, exportBackupPayload, getDefaultDatabase, getSetting, listCustomTargets, listIEMs, listSessions, resetAllData, sanitizeListeningTrimDb, saveConfirmedSessionTx, serializeFRCurve, setSetting, SETTING_KEYS, updateIEMDraft, updateIEMListeningTrim, upsertCustomTarget, upsertIEM, type BijakLarasBackup, type CustomTargetRecord, type IEMRecord, type RestoreMode, type SessionRecord } from '../db/index.ts';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import type {
+  ConsolidationMode,
+  ConsolidationResult,
+  ExportHardwareConstraints,
+  FRCurve,
+  LayerAAxis,
+  LayerAState,
+  LayerBFilter,
+  LayerBKind,
+  PEQFilter,
+  RigType,
+} from '../types/index.ts';
+import {
+  type JointSource,
+  computeBaseResponseAtFc,
+  consolidatePEQ,
+  createLayerBFilter,
+  DEFAULT_DF_MODIFIER,
+  getTargetReferenceForRig,
+  hasAnyStaleLayerBFilter,
+  quantizeLayerA,
+  resolveBaseTarget,
+  sanitizeExportConstraints,
+  scaleLayerBFilters,
+  type CreateLayerBOverrides,
+} from '../dsp/index.ts';
+import {
+  analyzeAudioBufferSmartLoops,
+  BijakLarasAudioEngine,
+  BijakLarasSweepGenerator,
+  clearSmartLoopCache,
+  shiftLoopWindow,
+  type AuditionMode,
+  type LoudnessMatchMode,
+  type SmartLoopWindows,
+  type SweepChannelMode,
+  type SweepGeneratorState,
+  type SweepToneMode,
+  type TuningAudioContext,
+  resolvePlayTap,
+} from '../audio/index.ts';
+import { computeTargetChecksum, setSetting, SETTING_KEYS } from '../db/index.ts';
 import { releaseFocusWhenIdle } from './playbackFocus.ts';
 import { useI18n } from '../i18n/index.tsx';
-import { abandonNativeAudioFocus, clearNativeDatabaseMirror, clearPersistedReferenceTrack, loadPersistedReferenceTrack, mirrorDatabaseToNativeStorage, persistReferenceTrack, recoverDatabaseFromNativeMirrorIfEmpty, requestNativeAudioFocus, restoreUserBackup, setNativeKeepAwake, subscribeNativeAudioGuard, updatePersistedReferenceLoopWindows } from '../native/index.ts';
-import type { AppTab, LoopPreset, ActiveSheet, NewIemWizardPreset, RigMySoundInfo, SaveIemInput, SaveSessionInput, AppStoreContextValue } from './appTypes.ts';
-import { DEFAULT_MASTER_VOLUME_NORM, DEFAULT_LISTENING_TRIM_DB, DSP_FREQS, DRAFT_DEBOUNCE_MS, WRITE_RETRY_DELAYS_MS, INITIAL_SWEEP_STATE, EMPTY_ACTIVE_IEM, saveExportConstraints, initialState } from './appState.ts';
-import { normalizeActiveDraftLayerA, buildRegistryFromCustomTargets, computeRigMySoundInfo, computeLayer0ForFR } from './profileMath.ts';
+import {
+  abandonNativeAudioFocus,
+  loadPersistedReferenceTrack,
+  persistReferenceTrack,
+  requestNativeAudioFocus,
+  setNativeKeepAwake,
+  subscribeNativeAudioGuard,
+  updatePersistedReferenceLoopWindows,
+} from '../native/index.ts';
+import type {
+  AppTab,
+  LoopPreset,
+  ActiveSheet,
+  NewIemWizardPreset,
+  RigMySoundInfo,
+  AppStoreContextValue,
+} from './appTypes.ts';
+import { DSP_FREQS, INITIAL_SWEEP_STATE, saveExportConstraints, initialState } from './appState.ts';
+import { computeRigMySoundInfo } from './profileMath.ts';
 import { reducer } from './appReducer.ts';
-import { formatStorageWriteError } from './storageErrors.ts';
+
+import { usePersistence } from './usePersistence.ts';
+import { usePersistSettings } from './usePersistSettings.ts';
+import { useIemProfiles } from './useIemProfiles.ts';
+import { useSessionExport } from './useSessionExport.ts';
 
 const AppStoreContext = createContext<AppStoreContextValue | null>(null);
 
@@ -143,219 +210,25 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_ERROR', message: null });
   }, []);
 
-  const reportStorageError = useCallback((actionLabel: string, err: unknown) => {
-    dispatch({ type: 'SET_ERROR', message: formatStorageWriteError(actionLabel, err) });
-  }, []);
-
-  const flushPendingWrites = useCallback((automaticRetry = false): Promise<void> => {
-    draftDirtyRef.current = false;
-    trimDirtyRef.current = false;
-
-    if (draftTimerRef.current !== null) {
-      window.clearTimeout(draftTimerRef.current);
-      draftTimerRef.current = null;
-    }
-    if (trimTimerRef.current !== null) {
-      window.clearTimeout(trimTimerRef.current);
-      trimTimerRef.current = null;
-    }
-
-    if (writeRetryTimerRef.current !== null) {
-      window.clearTimeout(writeRetryTimerRef.current);
-      writeRetryTimerRef.current = null;
-    }
-    if (writeBarrierRef.current) return writeBarrierRef.current;
-
-    // A fresh edit or explicit flush starts a new bounded retry sequence.
-    if (!automaticRetry) writeRetryCountRef.current = 0;
-
-    const drafts = pendingDraftRef.current;
-    const trims = pendingTrimRef.current;
-    const persist = async <T,>(queue: Map<string, T>, id: string, edit: T, write: () => Promise<void>, label: string) => {
-      try {
-        await write();
-        // Do not remove a newer edit that arrived during this write.
-        if (queue.get(id) === edit) queue.delete(id);
-      } catch (err) {
-        const message = formatStorageWriteError(label, err);
-        pendingWriteErrorRef.current = message;
-        dispatch({ type: 'SET_ERROR', message });
-        throw err;
-      }
-    };
-    // Timers and explicit flushes share the same result, including any failure.
-    const barrier = Promise.resolve().then(async () => {
-      try {
-        while (drafts.size || trims.size) {
-          const results = await Promise.allSettled([
-            ...Array.from(drafts, ([id, draft]) =>
-              persist(drafts, id, draft, () => updateIEMDraft(id, draft), 'draf IEM')),
-            ...Array.from(trims, ([id, trim]) =>
-              persist(trims, id, trim, () => updateIEMListeningTrim(id, trim.trimDb), 'paras kelantangan IEM')),
-          ]);
-          const failure = results.find((result) => result.status === 'rejected');
-          if (failure) throw failure.reason;
-        }
-        if (pendingWriteErrorRef.current !== null) {
-          dispatch({ type: 'CLEAR_ERROR_IF_MATCH', message: pendingWriteErrorRef.current });
-          pendingWriteErrorRef.current = null;
-        }
-        writeRetryCountRef.current = 0;
-      } catch (err) {
-        // Reject this attempt immediately (including explicit save/update barriers).
-        // Retain the latest queued edits and retry later, without an infinite loop.
-        const delay = WRITE_RETRY_DELAYS_MS[writeRetryCountRef.current];
-        if (writeMountedRef.current && delay !== undefined) {
-          writeRetryCountRef.current++;
-          writeRetryTimerRef.current = window.setTimeout(() => {
-            writeRetryTimerRef.current = null;
-            void flushPendingWrites(true).catch(() => { /* Already reported. */ });
-          }, delay);
-        }
-        throw err;
-      } finally {
-        writeBarrierRef.current = null;
-      }
-    });
-    writeBarrierRef.current = barrier;
-    return barrier;
-  }, []);
-
-  const hydrateFromDb = useCallback(async (startup = false) => {
-    try {
-      const db = getDefaultDatabase();
-      // Android WebView can evict IndexedDB; recover from the Directory.Data mirror
-      // only at startup, so an intentional empty restore is never undone by hydration.
-      if (startup) await recoverDatabaseFromNativeMirrorIfEmpty(db);
-
-      const [iems, sessions, customTargets, activeIemId, trackNorm, sweepOffset, mySoundRig] =
-        await Promise.all([
-          listIEMs(db),
-          listSessions(undefined, db),
-          listCustomTargets(db),
-          getSetting<string | null>(SETTING_KEYS.ACTIVE_IEM_ID, null, db),
-          getSetting<boolean>(SETTING_KEYS.TRACK_NORMALIZE_ENABLED, true, db),
-          getSetting<number>(SETTING_KEYS.SWEEP_OFFSET_DB, 0, db),
-          getSetting<RigType>(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, 'BK-5128', db),
-        ]);
-
-      const targetRegistry = buildRegistryFromCustomTargets(customTargets);
-      const selected =
-        (activeIemId ? iems.find((i) => i.id === activeIemId) : undefined) ?? iems[0] ?? null;
-
-      if (selected) {
-        const rawFR = deserializeFRCurve(selected.rawFR);
-        const targetRef = getTargetReferenceForRig(targetRegistry, selected.rigType);
-        const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
-        const currentChecksum = targetRef.isPlaceholder
-          ? null
-          : computeTargetChecksum(targetRef.curve, targetRef.targetKind);
-
-        // Reuse saved Layer 0 if target checksum still matches, else refit cleanly and persist
-        let l0 = selected.layer0Filters;
-        let effectiveStartMode: StartingBaseMode = selected.startingMode ?? 'ief2025';
-        let usedMySoundCount = selected.startingMySoundCount ?? 0;
-        let hydratedIems = iems;
-        if (selected.targetChecksum !== currentChecksum) {
-          const rigMySound =
-            effectiveStartMode === 'mySound'
-              ? computeRigMySoundInfo(sessions, targetRegistry, selected.rigType, sr, selected.draftLayerB).result
-              : null;
-          const fitted = computeLayer0ForFR(rawFR, targetRef, sr, {
-            startingMode: effectiveStartMode,
-            mySoundResult: rigMySound,
-          });
-          l0 = fitted.filters;
-          effectiveStartMode = fitted.effectiveStartMode;
-          usedMySoundCount = fitted.usedMySoundIemCount;
-          hydratedIems = iems.map((item) =>
-            item.id === selected.id
-              ? {
-                  ...item,
-                  layer0Filters: l0,
-                  targetId: fitted.targetId,
-                  targetChecksum: fitted.targetChecksum,
-                  startingTarget: fitted.startingTarget,
-                  startingMode: fitted.effectiveStartMode,
-                  startingMySoundCount: fitted.usedMySoundIemCount,
-                }
-              : item,
-          );
-          try {
-            await updateIEMDraft(selected.id, {
-              layer0Filters: l0,
-              targetId: fitted.targetId,
-              targetChecksum: fitted.targetChecksum,
-              startingTarget: fitted.startingTarget,
-              startingMode: fitted.effectiveStartMode,
-              startingMySoundCount: fitted.usedMySoundIemCount,
-            });
-          } catch {
-            // Non-blocking persistence on bootstrap
-          }
-        }
-
-        const trimDb = sanitizeListeningTrimDb(selected.listeningTrimDb);
-        dispatch({
-          type: 'HYDRATE_SUCCESS',
-          iems: hydratedIems,
-          sessions,
-          customTargets,
-          targetRegistry,
-          activeIem: {
-            id: selected.id,
-            name: selected.name,
-            rigType: selected.rigType,
-            notes: selected.notes,
-            rawFR,
-            listeningTrimDb: trimDb,
-            startingTarget: hydratedIems.find(item => item.id === selected.id)?.startingTarget,
-            startingMode: effectiveStartMode,
-            startingMySoundCount: usedMySoundCount,
-          },
-          layer0Filters: l0,
-          layerA: normalizeActiveDraftLayerA(selected.draftLayerA),
-          layerB: selected.draftLayerB.map((f) => ({
-            ...f,
-            ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
-          })),
-          tunedAtLayerA: selected.tunedAtLayerA ? quantizeLayerA(selected.tunedAtLayerA) : null,
-          masterVolumeNorm: masterDbToSlider(trimDb),
-          trackNormalizeEnabled: Boolean(trackNorm),
-          sweepOffsetDb: clampSweepOffsetDb(sweepOffset),
-          activeMySoundRig: mySoundRig,
-        });
-      } else {
-        dispatch({
-          type: 'HYDRATE_SUCCESS',
-          iems,
-          sessions,
-          customTargets,
-          targetRegistry,
-          activeIem: EMPTY_ACTIVE_IEM,
-          layer0Filters: [],
-          layerA: DEFAULT_LAYER_A,
-          layerB: [],
-          tunedAtLayerA: null,
-          masterVolumeNorm: DEFAULT_MASTER_VOLUME_NORM,
-          trackNormalizeEnabled: Boolean(trackNorm),
-          sweepOffsetDb: clampSweepOffsetDb(sweepOffset),
-          activeMySoundRig: mySoundRig,
-        });
-      }
-    } catch {
-      dispatch({
-        type: 'HYDRATE_FALLBACK',
-        warning:
-          'Storan IndexedDB tidak dapat dicapai pada pelayar ini. Aplikasi berjalan dalam memori sementara.',
-      });
-    }
-  }, []);
-
-  // Hydrate once on mount
-  useEffect(() => {
-    void hydrateFromDb(true);
-  }, [hydrateFromDb]);
+  const {
+    reportStorageError,
+    flushPendingWrites,
+    hydrateFromDb,
+  } = usePersistence({
+    dispatch,
+    draftDirtyRef,
+    trimDirtyRef,
+    draftTimerRef,
+    trimTimerRef,
+    writeRetryTimerRef,
+    writeBarrierRef,
+    writeRetryCountRef,
+    pendingDraftRef,
+    pendingTrimRef,
+    pendingWriteErrorRef,
+    writeMountedRef,
+    engineRef,
+  });
 
   // Restore last imported reference track & Smart Loop windows on Capacitor Android
   useEffect(() => {
@@ -533,69 +406,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     state.manualMatchDb,
   ]);
 
-  // Debounced persistence of active IEM draft (Layer 0 / A / B / tunedAtLayerA)
-  useEffect(() => {
-    if (!draftDirtyRef.current || !state.isHydrated || !state.activeIem.id) return;
-    pendingDraftRef.current.set(state.activeIem.id, {
-      layer0Filters: state.layer0Filters,
-      draftLayerA: state.layerA,
-      draftLayerB: state.layerB,
-      tunedAtLayerA: state.tunedAtLayerA,
-    });
-
-    if (draftTimerRef.current !== null) {
-      window.clearTimeout(draftTimerRef.current);
-    }
-    draftTimerRef.current = window.setTimeout(() => {
-      void flushPendingWrites().catch(() => { /* Already reported by the barrier. */ });
-    }, DRAFT_DEBOUNCE_MS);
-  }, [
-    state.isHydrated,
-    state.activeIem.id,
-    state.layer0Filters,
-    state.layerA,
-    state.layerB,
-    state.tunedAtLayerA,
+  usePersistSettings({
+    draftDirtyRef,
+    state,
+    pendingDraftRef,
+    draftTimerRef,
     flushPendingWrites,
-  ]);
-
-  // Sync Master Volume (engine-only) + debounced isolated listeningTrimDb write
-  useEffect(() => {
-    engineRef.current?.setMasterVolumeNormalized(state.masterVolumeNorm);
-
-    if (!trimDirtyRef.current || !state.isHydrated || !state.activeIem.id) return;
-    const trimDb = sanitizeListeningTrimDb(sliderToMasterDb(state.masterVolumeNorm));
-    pendingTrimRef.current.set(state.activeIem.id, { trimDb });
-
-    if (trimTimerRef.current !== null) {
-      window.clearTimeout(trimTimerRef.current);
-    }
-    trimTimerRef.current = window.setTimeout(() => {
-      void flushPendingWrites().catch(() => { /* Already reported by the barrier. */ });
-    }, DRAFT_DEBOUNCE_MS);
-  }, [state.isHydrated, state.activeIem.id, state.masterVolumeNorm, flushPendingWrites]);
-
-  // Sync & persist Paras Sweep offset
-  useEffect(() => {
-    engineRef.current?.setSweepTrimOffsetDb(state.sweepOffsetDb);
-    if (!state.isHydrated) return;
-    void setSetting(SETTING_KEYS.SWEEP_OFFSET_DB, state.sweepOffsetDb).catch((err) =>
-      reportStorageError('tetapan Paras Sweep', err),
-    );
-  }, [state.isHydrated, state.sweepOffsetDb, reportStorageError]);
-
-  // Sync & persist Track Loudness Trim toggle
-  useEffect(() => {
-    const engine = engineRef.current;
-    if (engine) {
-      engine.setTrackNormalizeEnabled(state.trackNormalizeEnabled);
-      dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
-    }
-    if (!state.isHydrated) return;
-    void setSetting(SETTING_KEYS.TRACK_NORMALIZE_ENABLED, state.trackNormalizeEnabled).catch(
-      (err) => reportStorageError('tetapan normalisasi lagu', err),
-    );
-  }, [state.isHydrated, state.trackNormalizeEnabled, reportStorageError]);
+    engineRef,
+    trimDirtyRef,
+    pendingTrimRef,
+    trimTimerRef,
+    reportStorageError,
+    dispatch,
+  });
 
   // Sync OS MediaSession lock-screen controls (play/pause/seek/interruption) back to React state
   useEffect(() => {
@@ -744,443 +567,24 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setNewIemWizardPreset(null);
   }, []);
 
-  // Flush outgoing IEM draft, stop sweep, load incoming IEM's FR + Layer 0/A/B + listeningTrimDb
-  const selectIem = useCallback(
-    async (iemId: string, goToLaras = false) => {
-      playbackFocusSeqRef.current++;
-      try {
-        await flushPendingWrites();
-      } catch {
-        // Error already surfaced via reportStorageError; allow switching after reporting
-      }
-      sweepGenRef.current?.stop();
-      engineRef.current?.pause();
-      void abandonNativeAudioFocus();
-      engineRef.current?.setRefinementHeadroomLock(false);
-      engineRef.current?.releaseTunedSweepLock(false);
-      dispatch({ type: 'SET_PLAYING', isPlaying: false });
-      if (engineRef.current) {
-        dispatch({ type: 'SYNC_ENGINE_STATUS', status: engineRef.current.getStatus() });
-      }
-
-      const record = state.iems.find((i) => i.id === iemId);
-      if (!record) return;
-
-      const rawFR = deserializeFRCurve(record.rawFR);
-      const targetRef = getTargetReferenceForRig(state.targetRegistry, record.rigType);
-      const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
-      const currentChecksum = targetRef.isPlaceholder
-        ? null
-        : computeTargetChecksum(targetRef.curve, targetRef.targetKind);
-
-      let l0 = record.layer0Filters;
-      let nextRecord = record;
-      if (record.targetChecksum !== currentChecksum) {
-        const startMode = record.startingMode ?? 'ief2025';
-        const rigMySound =
-          startMode === 'mySound'
-            ? computeRigMySoundInfo(state.sessions, state.targetRegistry, record.rigType, sr, record.draftLayerB).result
-            : null;
-        const fitted = computeLayer0ForFR(rawFR, targetRef, sr, {
-          startingMode: startMode,
-          mySoundResult: rigMySound,
-        });
-        l0 = fitted.filters;
-        nextRecord = {
-          ...record,
-          layer0Filters: l0,
-          targetId: fitted.targetId,
-          targetChecksum: fitted.targetChecksum,
-          startingTarget: fitted.startingTarget,
-          startingMode: fitted.effectiveStartMode,
-          startingMySoundCount: fitted.usedMySoundIemCount,
-        };
-        try {
-          await updateIEMDraft(record.id, {
-            layer0Filters: l0,
-            targetId: fitted.targetId,
-            targetChecksum: fitted.targetChecksum,
-            startingTarget: fitted.startingTarget,
-            startingMode: fitted.effectiveStartMode,
-            startingMySoundCount: fitted.usedMySoundIemCount,
-          });
-        } catch (err) {
-          reportStorageError('kemas kini Layer 0 IEM', err);
-        }
-      }
-
-      dispatch({
-        type: 'LOAD_ACTIVE_IEM_RECORD',
-        record: nextRecord,
-        rawFR,
-        layer0Filters: l0,
-      });
-
-      if (goToLaras) {
-        dispatch({ type: 'SET_TAB', tab: 'laras' });
-      }
-
-      try {
-        await setSetting(SETTING_KEYS.ACTIVE_IEM_ID, record.id);
-      } catch (err) {
-        reportStorageError('pilihan IEM aktif', err);
-      }
-    },
-    [flushPendingWrites, state.iems, state.sessions, state.targetRegistry, reportStorageError],
-  );
-
-  const saveIemRecord = useCallback(
-    async (input: SaveIemInput): Promise<IEMRecord> => {
-      await flushPendingWrites();
-      const now = Date.now();
-      const existing = input.id ? state.iems.find((i) => i.id === input.id) : undefined;
-      const targetRef = getTargetReferenceForRig(state.targetRegistry, input.rigType);
-      const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
-      const requestedStartMode: StartingBaseMode =
-        input.startingMode ?? existing?.startingMode ?? 'ief2025';
-      // Editing labels must not re-seed a profile from today's My Sound.
-      const reuse = existing && existing.rigType === input.rigType &&
-        requestedStartMode === (existing.startingMode ?? 'ief2025') &&
-        existing.targetChecksum === (targetRef.isPlaceholder ? null :
-          computeTargetChecksum(targetRef.curve, targetRef.targetKind)) &&
-        existing.rawFR.minMeasuredHz === input.rawFR.minMeasuredHz &&
-        existing.rawFR.maxMeasuredHz === input.rawFR.maxMeasuredHz &&
-        existing.rawFR.freqs.length === input.rawFR.freqs.length &&
-        existing.rawFR.freqs.every((f, i) => f === input.rawFR.freqs[i] && existing.rawFR.spl[i] === input.rawFR.spl[i]);
-      // A change to L/R confidence can leave the mean curve unchanged.
-      // Refit against the captured starting target, preserving My Sound.
-      const priorLR = existing?.rawFR.lr;
-      const nextLR = input.rawFR.lr;
-      const lrChanged = Boolean(priorLR?.weighting) !== Boolean(nextLR?.weighting) ||
-        (nextLR?.weighting && nextLR.differenceDb.some((d,i) => d !== priorLR?.differenceDb[i]));
-      const frozen = existing?.startingTarget;
-      const reuseStart = reuse && (!lrChanged || frozen);
-      const rigMySound =
-        !reuseStart && requestedStartMode === 'mySound'
-          ? computeRigMySoundInfo(state.sessions, state.targetRegistry, input.rigType, sr, existing?.draftLayerB).result
-          : null;
-      const fitted = reuseStart ? {
-        filters: lrChanged && frozen ? fitAutoEQ(input.rawFR, {
-          ...resolveBaseTarget(targetRef, DEFAULT_DF_MODIFIER, sr),
-          freqs: Float64Array.from(frozen.freqs), spl: Float64Array.from(frozen.targetDb),
-        }, {sampleRate:sr}) : existing.layer0Filters,
-        targetId: existing.targetId,
-        targetChecksum: existing.targetChecksum,
-        startingTarget: existing.startingTarget,
-        effectiveStartMode: requestedStartMode,
-        usedMySoundIemCount: existing.startingMySoundCount ?? 0,
-      } : computeLayer0ForFR(input.rawFR, targetRef, sr, {
-        startingMode: requestedStartMode,
-        mySoundResult: rigMySound,
-      });
-
-      const id =
-        existing?.id ??
-        `iem-${input.name
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-+|-+$/g, '') || 'custom'}-${now.toString(36)}`;
-
-      const record: IEMRecord = {
-        id,
-        name: input.name.trim() || t.storeToasts.unnamedIem,
-        rigType: input.rigType,
-        notes: input.notes.trim(),
-        rawFR: serializeFRCurve(input.rawFR),
-        layer0Filters: fitted.filters,
-        draftLayerA: existing
-          ? normalizeActiveDraftLayerA(existing.draftLayerA)
-          : { ...DEFAULT_LAYER_A },
-        draftLayerB: existing
-          ? existing.draftLayerB.map((f) => ({
-              ...f,
-              ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
-            }))
-          : [],
-        tunedAtLayerA: existing?.tunedAtLayerA ? quantizeLayerA(existing.tunedAtLayerA) : null,
-        listeningTrimDb: existing
-          ? sanitizeListeningTrimDb(existing.listeningTrimDb)
-          : DEFAULT_LISTENING_TRIM_DB,
-        targetId: fitted.targetId,
-        targetChecksum: fitted.targetChecksum,
-        startingTarget: fitted.startingTarget,
-        startingMode: fitted.effectiveStartMode,
-        startingMySoundCount: fitted.usedMySoundIemCount,
-        createdAt: existing?.createdAt ?? now,
-        updatedAt: now,
-      };
-
-      try {
-        await upsertIEM(record);
-      } catch (err) {
-        reportStorageError('profil IEM', err);
-        throw err;
-      }
-
-      const nextIems = [record, ...state.iems.filter((i) => i.id !== record.id)].sort(
-        (a, b) => b.updatedAt - a.updatedAt,
-      );
-      dispatch({ type: 'SET_IEMS_AND_SESSIONS', iems: nextIems, sessions: state.sessions });
-
-      // Automatically activate if creating a new IEM or updating the currently active one
-      if (!existing || state.activeIem.id === record.id) {
-        sweepGenRef.current?.stop();
-        engineRef.current?.pause();
-        engineRef.current?.setRefinementHeadroomLock(false);
-        engineRef.current?.releaseTunedSweepLock(false);
-        dispatch({ type: 'SET_PLAYING', isPlaying: false });
-        if (engineRef.current) {
-          dispatch({ type: 'SYNC_ENGINE_STATUS', status: engineRef.current.getStatus() });
-        }
-        dispatch({
-          type: 'LOAD_ACTIVE_IEM_RECORD',
-          record,
-          rawFR: input.rawFR,
-          layer0Filters: fitted.filters,
-        });
-        try {
-          await setSetting(SETTING_KEYS.ACTIVE_IEM_ID, record.id);
-        } catch (err) {
-          reportStorageError('pilihan IEM aktif', err);
-        }
-      }
-
-      showToast(existing ? t.storeToasts.iemUpdated(record.name) : t.storeToasts.iemAdded(record.name));
-      void mirrorDatabaseToNativeStorage();
-      return record;
-    },
-    [
-      flushPendingWrites,
-      state.iems,
-      state.sessions,
-      state.targetRegistry,
-      state.activeIem.id,
-      showToast,
-      reportStorageError,
-      t,
-    ],
-  );
-
-  const deleteIemRecord = useCallback(
-    async (iemId: string, deleteSessions: boolean) => {
-      await flushPendingWrites();
-      try {
-        await deleteIEM(iemId, { deleteSessions });
-      } catch (err) {
-        reportStorageError('pemadaman IEM', err);
-        throw err;
-      }
-
-      const nextIems = state.iems.filter((i) => i.id !== iemId);
-      const nextSessions = deleteSessions
-        ? state.sessions.filter((s) => s.iemId !== iemId)
-        : state.sessions;
-
-      dispatch({ type: 'SET_IEMS_AND_SESSIONS', iems: nextIems, sessions: nextSessions });
-
-      if (state.activeIem.id === iemId) {
-        sweepGenRef.current?.stop();
-        engineRef.current?.pause();
-        engineRef.current?.setRefinementHeadroomLock(false);
-        engineRef.current?.releaseTunedSweepLock(false);
-        dispatch({ type: 'SET_PLAYING', isPlaying: false });
-        if (engineRef.current) {
-          dispatch({ type: 'SYNC_ENGINE_STATUS', status: engineRef.current.getStatus() });
-        }
-        const fallback = nextIems[0];
-        if (fallback) {
-          const rawFR = deserializeFRCurve(fallback.rawFR);
-          dispatch({
-            type: 'LOAD_ACTIVE_IEM_RECORD',
-            record: fallback,
-            rawFR,
-            layer0Filters: fallback.layer0Filters,
-          });
-          try {
-            await setSetting(SETTING_KEYS.ACTIVE_IEM_ID, fallback.id);
-          } catch (err) {
-            reportStorageError('pilihan IEM aktif', err);
-          }
-        } else {
-          dispatch({ type: 'CLEAR_ACTIVE_IEM' });
-        }
-      }
-
-      showToast(t.storeToasts.iemDeleted);
-      void mirrorDatabaseToNativeStorage();
-    },
-    [
-      flushPendingWrites,
-      state.iems,
-      state.sessions,
-      state.activeIem.id,
-      showToast,
-      reportStorageError,
-      t,
-    ],
-  );
-
-  const deleteSessionRecord = useCallback(
-    async (sessionId: string) => {
-      try {
-        await deleteSession(sessionId);
-      } catch (err) {
-        reportStorageError('pemadaman sesi', err);
-        throw err;
-      }
-      dispatch({ type: 'REMOVE_SESSION_LOCAL', sessionId });
-      showToast(t.storeToasts.sessionDeleted);
-      void mirrorDatabaseToNativeStorage();
-    },
-    [showToast, reportStorageError, t],
-  );
-
-  const importCustomDFFile = useCallback(
-    async (file: File, rigType: RigType, targetKind: TargetKind = 'raw_df') => {
-      try {
-        dispatch({ type: 'SET_ERROR', message: null });
-        const text = await file.text();
-        const cleanName = file.name.replace(/\.(txt|csv)$/i, '').trim() || `Target ${rigType}`;
-        const customRef = parseCustomDFTarget(text, rigType, cleanName, targetKind);
-        const checksum = computeTargetChecksum(customRef.curve, targetKind);
-        const record: CustomTargetRecord = {
-          id: `${customRef.id}-${Date.now().toString(36)}`,
-          name: customRef.name,
-          rigType,
-          targetKind,
-          curve: serializeFRCurve(customRef.curve),
-          checksum,
-          importedAt: Date.now(),
-        };
-
-        await upsertCustomTarget(record);
-
-        const nextRecords = [record, ...state.customTargetRecords.filter((r) => r.id !== record.id)];
-        const nextRegistry = buildRegistryFromCustomTargets(nextRecords);
-
-        // If the active IEM matches this rig, refit Layer 0 cleanly while preserving startingMode
-        let refitted:
-          | {
-              layer0Filters: PEQFilter[];
-              targetId: string | null;
-              startingTarget?: IEMRecord['startingTarget'];
-              targetChecksum: string | null;
-              startingMode: StartingBaseMode;
-              startingMySoundCount: number;
-            }
-          | undefined;
-        if (state.activeIem.rawFR && state.activeIem.rigType === rigType) {
-          const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
-          const newTargetRef = getTargetReferenceForRig(nextRegistry, rigType);
-          const startMode = state.activeIem.startingMode;
-          const rigMySound =
-            startMode === 'mySound'
-              ? computeRigMySoundInfo(state.sessions, nextRegistry, rigType, sr, state.layerB).result
-              : null;
-          const fitted = computeLayer0ForFR(state.activeIem.rawFR, newTargetRef, sr, {
-            startingMode: startMode,
-            mySoundResult: rigMySound,
-          });
-          refitted = {
-            layer0Filters: fitted.filters,
-            targetId: fitted.targetId,
-            targetChecksum: fitted.targetChecksum,
-            startingTarget: fitted.startingTarget,
-            startingMode: fitted.effectiveStartMode,
-            startingMySoundCount: fitted.usedMySoundIemCount,
-          };
-          if (state.activeIem.id) {
-            await updateIEMDraft(state.activeIem.id, {
-              layer0Filters: fitted.filters,
-              targetId: fitted.targetId,
-              targetChecksum: fitted.targetChecksum,
-              startingTarget: fitted.startingTarget,
-              startingMode: fitted.effectiveStartMode,
-              startingMySoundCount: fitted.usedMySoundIemCount,
-            });
-          }
-        }
-
-        dispatch({
-          type: 'SET_CUSTOM_TARGETS',
-          records: nextRecords,
-          registry: nextRegistry,
-          refitted,
-        });
-        showToast(t.storeToasts.targetSaved(rigType, cleanName));
-        void mirrorDatabaseToNativeStorage();
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : t.storeToasts.targetReadError;
-        dispatch({ type: 'SET_ERROR', message: msg });
-      }
-    },
-    [state.customTargetRecords, state.sessions, state.activeIem, state.layerB, showToast, t],
-  );
-
-  const removeCustomTarget = useCallback(
-    async (targetId: string, rigType: RigType) => {
-      try {
-        await deleteCustomTarget(targetId);
-
-        const nextRecords = state.customTargetRecords.filter((r) => r.id !== targetId);
-        const nextRegistry = buildRegistryFromCustomTargets(nextRecords);
-
-        let refitted:
-          | {
-              layer0Filters: PEQFilter[];
-              targetId: string | null;
-              startingTarget?: IEMRecord['startingTarget'];
-              targetChecksum: string | null;
-              startingMode: StartingBaseMode;
-              startingMySoundCount: number;
-            }
-          | undefined;
-        if (state.activeIem.rawFR && state.activeIem.rigType === rigType) {
-          const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
-          const newTargetRef = getTargetReferenceForRig(nextRegistry, rigType);
-          const startMode = state.activeIem.startingMode;
-          const rigMySound =
-            startMode === 'mySound'
-              ? computeRigMySoundInfo(state.sessions, nextRegistry, rigType, sr, state.layerB).result
-              : null;
-          const fitted = computeLayer0ForFR(state.activeIem.rawFR, newTargetRef, sr, {
-            startingMode: startMode,
-            mySoundResult: rigMySound,
-          });
-          refitted = {
-            layer0Filters: fitted.filters,
-            targetId: fitted.targetId,
-            targetChecksum: fitted.targetChecksum,
-            startingTarget: fitted.startingTarget,
-            startingMode: fitted.effectiveStartMode,
-            startingMySoundCount: fitted.usedMySoundIemCount,
-          };
-          if (state.activeIem.id) {
-            await updateIEMDraft(state.activeIem.id, {
-              layer0Filters: fitted.filters,
-              targetId: fitted.targetId,
-              targetChecksum: fitted.targetChecksum,
-              startingTarget: fitted.startingTarget,
-              startingMode: fitted.effectiveStartMode,
-              startingMySoundCount: fitted.usedMySoundIemCount,
-            });
-          }
-        }
-
-        dispatch({
-          type: 'SET_CUSTOM_TARGETS',
-          records: nextRecords,
-          registry: nextRegistry,
-          refitted,
-        });
-        showToast(t.storeToasts.targetRestored(rigType));
-        void mirrorDatabaseToNativeStorage();
-      } catch (err) {
-        reportStorageError('pemulihan target lalai', err);
-      }
-    },
-    [state.customTargetRecords, state.sessions, state.activeIem, state.layerB, showToast, reportStorageError, t],
-  );
+  const {
+    selectIem,
+    saveIemRecord,
+    deleteIemRecord,
+    deleteSessionRecord,
+    importCustomDFFile,
+    removeCustomTarget,
+  } = useIemProfiles({
+    playbackFocusSeqRef,
+    flushPendingWrites,
+    sweepGenRef,
+    engineRef,
+    dispatch,
+    state,
+    reportStorageError,
+    t,
+    showToast,
+  });
 
   // Session-only playlist. Keep File handles and prepared clips, never a bank
   // of decoded songs. The single-track Android reference remains untouched.
@@ -1704,191 +1108,32 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'MARK_LAYER_B_REVIEWED', id });
   }, []);
 
-  const saveConfirmedSession = useCallback(
-    async ({
-      qualityWeight,
-      blindVerified,
-      saveAsNeutral = false,
-    }: SaveSessionInput): Promise<SessionRecord | null> => {
-      if (!state.activeIem.rawFR) {
-        showToast(t.confirmSheet.noFrSaveNotice);
-        return null;
-      }
-
-      try {
-        await flushPendingWrites();
-      } catch {
-        // Error already reported by flushPendingWrites
-        return null;
-      }
-
-      const now = Date.now();
-      const savedLayerA: LayerAState = saveAsNeutral
-        ? { ...DEFAULT_LAYER_A }
-        : quantizeLayerA(state.layerA);
-
-      const rawFR = state.activeIem.rawFR;
-      const sr = engineRef.current?.getStatus().sampleRate ?? 48000;
-      const effectiveMode: ConsolidationMode = effectiveLayerB.some(
-        (f) => f.enabled && Math.abs(f.gain) > 1e-9,
-      )
-        ? state.consolidationMode
-        : 'tasteOnly';
-      const consolidated = consolidatePEQ({
-        joint,
-        layer0Filters,
-        layerA: savedLayerA,
-        layerBFilters: effectiveLayerB,
-        freqs: DSP_FREQS,
-        mode: effectiveMode,
-        constraints: state.exportConstraints,
-        sampleRate: sr,
-      });
-
-      const peqSnapshot: ConfirmedPEQSnapshot = {
-        mode: consolidated.mode,
-        filters: consolidated.filters.map((f) => ({ ...f })),
-        preampDb: consolidated.preampDb,
-        sampleRate: sr,
-        solverVersion: consolidated.allocationStrategy === 'joint'
-          ? PEQ_CONSOLIDATOR_VERSION + '-joint' : PEQ_CONSOLIDATOR_VERSION,
-        bandCount: consolidated.bandCount,
-        headroomWarning: consolidated.headroomWarning,
-        rmseDb: consolidated.rmseDb,
-        maxErrorDb: consolidated.maxErrorDb,
-      };
-
-      const iemId =
-        state.activeIem.id ??
-        `iem-${(state.activeIem.name.trim() || 'tanpa-nama')
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-+|-+$/g, '') || 'default'}`;
-
-      const record: SessionRecord = {
-        sessionId: `sess-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-        iemId,
-        rigType: state.activeIem.rigType,
-        rawFR: serializeFRCurve(rawFR),
-        layer0Filters: layer0Filters.map((f) => ({ ...f })),
-        layerA: savedLayerA,
-        layerB: effectiveLayerB.map((f) => ({
-          ...f,
-          ...(f.tunedAtLayerA ? { tunedAtLayerA: quantizeLayerA(f.tunedAtLayerA) } : {}),
-        })),
-        tunedAtLayerA: state.tunedAtLayerA ? quantizeLayerA(state.tunedAtLayerA) : null,
-        // Metadata only — NEVER enters My Sound, Auto-Preamp, or PEQ consolidation
-        listeningTrimDb: sanitizeListeningTrimDb(state.activeIem.listeningTrimDb),
-        targetId: activeTargetRef.isPlaceholder ? null : activeTargetRef.id,
-        targetChecksum: activeTargetChecksum,
-        startingTarget: structuredClone(state.activeIem.startingTarget),
-        startingMode: state.activeIem.startingMode,
-        startingMySoundCount: state.activeIem.startingMySoundCount,
-        qualityWeight,
-        blindVerified,
-        consolidatedBandCount: consolidated.bandCount,
-        consolidatedPreampDb: consolidated.preampDb,
-        peqSnapshot,
-        confirmedAt: now,
-      };
-
-      try {
-        await saveConfirmedSessionTx(
-          record,
-          state.activeIem.id && saveAsNeutral
-            ? { resetIemId: state.activeIem.id, resetDraftLayerA: DEFAULT_LAYER_A }
-            : undefined,
-        );
-      } catch (err) {
-        reportStorageError('sesi disahkan', err);
-        return null;
-      }
-
-      dispatch({ type: 'ADD_SESSION_LOCAL', session: record, resetLayerA: saveAsNeutral });
-      const nextCount = state.sessions.length + 1;
-      showToast(t.confirmSheet.savedToast(nextCount));
-      void mirrorDatabaseToNativeStorage();
-      return record;
-    },
-    [
-      flushPendingWrites,
-      state.activeIem,
-      state.layerA,
-      effectiveLayerB,
-      state.tunedAtLayerA,
-      state.consolidationMode,
-      state.exportConstraints,
-      state.sessions.length,
-      joint,
-      layer0Filters,
-      activeTargetRef,
-      activeTargetChecksum,
-      showToast,
-      reportStorageError,
-      t,
-    ],
-  );
-
-  const exportBackup = useCallback(async () => {
-    try {
-      await flushPendingWrites();
-      const backup = await exportBackupPayload(getDefaultDatabase());
-      showToast(exportMessage(await downloadBackupJson(backup), locale));
-    } catch (err) {
-      reportStorageError('eksport backup JSON', err);
-    }
-  }, [flushPendingWrites, showToast, reportStorageError, locale]);
-
-  const applyBackupRestore = useCallback(
-    async (backup: BijakLarasBackup, mode: RestoreMode) => {
-      try {
-        playbackFocusSeqRef.current++;
-        await flushPendingWrites();
-        sweepGenRef.current?.stop();
-        engineRef.current?.pause();
-        void abandonNativeAudioFocus();
-        engineRef.current?.setRefinementHeadroomLock(false);
-        engineRef.current?.releaseTunedSweepLock(false);
-        dispatch({ type: 'SET_PLAYING', isPlaying: false });
-        const summary = await restoreUserBackup(getDefaultDatabase(), backup, mode);
-        await hydrateFromDb();
-        void mirrorDatabaseToNativeStorage();
-        showToast(t.settingsSheet.restoreSuccessToast(mode, summary.iemCount, summary.sessionCount));
-        return summary;
-      } catch (err) {
-        reportStorageError('pemulihan backup JSON', err);
-        throw err;
-      }
-    },
-    [flushPendingWrites, hydrateFromDb, showToast, reportStorageError, t],
-  );
-
-  const resetAllAppData = useCallback(async () => {
-    try {
-      playbackFocusSeqRef.current++;
-      await flushPendingWrites();
-      sweepGenRef.current?.stop();
-      engineRef.current?.pause();
-      void abandonNativeAudioFocus();
-      engineRef.current?.setRefinementHeadroomLock(false);
-      engineRef.current?.releaseTunedSweepLock(false);
-      dispatch({ type: 'SET_PLAYING', isPlaying: false });
-      trackLoadSeqRef.current++;
-      clearSmartLoopCache();
-      setListeningSet(null);
-      setRankedBusy(false);
-      // Clear the recovery copy before wiping the primary store: if deletion fails the
-      // user keeps their data instead of silently losing it at the next launch.
-      await clearNativeDatabaseMirror();
-      await resetAllData(getDefaultDatabase());
-      await clearPersistedReferenceTrack();
-      await hydrateFromDb();
-      showToast(t.settingsSheet.resetDoneToast);
-    } catch (err) {
-      reportStorageError('penetapan semula data lokal', err);
-      throw err;
-    }
-  }, [flushPendingWrites, hydrateFromDb, showToast, reportStorageError, t]);
+  const {
+    saveConfirmedSession,
+    exportBackup,
+    applyBackupRestore,
+    resetAllAppData,
+  } = useSessionExport({
+    state,
+    showToast,
+    t,
+    flushPendingWrites,
+    engineRef,
+    effectiveLayerB,
+    joint,
+    layer0Filters,
+    activeTargetRef,
+    activeTargetChecksum,
+    reportStorageError,
+    dispatch,
+    locale,
+    playbackFocusSeqRef,
+    sweepGenRef,
+    hydrateFromDb,
+    trackLoadSeqRef,
+    setListeningSet,
+    setRankedBusy,
+  });
 
   const value = useMemo<AppStoreContextValue>(
     () => ({
@@ -2063,6 +1308,5 @@ export function useAppStore(): AppStoreContextValue {
   }
   return ctx;
 }
-
 
 export type { AppTab, LoopPreset, ActiveSheet, NewIemWizardPreset, RigMySoundInfo, ActiveIemState, SaveIemInput, SaveSessionInput, AppState, AppStoreContextValue } from './appTypes.ts';
