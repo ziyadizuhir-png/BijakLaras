@@ -218,3 +218,12 @@ vite-plugin-pwa 2.0.0 → workbox-build/glob/minimatch (the suggested fix is a d
 - Base `3fe308c7d910a5274a8e196df1e2f1f7d78fd2c4`: `npm run typecheck` passed; `npm test` passed 458 tests in 75 files.
 - Product checkpoint `53b52eb5ebd802876faa907d23bc3e52888d544a`: `npm run typecheck` passed; `npm test` passed 467 tests in 76 files (+9); `npm run build` passed in 16.16 s, precaching 16 entries / 932.76 KiB. Entry JS: 848.44 kB / 255.00 kB gzip; Vite warned about the >500 kB chunk.
 - Reviewed all six product/test files, including the new store test; `git diff --check` passed. These are local gates, not GitHub CI or physical-device results. No signed APK was built in Stage 7.
+
+## Stage 8 — fresh release checks
+
+Linux, Node 24.24.0, npm 11.21.3, JDK 21. Clean install, typecheck and all 467 tests in 76 files passed. Includes 19 database/backup, 14 backup stress, 6 native mirror and 10 release version tests. No personal backup was used.
+
+- Web build passed, 16 precache entries (932.76 KiB).
+- Android Vite build and Capacitor sync passed. The Android entry chunk was 847.30 kB (254.60 kB gzip). The >500 kB warning remains. No startup improvement claimed.
+- npm audit --omit=dev reported zero findings. Full audit reported 2 critical and 5 moderate in development tooling. Track S6-04 separately and validate upgrades before changing the lockfile.
+- S6-03 remains a compatibility decision for imported shelf Q values. Retain old presets. Test imported high-Q shelves and external players separately.

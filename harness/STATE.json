@@ -4,9 +4,9 @@
   "base_ref": "main",
   "integration_branch": "maintenance/harness-v1",
   "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
-  "current_stage": 7,
-  "stage_owner_model": "GPT-6.2 Sol (High)",
-  "stage_status": "stage_7_validated_resolve_merge_on_origin",
+  "current_stage": 8,
+  "stage_owner_model": "ChatGPT (owner-requested takeover)",
+  "stage_status": "stage_8_local_passed_verify_final_pr_on_origin",
   "stages": [
     {
       "id": 1,
@@ -101,7 +101,7 @@
       "id": 7,
       "model": "GPT-6.2 Sol (High)",
       "task": "Independent cumulative diff review and residual fixes",
-      "status": "validated",
+      "status": "merged",
       "branch": "stage/7-review",
       "base_commit": "3fe308c7d910a5274a8e196df1e2f1f7d78fd2c4",
       "validated_commit": "53b52eb5ebd802876faa907d23bc3e52888d544a",
@@ -112,13 +112,25 @@
       ],
       "tests": "467/467 in 76 files",
       "typecheck": "pass",
-      "build_web": "pass"
+      "build_web": "pass",
+      "pr": 16,
+      "merge_commit": "1e0c978e44f2ef29ba6f0d23adb2bb54547648a6"
     },
     {
       "id": 8,
       "model": "DeepSeek V4.1 Flash 1214",
       "task": "Final tests, Android build, CI verification, final PR",
-      "status": "pending"
+      "status": "local_validation_passed",
+      "executor": "ChatGPT (owner-requested takeover)",
+      "branch": "stage/8-release",
+      "validated_commit": "1e0c978e44f2ef29ba6f0d23adb2bb54547648a6",
+      "tests": "467/467 in 76 files",
+      "typecheck": "pass",
+      "build_web": "pass",
+      "build_android_target": "pass",
+      "cap_sync": "pass",
+      "apk": "See final main-targeting PR Actions run",
+      "report": "harness/FINAL_REPORT.md"
     }
   ],
   "environment": {

@@ -1,3 +1,7 @@
+## Stage 8 — owner review
+
+Stage 7 merged via #16 at 1e0c978e. [Stage 8 report](FINAL_REPORT.md) records local validation. Resolve the current integration SHA and PR state from GitHub. Confirm the main-targeting APK check on that head, preserve the permanent signing configuration and wait for owner approval. Older handoffs below are historical.
+
 ## Stage 8 handoff — DeepSeek V4.1 Flash 1214
 
 Resolve the live integration tip with `git ls-remote origin refs/heads/maintenance/harness-v1`; do not branch from the Stage 7 product commit or the old Stage 6 SHA. Verify the Stage 7 PR is squash-merged and read `MASTER.md`, `STATE.json`, `ISSUES.md` and `RESULTS.md` from that integration tree.
