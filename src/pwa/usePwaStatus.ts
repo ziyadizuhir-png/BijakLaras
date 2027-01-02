@@ -13,6 +13,7 @@ import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useAppStore } from '../store/appStore.tsx';
 import { useI18n } from '../i18n/index.tsx';
 import { isNativePlatform } from '../native/index.ts';
+import { runServiceWorkerUpdate } from './updateFlow.ts';
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -146,15 +147,17 @@ export function PwaStatusProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Safe PWA update: flush all pending IndexedDB draft/trim writes BEFORE skipWaiting & reload
+  // Safe PWA update: flush all pending IndexedDB draft/trim writes BEFORE skipWaiting & reload.
+  // A failed flush blocks the reload; reloading would discard the edit and the error banner.
   const updateServiceWorker = useCallback(async () => {
-    try {
-      await flushPendingWrites();
-    } catch {
-      // Storage error already surfaced via store banner; proceed only after flush attempt settles
-    }
-    await registerUpdateSw(true);
-  }, [flushPendingWrites, registerUpdateSw]);
+    await runServiceWorkerUpdate({
+      flush: flushPendingWrites,
+      skipWaiting: async () => {
+        await registerUpdateSw(true);
+      },
+      notifyBlocked: () => showToast(t.pwa.updateBlockedToast),
+    });
+  }, [flushPendingWrites, registerUpdateSw, showToast, t.pwa.updateBlockedToast]);
 
   const dismissUpdate = useCallback(() => {
     setNeedRefresh(false);
@@ -167,23 +170,35 @@ export function PwaStatusProvider({ children }: { children: ReactNode }) {
       return;
     }
     setCheckingUpdate(true);
+    let updatedOk: boolean;
     try {
       await reg.update();
-      if (!reg.waiting && !needRefresh) {
+      updatedOk = true;
+    } catch {
+      updatedOk = false;
+    }
+    if (updatedOk) {
+      // A worker that has finished installing is `installed`/`waiting`; asking again
+      // while it is still installing is not "already up to date".
+      if (!reg.waiting && !reg.installing && !needRefresh) {
         showToast(t.pwa.upToDateToast);
       }
-    } catch {
-      showToast(t.pwa.upToDateToast);
-    } finally {
-      setCheckingUpdate(false);
+    } else {
+      showToast(t.pwa.updateCheckFailedToast);
     }
-  }, [needRefresh, showToast, t.pwa.upToDateToast]);
+    setCheckingUpdate(false);
+  }, [needRefresh, showToast, t.pwa.upToDateToast, t.pwa.updateCheckFailedToast]);
 
   const triggerInstall = useCallback(async () => {
     if (!installPromptEvent) return;
-    await installPromptEvent.prompt();
-    const choice = await installPromptEvent.userChoice;
-    if (choice.outcome === 'accepted') {
+    try {
+      await installPromptEvent.prompt();
+      await installPromptEvent.userChoice;
+    } catch {
+      // The browser rejected or already consumed this event; drop it either way.
+    } finally {
+      // A BeforeInstallPromptEvent is single-use. Keeping a consumed event would
+      // leave canInstall true and make every later tap a silent no-op.
       setInstallPromptEvent(null);
     }
   }, [installPromptEvent]);

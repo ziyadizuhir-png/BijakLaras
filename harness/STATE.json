@@ -1,0 +1,194 @@
+{
+  "harness": "BijakLaras autonomous engineering harness v1",
+  "repo": "ziyadizuhir-png/BijakLaras",
+  "base_ref": "main",
+  "integration_branch": "maintenance/harness-v1",
+  "base_commit_main": "093cb7ad74953b7ef81d0c644a58087a83462baf",
+  "current_stage": 9,
+  "stage_owner_model": "Astra",
+  "stage_status": "local_passed_verify_PR_18_and_main_release_on_origin",
+  "stages": [
+    {
+      "id": 1,
+      "model": "DeepSeek V4.1 Flash 1214",
+      "task": "Baseline, inventory, tests, builds, benchmarks",
+      "status": "completed",
+      "branch": "stage/1-baseline",
+      "pr": 5,
+      "merge_commit": "d010798a1cb795b7627345b6a225f43a4f76199b"
+    },
+    {
+      "id": 2,
+      "model": "GPT-6.2 Sol (High)",
+      "task": "Comprehensive source audit and patch queue",
+      "status": "completed",
+      "pr": 7,
+      "merge_commit": "ed93ee6d9094ed8760219b192c8da5c4a1a6efa9",
+      "branch": "stage/2-audit",
+      "audited_checkpoint": "2d262bea1d5bbe6b9e0947b703b545299462c7a4"
+    },
+    {
+      "id": 3,
+      "model": "DeepSeek V4 Pro",
+      "task": "General bug squashing: state, DB, persistence, lifecycle, playback",
+      "status": "completed",
+      "branch": "stage/3-bugs",
+      "commits": 8,
+      "fixes": [
+        "S3-01",
+        "S3-02",
+        "S3-03",
+        "S3-04",
+        "S3-05",
+        "S3-06",
+        "S3-07",
+        "S3-08",
+        "S3-09",
+        "S3-10",
+        "S3-11",
+        "S3-12",
+        "S3-13",
+        "S3-14"
+      ],
+      "tests": "71 files / 399 tests pass (baseline 66 / 375); 5 new files, 24 new tests, all red-first",
+      "pr": 9,
+      "merge_commit": "6ed20a67099fa0eb9ce775633e5033cb32b42b0c"
+    },
+    {
+      "id": 4,
+      "model": "GPT-6.2 Sol (High)",
+      "task": "DSP, AutoEQ, Joint Fit, engine, My Sound, export accuracy",
+      "status": "completed",
+      "branch": "stage/4-dsp",
+      "base_commit": "b46e2dfba93f7140495e7a0d43fbd8fb16dd5701",
+      "pr": 12,
+      "validated_commit": "2d3df48d4410dd5c41bf0e9d9b3d127568493697",
+      "tests": "419/419 in 72 files",
+      "typecheck": "pass",
+      "build_web": "pass",
+      "build_android_target": "pass"
+    },
+    {
+      "id": 5,
+      "model": "DeepSeek V4 Pro",
+      "task": "Evidence-based performance and UX/accessibility work",
+      "status": "completed",
+      "branch": "stage/5-perf",
+      "pr": 13,
+      "fixes": [
+        "S5-01 (ensureContext init race)",
+        "S5-02 (44px touch targets x4)"
+      ],
+      "tests": "420/420 in 72 files (+1 regression)",
+      "typecheck": "pass",
+      "build_web": "pass (entry 848.56 kB / 254.81 kB gzip, precache 16 / 932.15 KiB)"
+    },
+    {
+      "id": 6,
+      "model": "DeepSeek V4.1 Flash 1214",
+      "task": "Regression, stress, simulation and E2E validation",
+      "status": "merged",
+      "branch": "stage/6-validation",
+      "fixes": [
+        "S6-01 (auto-preamp shelf peak under-read -> headroom handed back)"
+      ],
+      "tests": "75 files / 458 tests pass (baseline 420)",
+      "typecheck": "pass",
+      "pr": 14,
+      "merge_commit": "7ce2fc2ff87b2236125aef3a26dccda60b1114ba"
+    },
+    {
+      "id": 7,
+      "model": "GPT-6.2 Sol (High)",
+      "task": "Independent cumulative diff review and residual fixes",
+      "status": "merged",
+      "branch": "stage/7-review",
+      "base_commit": "3fe308c7d910a5274a8e196df1e2f1f7d78fd2c4",
+      "validated_commit": "53b52eb5ebd802876faa907d23bc3e52888d544a",
+      "fixes": [
+        "S7-01",
+        "S7-02",
+        "S7-03"
+      ],
+      "tests": "467/467 in 76 files",
+      "typecheck": "pass",
+      "build_web": "pass",
+      "pr": 16,
+      "merge_commit": "1e0c978e44f2ef29ba6f0d23adb2bb54547648a6"
+    },
+    {
+      "id": 8,
+      "model": "DeepSeek V4.1 Flash 1214",
+      "task": "Final tests, Android build, CI verification, final PR",
+      "status": "local_validation_passed",
+      "executor": "ChatGPT (owner-requested takeover)",
+      "branch": "stage/8-release",
+      "validated_commit": "1e0c978e44f2ef29ba6f0d23adb2bb54547648a6",
+      "tests": "467/467 in 76 files",
+      "typecheck": "pass",
+      "build_web": "pass",
+      "build_android_target": "pass",
+      "cap_sync": "pass",
+      "apk": "See final main-targeting PR Actions run",
+      "report": "harness/FINAL_REPORT.md"
+    }
+  ],
+  "environment": {
+    "node": "v26.12.1",
+    "npm": "12.2.2",
+    "java": "absent",
+    "android_sdk": "absent",
+    "python_numpy_scipy": "absent",
+    "gh_cli": "absent (GitHub REST API used with stored credential)",
+    "workdir": "/opt/data/workspace/BijakLaras-audit"
+  },
+  "baseline": {
+    "typecheck": "pass (tsc --noEmit, 41s)",
+    "tests": "375/375 pass in 66 files (181.9s wall)",
+    "build_web": "pass, dist 1.1M, entry index-*.js 844.93 kB raw / 253.46 kB gzip",
+    "build_android": "pass (BUILD_TARGET=android vite build, relative base)",
+    "npm_audit_prod": "0 vulnerabilities (0 info/low/moderate/high/critical)"
+  },
+  "stage_3_result": {
+    "typecheck": "pass",
+    "tests": "399/399 pass in 71 files",
+    "build_web": "pass, precache 16 entries / 930.73 KiB",
+    "build_android": "pass",
+    "product_areas": [
+      "src/db",
+      "src/native",
+      "src/pwa",
+      "src/store",
+      "src/audio/playTap.ts",
+      "src/i18n"
+    ],
+    "untouched": [
+      "/src/dsp (except validateLayerBFilterBounds source arg)",
+      "dependencies",
+      "CI workflows",
+      "Android project"
+    ],
+    "merge_commit": "6ed20a67099fa0eb9ce775633e5033cb32b42b0c"
+  },
+  "notes": [
+    "Baseline failures: none. No pre-existing red tests.",
+    "Android APK assembly (gradle) cannot run on this host: no JDK/Android SDK.",
+    "Physical-device and listening tests are out of scope for this host; all results are simulated/browser.",
+    "Stage 1 PR #5 squash-merged into maintenance/harness-v1 at d010798. No CI checks are configured on the integration branch; both repo workflows run only on main/pwa-triggered events, so gates were executed locally on this host instead.",
+    "Stage 3: every fix was red-first against the integration head; two existing assertions were updated because they encoded the JM-1 provenance bug (S3-13), not to make patches pass.",
+    "Stage 5: graph-init race fixed red-first; 4 controls enlarged to 44px. I-003 (bundle) left with no measured start-up evidence; focus return found no defect."
+  ],
+  "integration_head_source": "Resolve refs/heads/maintenance/harness-v1 on origin; this file cannot embed its own squash SHA.",
+  "current_patch": "9.8",
+  "patches9": {
+    "9.0": "467/467, typecheck and PWA build passed. See STAGE-9-RESEARCH.md. Next 9.1.",
+    "9.1": "After #19, both 32 kHz regression cases failed first. Direct complex scan post-preamp +0.233 → −0.567 and +0.098 → −0.502 dB. 469/469 tests, typecheck, PWA and Android web builds passed. Next 9.2.",
+    "9.2": "After #20, 471/471, typecheck, PWA, Android web build and cap sync passed. Browser executable missing. Verify final Android run on #18. Next 9.3 persistence recovery, separate scope.",
+    "9.3": "478/478 tests in 76 files; clean npm ci, typecheck, PWA build and cap sync passed. Bounded retries, missing-row detection, partial batch recovery and atomic rollback; see STAGE-9.3-PERSISTENCE.md. Next 9.4.",
+    "9.4": "478/478 tests in 76 files; clean npm ci, typecheck, PWA and Android build/cap sync passed. Full and production npm audit both zero. Scoped glob override verified with all 16 precache entries and payload bytes unchanged. See STAGE-9.4-SECURITY.md. Next 9.5 performance.",
+    "9.5": "478/478 tests in 76 files; typecheck, PWA build and cap:sync passed; npm audit 0 (prod and full). Split the three bottom sheets into lazy chunks (entry 849.73->755.35 kB, gzip 255.41->233.85 kB; DCL 630.5->591 ms, FCP 758->678 ms; no first-open/first-switch regression; 20 precache entries incl. sheet chunks, offline verified). PR #24 merged at ecdd10b. See harness/9.5/MEASUREMENTS-AFTER.md. STOP.",
+    "9.6": "479/479 tests in 77 files; lint 0 errors/10 react-refresh warnings; typecheck, build and cap:sync passed; npm audit 0. Established ESLint 10 flat config (typescript-eslint 8, react-hooks 7, react-refresh 0.5) with correctness-only rules plus `npm run lint`. Fixed the one proven async defect: loadAudioFile left persistReferenceTrack's rejection unhandled on the stale-sequence and no-buffer branches (now reported via reportStorageError on every path), plus missing captureActivePEQ / setSaveAsNeutralChoice deps and dead initializers in audioEngine, consolidator, usePwaStatus, IEMScreen and the stage6 fixture. Regression test referenceTrackPersist.test.ts fails without the fix. PR #26 squash-merged at f1435e7; PR #18 build-apk CI success at f1435e7. Entry bundle unchanged (index-Dz3GEPWT.js 755.38 kB). Android on-device verification still BLOCKED (no JDK/SDK/device). STOP; next patch 9.7 (GPT-6.2 Sol High).",
+    "9.7": "Fixed the unhandled rejection in the decoded-buffer persistence continuation. 480/480 tests in 77 files; lint, typecheck, audit, PWA build and cap:sync passed. See RESULTS, ISSUES and HANDOFF. Next: Astra after owner approval.",
+    "9.8": "485/485 in 78 files. Native import ordering fixed. See FINAL_REPORT.md and GitHub Actions for release status."
+  }
+}

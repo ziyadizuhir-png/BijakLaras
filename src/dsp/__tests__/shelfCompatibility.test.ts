@@ -36,3 +36,25 @@ it('re-fits the curve for a PK-only destination before preview and export',()=>{
   expect(error(actual)).toBeLessThan(error(renamed));
   expect(auditSerialized(fit,hz,actual,fit.preampDb,48000).poweramp.error.max).toBe(0);
 });
+
+it('resolves high-Q shelf mismatch below Nyquist without rewriting the preset', () => {
+  const extreme = { ...shelf, fc: 15840, gain: 10, q: 10 };
+  const before = JSON.stringify(extreme);
+  const error = fixedShelfError([extreme], hz, 32000)!;
+  const dense = Float64Array.from({length: 40001}, (_, i) => i * 0.4);
+  const fixed = cascadeMagnitudeDb([{...extreme, q: Math.SQRT1_2}], dense, 32000);
+  const delta = cascadeMagnitudeDb([extreme], dense, 32000).map((v, i) => Math.abs(v - fixed[i]!));
+  expect(error.max).toBeCloseTo(Math.max(...delta), 1);
+  expect(error.worstHz).toBeLessThanOrEqual(16000);
+  expect(JSON.stringify(extreme)).toBe(before);
+  const fit = { filters: [extreme], preampDb: -32 };
+  expect(formatAutoEqPEQ(fit)).toContain('Q 10.00');
+  expect(JSON.parse(formatPowerampEQJson('test', fit))[0].bands[2].q).toBe(10);
+});
+
+it('excludes mirrored samples above Nyquist from the compatibility report', () => {
+  const grid = Float64Array.of(1000, 16000, 19000);
+  const error = fixedShelfError([{...shelf, fc: 12000}], grid, 32000)!;
+  expect(error.delta).toHaveLength(2);
+  expect(error.worstHz).toBeLessThanOrEqual(16000);
+});

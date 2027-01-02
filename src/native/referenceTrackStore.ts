@@ -13,6 +13,11 @@ import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import type { SmartLoopWindows } from '../audio/index.ts';
 import { isNativePlatform } from './platform.ts';
+import {
+  incomingTrackPath,
+  persistReferenceTrackFile,
+  type ReferenceTrackFs,
+} from './referenceTrackWrite.ts';
 
 const REF_DIR = 'reference_track';
 const REF_META_PATH = `${REF_DIR}/meta.json`;
@@ -51,6 +56,42 @@ function sanitizeExt(filename: string): string {
   return match ? match[1]! : 'bin';
 }
 
+const capacitorFs: ReferenceTrackFs = {
+  async writeUtf8(path, data) {
+    await Filesystem.writeFile({
+      path,
+      data,
+      directory: Directory.Data,
+      encoding: Encoding.UTF8,
+      recursive: true,
+    });
+  },
+  async readUtf8(path) {
+    const res = await Filesystem.readFile({ path, directory: Directory.Data, encoding: Encoding.UTF8 });
+    return typeof res.data === 'string' ? res.data : null;
+  },
+  async writeChunk(path, data) {
+    await Filesystem.writeFile({ path, data, directory: Directory.Data, recursive: true });
+  },
+  async append(path, data) {
+    await Filesystem.appendFile({ path, data, directory: Directory.Data });
+  },
+  async deleteFile(path) {
+    await Filesystem.deleteFile({ path, directory: Directory.Data });
+  },
+  now: () => Date.now(),
+};
+
+// All mutations share meta.json. Keep reads of previous metadata inside the
+// queue so a later import, loop edit or reset cannot race an earlier write.
+let mutationTail = Promise.resolve();
+let canUpdateLoops = true;
+function mutateTrack<T>(operation: () => Promise<T>): Promise<T> {
+  const result = mutationTail.then(operation);
+  mutationTail = result.then(() => undefined, () => undefined);
+  return result;
+}
+
 /**
  * Persists an imported reference audio File into `Directory.Data/reference_track/`.
  * Writes in bounded 1.5 MB chunks so large FLAC/WAV tracks never trigger WebView OOM spikes.
@@ -61,69 +102,50 @@ export async function persistReferenceTrack(
   loopWindows: SmartLoopWindows | null = null,
 ): Promise<boolean> {
   if (!isNativePlatform()) return false;
+  return mutateTrack(async () => {
+    // A failed or oversized replacement can have the same name as the old
+    // file. Never attach the new track's loop edits to that fallback copy.
+    canUpdateLoops = false;
+    const saved = await writeTrack(file, loopWindows);
+    canUpdateLoops = saved;
+    return saved;
+  });
+}
+
+async function writeTrack(file: File, loopWindows: SmartLoopWindows | null): Promise<boolean> {
   if (file.size <= 0 || file.size > MAX_PERSIST_BYTES) return false;
 
   const ext = sanitizeExt(file.name);
-  const filePath = `${REF_DIR}/active_track.${ext}`;
-  let wrotePartial = false;
+  const prevMeta = await readReferenceTrackMeta();
+  // Never overwrite the previous copy in place: a mid-write failure would destroy
+  // a track that still works while the metadata keeps pointing at it.
+  const stamp = Date.now();
+  const candidate = incomingTrackPath(ext, stamp);
+  const filePath = candidate === prevMeta?.filePath ? incomingTrackPath(ext, stamp + 1) : candidate;
 
-  try {
-    // Clean up any previous track file with a different extension after the new write succeeds
-    const prevMeta = await readReferenceTrackMeta();
-
+  async function* readChunks(): AsyncGenerator<string> {
     for (let offset = 0; offset < file.size; offset += WRITE_CHUNK_BYTES) {
       const end = Math.min(file.size, offset + WRITE_CHUNK_BYTES);
-      const chunkBase64 = await blobToBase64(file.slice(offset, end));
-      if (offset === 0) {
-        await Filesystem.writeFile({
-          path: filePath,
-          data: chunkBase64,
-          directory: Directory.Data,
-          recursive: true,
-        });
-        wrotePartial = true;
-      } else {
-        await Filesystem.appendFile({
-          path: filePath,
-          data: chunkBase64,
-          directory: Directory.Data,
-        });
-      }
+      yield await blobToBase64(file.slice(offset, end));
     }
-
-    if (prevMeta && prevMeta.filePath !== filePath) {
-      await Filesystem.deleteFile({
-        path: prevMeta.filePath,
-        directory: Directory.Data,
-      }).catch(() => {});
-    }
-
-    const meta: PersistedReferenceTrackMeta = {
-      name: file.name,
-      mimeType: file.type || 'audio/mpeg',
-      filePath,
-      sizeBytes: file.size,
-      savedAt: Date.now(),
-      loopWindows,
-    };
-
-    await Filesystem.writeFile({
-      path: REF_META_PATH,
-      data: JSON.stringify(meta),
-      directory: Directory.Data,
-      encoding: Encoding.UTF8,
-      recursive: true,
-    });
-    return true;
-  } catch {
-    if (wrotePartial) {
-      await Filesystem.deleteFile({
-        path: filePath,
-        directory: Directory.Data,
-      }).catch(() => {});
-    }
-    return false;
   }
+
+  return persistReferenceTrackFile({
+    fs: capacitorFs,
+    metaPath: REF_META_PATH,
+    targetPath: filePath,
+    previousPath: prevMeta?.filePath ?? null,
+    chunks: readChunks,
+    metaJson: (committedPath) =>
+      JSON.stringify({
+        name: file.name,
+        mimeType: file.type || 'audio/mpeg',
+        filePath: committedPath,
+        sizeBytes: file.size,
+        savedAt: Date.now(),
+        loopWindows,
+      } satisfies PersistedReferenceTrackMeta),
+  });
 }
 
 /**
@@ -134,7 +156,8 @@ export async function updatePersistedReferenceLoopWindows(
   loopWindows: SmartLoopWindows | null,
 ): Promise<void> {
   if (!isNativePlatform()) return;
-  try {
+  return mutateTrack(async () => {
+    if (!canUpdateLoops) return;
     const meta = await readReferenceTrackMeta();
     if (!meta || meta.name !== trackName) return;
     const updated: PersistedReferenceTrackMeta = {
@@ -148,9 +171,7 @@ export async function updatePersistedReferenceLoopWindows(
       encoding: Encoding.UTF8,
       recursive: true,
     });
-  } catch {
-    // Non-fatal
-  }
+  }).catch(() => { /* Loop metadata is best effort. */ });
 }
 
 async function readReferenceTrackMeta(): Promise<PersistedReferenceTrackMeta | null> {
@@ -244,7 +265,8 @@ export async function loadPersistedReferenceTrack(): Promise<{
  */
 export async function clearPersistedReferenceTrack(): Promise<void> {
   if (!isNativePlatform()) return;
-  try {
+  return mutateTrack(async () => {
+    canUpdateLoops = false;
     const meta = await readReferenceTrackMeta();
     if (meta) {
       await Filesystem.deleteFile({
@@ -256,7 +278,5 @@ export async function clearPersistedReferenceTrack(): Promise<void> {
       path: REF_META_PATH,
       directory: Directory.Data,
     }).catch(() => {});
-  } catch {
-    // Ignore errors
-  }
+  });
 }

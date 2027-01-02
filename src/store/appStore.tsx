@@ -84,6 +84,7 @@ import {
   type SweepGeneratorState,
   type SweepToneMode,
   type TuningAudioContext,
+  resolvePlayTap,
 } from '../audio/index.ts';
 import {
   computeTargetChecksum,
@@ -100,7 +101,6 @@ import {
   listIEMs,
   listSessions,
   resetAllData,
-  restoreBackup,
   sanitizeListeningTrimDb,
   saveConfirmedSessionTx,
   serializeFRCurve,
@@ -118,6 +118,7 @@ import {
   type RestoreMode,
   type SessionRecord,
 } from '../db/index.ts';
+import { releaseFocusWhenIdle } from './playbackFocus.ts';
 import { useI18n } from '../i18n/index.tsx';
 import {
   abandonNativeAudioFocus,
@@ -128,6 +129,7 @@ import {
   persistReferenceTrack,
   recoverDatabaseFromNativeMirrorIfEmpty,
   requestNativeAudioFocus,
+  restoreUserBackup,
   setNativeKeepAwake,
   subscribeNativeAudioGuard,
   updatePersistedReferenceLoopWindows,
@@ -230,6 +232,7 @@ const DEFAULT_MASTER_VOLUME_NORM = 0.9; // ~ -4 dB comfortable startup level wit
 const DEFAULT_LISTENING_TRIM_DB = sanitizeListeningTrimDb(sliderToMasterDb(DEFAULT_MASTER_VOLUME_NORM));
 const DSP_FREQS = createLogGrid(DEFAULT_MIN_HZ, DEFAULT_MAX_HZ, DEFAULT_PPO);
 const DRAFT_DEBOUNCE_MS = 350;
+const WRITE_RETRY_DELAYS_MS = [1000, 2000] as const;
 
 const INITIAL_ENGINE_STATUS: AudioEngineStatus = {
   initialized: false,
@@ -512,6 +515,7 @@ type Action =
   | { type: 'ADD_SESSION_LOCAL'; session: SessionRecord; resetLayerA?: boolean }
   | { type: 'REMOVE_SESSION_LOCAL'; sessionId: string }
   | { type: 'SET_ERROR'; message: string | null }
+  | { type: 'CLEAR_ERROR_IF_MATCH'; message: string }
   | { type: 'SET_TOAST'; message: string | null };
 
 function formatStorageWriteError(actionLabel: string, err: unknown): string {
@@ -912,6 +916,8 @@ function reducer(state: AppState, action: Action): AppState {
       };
     case 'SET_ERROR':
       return { ...state, errorMessage: action.message };
+    case 'CLEAR_ERROR_IF_MATCH':
+      return state.errorMessage === action.message ? { ...state, errorMessage: null } : state;
     case 'SET_TOAST':
       return { ...state, toastMessage: action.message };
   }
@@ -1030,22 +1036,30 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [scanProgress, setScanProgress] = useState('');
   const [rankedBusy, setRankedBusy] = useState(false);
   const trackLoadSeqRef = useRef<number>(0);
+  const loopEditSeqRef = useRef(0);
   const playbackFocusSeqRef = useRef<number>(0);
+  // True between the Play tap and the moment the engine actually starts, so a
+  // second tap can cancel the pending start instead of queueing another one.
+  const playPendingRef = useRef<boolean>(false);
 
   // Debounced IndexedDB persistence refs (draft vs isolated listeningTrimDb)
   const draftDirtyRef = useRef<boolean>(false);
   const draftTimerRef = useRef<number | null>(null);
-  const pendingDraftRef = useRef<{
-    iemId: string;
+  const pendingDraftRef = useRef(new Map<string, {
     layer0Filters: PEQFilter[];
     draftLayerA: LayerAState;
     draftLayerB: LayerBFilter[];
     tunedAtLayerA: LayerAState | null;
-  } | null>(null);
+  }>());
 
   const trimDirtyRef = useRef<boolean>(false);
   const trimTimerRef = useRef<number | null>(null);
-  const pendingTrimRef = useRef<{ iemId: string; trimDb: number } | null>(null);
+  const pendingTrimRef = useRef(new Map<string, { trimDb: number }>());
+  const writeBarrierRef = useRef<Promise<void> | null>(null);
+  const writeRetryTimerRef = useRef<number | null>(null);
+  const writeRetryCountRef = useRef(0);
+  const writeMountedRef = useRef(true);
+  const pendingWriteErrorRef = useRef<string | null>(null);
 
   if (!engineRef.current) {
     engineRef.current = new BijakLarasAudioEngine();
@@ -1136,7 +1150,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_ERROR', message: formatStorageWriteError(actionLabel, err) });
   }, []);
 
-  const flushPendingWrites = useCallback(async () => {
+  const flushPendingWrites = useCallback((automaticRetry = false): Promise<void> => {
     draftDirtyRef.current = false;
     trimDirtyRef.current = false;
 
@@ -1149,40 +1163,73 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       trimTimerRef.current = null;
     }
 
-    const draft = pendingDraftRef.current;
-    pendingDraftRef.current = null;
-    const trim = pendingTrimRef.current;
-    pendingTrimRef.current = null;
+    if (writeRetryTimerRef.current !== null) {
+      window.clearTimeout(writeRetryTimerRef.current);
+      writeRetryTimerRef.current = null;
+    }
+    if (writeBarrierRef.current) return writeBarrierRef.current;
 
-    const tasks: Promise<void>[] = [];
-    if (draft) {
-      tasks.push(
-        updateIEMDraft(draft.iemId, {
-          layer0Filters: draft.layer0Filters,
-          draftLayerA: draft.draftLayerA,
-          draftLayerB: draft.draftLayerB,
-          tunedAtLayerA: draft.tunedAtLayerA,
-        }),
-      );
-    }
-    if (trim) {
-      tasks.push(updateIEMListeningTrim(trim.iemId, trim.trimDb));
-    }
-    if (tasks.length > 0) {
+    // A fresh edit or explicit flush starts a new bounded retry sequence.
+    if (!automaticRetry) writeRetryCountRef.current = 0;
+
+    const drafts = pendingDraftRef.current;
+    const trims = pendingTrimRef.current;
+    const persist = async <T,>(queue: Map<string, T>, id: string, edit: T, write: () => Promise<void>, label: string) => {
       try {
-        await Promise.all(tasks);
+        await write();
+        // Do not remove a newer edit that arrived during this write.
+        if (queue.get(id) === edit) queue.delete(id);
       } catch (err) {
-        reportStorageError('draf IEM', err);
+        const message = formatStorageWriteError(label, err);
+        pendingWriteErrorRef.current = message;
+        dispatch({ type: 'SET_ERROR', message });
         throw err;
       }
-    }
-  }, [reportStorageError]);
+    };
+    // Timers and explicit flushes share the same result, including any failure.
+    const barrier = Promise.resolve().then(async () => {
+      try {
+        while (drafts.size || trims.size) {
+          const results = await Promise.allSettled([
+            ...Array.from(drafts, ([id, draft]) =>
+              persist(drafts, id, draft, () => updateIEMDraft(id, draft), 'draf IEM')),
+            ...Array.from(trims, ([id, trim]) =>
+              persist(trims, id, trim, () => updateIEMListeningTrim(id, trim.trimDb), 'paras kelantangan IEM')),
+          ]);
+          const failure = results.find((result) => result.status === 'rejected');
+          if (failure) throw failure.reason;
+        }
+        if (pendingWriteErrorRef.current !== null) {
+          dispatch({ type: 'CLEAR_ERROR_IF_MATCH', message: pendingWriteErrorRef.current });
+          pendingWriteErrorRef.current = null;
+        }
+        writeRetryCountRef.current = 0;
+      } catch (err) {
+        // Reject this attempt immediately (including explicit save/update barriers).
+        // Retain the latest queued edits and retry later, without an infinite loop.
+        const delay = WRITE_RETRY_DELAYS_MS[writeRetryCountRef.current];
+        if (writeMountedRef.current && delay !== undefined) {
+          writeRetryCountRef.current++;
+          writeRetryTimerRef.current = window.setTimeout(() => {
+            writeRetryTimerRef.current = null;
+            void flushPendingWrites(true).catch(() => { /* Already reported. */ });
+          }, delay);
+        }
+        throw err;
+      } finally {
+        writeBarrierRef.current = null;
+      }
+    });
+    writeBarrierRef.current = barrier;
+    return barrier;
+  }, []);
 
-  const hydrateFromDb = useCallback(async () => {
+  const hydrateFromDb = useCallback(async (startup = false) => {
     try {
       const db = getDefaultDatabase();
-      // If Android WebView evicted IndexedDB, silently recover from Directory.Data mirror first
-      await recoverDatabaseFromNativeMirrorIfEmpty(db);
+      // Android WebView can evict IndexedDB; recover from the Directory.Data mirror
+      // only at startup, so an intentional empty restore is never undone by hydration.
+      if (startup) await recoverDatabaseFromNativeMirrorIfEmpty(db);
 
       const [iems, sessions, customTargets, activeIemId, trackNorm, sweepOffset, mySoundRig] =
         await Promise.all([
@@ -1310,7 +1357,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   // Hydrate once on mount
   useEffect(() => {
-    void hydrateFromDb();
+    void hydrateFromDb(true);
   }, [hydrateFromDb]);
 
   // Restore last imported reference track & Smart Loop windows on Capacitor Android
@@ -1492,29 +1539,18 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   // Debounced persistence of active IEM draft (Layer 0 / A / B / tunedAtLayerA)
   useEffect(() => {
     if (!draftDirtyRef.current || !state.isHydrated || !state.activeIem.id) return;
-    pendingDraftRef.current = {
-      iemId: state.activeIem.id,
+    pendingDraftRef.current.set(state.activeIem.id, {
       layer0Filters: state.layer0Filters,
       draftLayerA: state.layerA,
       draftLayerB: state.layerB,
       tunedAtLayerA: state.tunedAtLayerA,
-    };
+    });
 
     if (draftTimerRef.current !== null) {
       window.clearTimeout(draftTimerRef.current);
     }
     draftTimerRef.current = window.setTimeout(() => {
-      draftTimerRef.current = null;
-      draftDirtyRef.current = false;
-      const draft = pendingDraftRef.current;
-      pendingDraftRef.current = null;
-      if (!draft) return;
-      void updateIEMDraft(draft.iemId, {
-        layer0Filters: draft.layer0Filters,
-        draftLayerA: draft.draftLayerA,
-        draftLayerB: draft.draftLayerB,
-        tunedAtLayerA: draft.tunedAtLayerA,
-      }).catch((err) => reportStorageError('draf IEM', err));
+      void flushPendingWrites().catch(() => { /* Already reported by the barrier. */ });
     }, DRAFT_DEBOUNCE_MS);
   }, [
     state.isHydrated,
@@ -1523,7 +1559,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     state.layerA,
     state.layerB,
     state.tunedAtLayerA,
-    reportStorageError,
+    flushPendingWrites,
   ]);
 
   // Sync Master Volume (engine-only) + debounced isolated listeningTrimDb write
@@ -1532,22 +1568,15 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
     if (!trimDirtyRef.current || !state.isHydrated || !state.activeIem.id) return;
     const trimDb = sanitizeListeningTrimDb(sliderToMasterDb(state.masterVolumeNorm));
-    pendingTrimRef.current = { iemId: state.activeIem.id, trimDb };
+    pendingTrimRef.current.set(state.activeIem.id, { trimDb });
 
     if (trimTimerRef.current !== null) {
       window.clearTimeout(trimTimerRef.current);
     }
     trimTimerRef.current = window.setTimeout(() => {
-      trimTimerRef.current = null;
-      trimDirtyRef.current = false;
-      const pending = pendingTrimRef.current;
-      pendingTrimRef.current = null;
-      if (!pending) return;
-      void updateIEMListeningTrim(pending.iemId, pending.trimDb).catch((err) =>
-        reportStorageError('paras kelantangan IEM', err),
-      );
+      void flushPendingWrites().catch(() => { /* Already reported by the barrier. */ });
     }, DRAFT_DEBOUNCE_MS);
-  }, [state.isHydrated, state.activeIem.id, state.masterVolumeNorm, reportStorageError]);
+  }, [state.isHydrated, state.activeIem.id, state.masterVolumeNorm, flushPendingWrites]);
 
   // Sync & persist Paras Sweep offset
   useEffect(() => {
@@ -1612,7 +1641,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   // Dispose engine & sweep generator cleanly on unmount
   useEffect(() => {
+    writeMountedRef.current = true;
     return () => {
+      writeMountedRef.current = false;
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
@@ -1668,6 +1699,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'SYNC_ENGINE_STATUS', status: engineRef.current.getStatus() });
         }
         dispatch({ type: 'RELEASE_SWEEP_LOCK' });
+        // The sweep owned the focus request. Closing the sheet without handing it
+        // back leaves Android ducking other media until the app exits.
+        releaseFocusWhenIdle({
+          musicPlaying: Boolean(engineRef.current?.getStatus().isPlaying),
+          abandon: abandonNativeAudioFocus,
+        });
       }
       if (state.activeSheet === 'confirm' && sheet !== 'confirm') {
         setSaveAsNeutralChoice(false);
@@ -2261,7 +2298,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setListeningSet(null);
       setRankedBusy(false);
       // Persist reference track silently on Capacitor Android (no-op on Web/PWA)
-      const persistPromise = persistReferenceTrack(file, null);
+      const persistPromise = persistReferenceTrack(file, null).catch((err: unknown) => {
+        if (seq === trackLoadSeqRef.current) reportStorageError('simpanan trek rujukan', err);
+        return false;
+      });
 
       const buffer = engine.getAudioBuffer();
       if (buffer) {
@@ -2269,8 +2309,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         if (seq !== trackLoadSeqRef.current) return;
         engine.prepareSpectra(analysis.windows);
         dispatch({ type: 'SET_LOOP_WINDOWS', windows: analysis.windows, analyzing: false });
+        // A slow file write may finish after another import or manual loop edit.
+        const loopEdit = loopEditSeqRef.current;
         void persistPromise.then((saved) => {
-          if (saved) {
+          if (saved && seq === trackLoadSeqRef.current && loopEdit === loopEditSeqRef.current) {
             void updatePersistedReferenceLoopWindows(meta.name, analysis.windows);
           }
         });
@@ -2286,7 +2328,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     } finally {
       if (seq === trackLoadSeqRef.current) setRankedBusy(false);
     }
-  }, [t]);
+  }, [t, reportStorageError]);
 
   const ensureMusicPlaying = useCallback(async () => {
     const engine = engineRef.current;
@@ -2330,34 +2372,50 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     if (!engine || !state.track) return;
     try {
       dispatch({ type: 'SET_ERROR', message: null });
-      if (state.isPlaying) {
+      const action = resolvePlayTap({
+        isPlaying: state.isPlaying,
+        playPending: playPendingRef.current,
+      });
+      if (action !== 'play') {
+        // A second tap while the first is still awaiting focus must cancel it,
+        // not queue a second source: the rendered isPlaying flag has not flipped yet.
         playbackFocusSeqRef.current++;
+        playPendingRef.current = false;
         engine.pause();
         if (!sweepPlayingRef.current) {
           void abandonNativeAudioFocus();
         }
         dispatch({ type: 'SET_PLAYING', isPlaying: false });
-      } else {
+        dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
+        return;
+      }
+      {
         sweepGenRef.current?.stop();
         const focusSeq = ++playbackFocusSeqRef.current;
-        const granted = await requestNativeAudioFocus();
-        if (!granted || focusSeq !== playbackFocusSeqRef.current) {
-          if (!granted && focusSeq === playbackFocusSeqRef.current) {
-            showToast(toastCopyRef.current.audioFocusDeniedToast);
+        playPendingRef.current = true;
+        try {
+          const granted = await requestNativeAudioFocus();
+          if (!granted || focusSeq !== playbackFocusSeqRef.current) {
+            if (!granted && focusSeq === playbackFocusSeqRef.current) {
+              showToast(toastCopyRef.current.audioFocusDeniedToast);
+            }
+            dispatch({ type: 'SET_PLAYING', isPlaying: false });
+            dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
+            return;
           }
-          dispatch({ type: 'SET_PLAYING', isPlaying: false });
-          dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
-          return;
+          await engine.play();
+          if (focusSeq !== playbackFocusSeqRef.current) {
+            engine.pause();
+            return;
+          }
+          dispatch({ type: 'SET_PLAYING', isPlaying: true });
+        } finally {
+          if (focusSeq === playbackFocusSeqRef.current) playPendingRef.current = false;
         }
-        await engine.play();
-        if (focusSeq !== playbackFocusSeqRef.current) {
-          engine.pause();
-          return;
-        }
-        dispatch({ type: 'SET_PLAYING', isPlaying: true });
       }
       dispatch({ type: 'SYNC_ENGINE_STATUS', status: engine.getStatus() });
     } catch (err) {
+      playPendingRef.current = false;
       recordDiagnostic('audio.play_error', { kind: errorKind(err) });
       void abandonNativeAudioFocus();
       const msg = err instanceof Error ? err.message : t.storeToasts.audioPlayError;
@@ -2414,6 +2472,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (!engine.setLoopWindow(shifted.startSec, shifted.endSec)) return;
       dispatch({ type: 'SET_LOOP_WINDOWS', windows: nextWindows, analyzing: false });
       dispatch({ type: 'SET_CURRENT_TIME', sec: engine.getCurrentTimeSec() });
+      loopEditSeqRef.current++;
       void updatePersistedReferenceLoopWindows(state.track.name, nextWindows);
     },
     [state.track, state.loopWindows, state.activeLoopPreset, listeningSet, selectRankedLoop],
@@ -2798,7 +2857,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         engineRef.current?.setRefinementHeadroomLock(false);
         engineRef.current?.releaseTunedSweepLock(false);
         dispatch({ type: 'SET_PLAYING', isPlaying: false });
-        const summary = await restoreBackup(getDefaultDatabase(), backup, mode);
+        const summary = await restoreUserBackup(getDefaultDatabase(), backup, mode);
         await hydrateFromDb();
         void mirrorDatabaseToNativeStorage();
         showToast(t.settingsSheet.restoreSuccessToast(mode, summary.iemCount, summary.sessionCount));
@@ -2825,8 +2884,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       clearSmartLoopCache();
       setListeningSet(null);
       setRankedBusy(false);
-      await resetAllData(getDefaultDatabase());
+      // Clear the recovery copy before wiping the primary store: if deletion fails the
+      // user keeps their data instead of silently losing it at the next launch.
       await clearNativeDatabaseMirror();
+      await resetAllData(getDefaultDatabase());
       await clearPersistedReferenceTrack();
       await hydrateFromDb();
       showToast(t.settingsSheet.resetDoneToast);
@@ -2995,6 +3056,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       resetAllAppData,
       showToast,
       clearError,
+      captureActivePEQ,
     ],
   );
 

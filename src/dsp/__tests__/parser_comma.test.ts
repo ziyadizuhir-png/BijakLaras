@@ -87,6 +87,21 @@ describe('parseFRText — decimal comma must never be read as a column separator
     expect(parseFRText(text).freqs.length).toBe(480);
   });
 
+  it.each([',-45.0,90.25', ', -45.0', ', 0, 1'])('preserves FR from dot-decimal CSV with extra fields %s', (extra) => {
+    const rows = buildRows().map(([f, s]) => `${dotDecimal(f)},${dotDecimal(s)}`);
+    const curve = parseFRText(rows.map(row => row + extra).join('\n'));
+    expect(curve.spl).toEqual(parseFRText(rows.join('\n')).spl);
+  });
+
+  it('shows a usable tab-separated example for decimal commas', () => {
+    expect(() => parseFRText('63,2\t80,5')).toThrow(/63\.2\t80\.5/);
+  });
+
+  it.each(['640,,45', '640; ;45', ',640,45', '640, ,45'])('does not shift phase into a missing field: %s', row => {
+    const text = [row, ...buildRows().map(([f, s]) => `${f},${s}`)].join('\n');
+    expect(() => parseFRText(text)).toThrow(/baris 1 tidak lengkap/i);
+  });
+
   it('keeps parsing a three-column file with a phase column', () => {
     const rows = buildRows();
     const text = rows.map(([f, s]) => `${dotDecimal(f)}\t${dotDecimal(s)}\t-45.2`).join('\n');

@@ -1,5 +1,5 @@
 import { deviation } from './accuracy.ts';
-import { cascadeMagnitudeDb } from './biquad.ts';
+import { cascadeMagnitudeDb, realizedCenterFrequency } from './biquad.ts';
 import { interpolateLogLinear, normalizeAtFrequency } from './grid.ts';
 import { formatAutoEqPEQ, formatPowerampEQJson } from './formatter.ts';
 import type { auditPEQ } from './peqAudit.ts';
@@ -22,7 +22,25 @@ export function fixedShelfError(filters:PEQFilter[], freqs:Float64Array, rate:nu
   const shelves = filters.filter(f=>f.enabled && f.gain!==0 && f.type!=='PK');
   if (!shelves.length) return null;
   const fixed = shelves.map(f=>({...f,q:Math.SQRT1_2}));
-  return deviation(freqs,cascadeMagnitudeDb(fixed,freqs,rate),cascadeMagnitudeDb(shelves,freqs,rate));
+  // Restrict the estimate to the requested digital band. Above Nyquist
+  // the response folds back, which can give a misleading worst frequency.
+  const lo = freqs[0] ?? 0;
+  const hi = Math.min(rate / 2, freqs[freqs.length - 1] ?? 0);
+  if (!(hi >= lo && lo > 0)) return null;
+  const samples = new Set(freqs.filter(hz => hz <= hi));
+  samples.add(hi);
+  // Uniform log-Hz steps miss narrow lobes near Nyquist. Probe both
+  // sides in the prewarped domain of the RBJ bilinear transform.
+  for (const shelf of shelves) {
+    if (shelf.q <= 1) continue;
+    const center = Math.tan(Math.PI * realizedCenterFrequency(shelf.fc, rate) / rate);
+    for (let i = -128; i <= 128; i++) {
+      const hz = rate / Math.PI * Math.atan(center * 2 ** (i / 128));
+      if (hz >= lo && hz <= hi) samples.add(hz);
+    }
+  }
+  const grid = Float64Array.from(samples).sort();
+  return deviation(grid, cascadeMagnitudeDb(fixed, grid, rate), cascadeMagnitudeDb(shelves, grid, rate));
 }
 
 // Read the serialized values, including the preamp. Wavelet has no separate

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { buildRoutingSnapshot } from '../math.ts';
-import { auditPEQ } from '../../dsp/peqAudit.ts';
+import { auditConsolidatedPEQ, auditPEQ } from '../../dsp/peqAudit.ts';
+import { buildIntendedTarget } from '../../dsp/intended.ts';
 import { auditExport } from '../../dsp/exportAudit.ts';
 import { consolidatePEQ, createLayerBFilter, EXPORT_HARDWARE_PRESETS, formatWaveletGraphicEQ,
   getDefaultTargetForRig } from '../../dsp/index.ts';
@@ -22,13 +23,41 @@ it.each([44100,48000,96000])('routes the rounded hardware cascade and exports it
     expect(branch.preampDb).toBe(card.preampDb);
     expect(branch.filters.at(-1)).toMatchObject({fc:6217,gain:-2.4,q:7.33});
     expect(route.branches.fullEngine.filters.at(-1)?.gain).toBe(local.gain);
-    const graph = auditPEQ(input, card.filters);
+    const graph = auditConsolidatedPEQ(input, card);
     const exported = auditExport(card, graph, formatWaveletGraphicEQ(graph.freqs, graph.actual), sampleRate);
     for (const format of [exported.txt,exported.poweramp]) {
       expect(format.error.max).toBeLessThan(1e-8);
       expect(format.peak).toBeLessThanOrEqual(0);
     }
   }
+});
+
+it.each(['full', 'tasteOnly'] as const)('audits %s Joint Fit against its intended target', mode => {
+  const input = { layerA:{bass:0,vocal:0,treble:0}, layerBFilters:[local], layer0Filters:[],
+    freqs:target.freqs, sampleRate:48000, mode, joint:{raw,target} };
+  const result = consolidatePEQ(input);
+  expect(result.allocationStrategy).toBe('joint');
+  const intent = buildIntendedTarget(input.joint, input.layerA, mode === 'full' ? [local] : [], input.sampleRate)!;
+  const graph = auditConsolidatedPEQ(input, result);
+  const legacy = auditPEQ(input, result.filters);
+  expect(Math.abs(intent.correction[0]!)).toBeGreaterThan(1);
+  expect(graph.freqs[0]).toBe(intent.prepared.freqs[0]);
+  expect(graph.expected[0]).toBeCloseTo(intent.total[0]!, 8);
+  expect(graph.error.delta[0]).toBeCloseTo(graph.actual[0]! - intent.total[0]!, 8);
+  expect(graph.reference).toBe('joint');
+  expect(graph.hasLocal).toBe(mode === 'full');
+  expect(graph.actual).toEqual(legacy.actual);
+  const { allocationStrategy: _, ...frozenResult } = result;
+  expect(auditConsolidatedPEQ(input, frozenResult).expected).toEqual(legacy.expected);
+});
+
+it('keeps the engine reference when a requested Joint Fit falls back', () => {
+  const input = { layerA:{bass:1,vocal:0,treble:0}, layerBFilters:[local], layer0Filters:[],
+    freqs:target.freqs, sampleRate:48000, mode:'full' as const,
+    joint:{raw:{...raw, rigType:'IEC-711' as const},target} };
+  const result = consolidatePEQ(input);
+  expect(result.allocationStrategy).not.toBe('joint');
+  expect(auditConsolidatedPEQ(input, result).expected).toEqual(auditPEQ(input, result.filters).expected);
 });
 
 it('preserves representable custom Q boundaries after decimal quantization', () => {

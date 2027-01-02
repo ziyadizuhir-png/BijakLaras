@@ -179,9 +179,9 @@ export class BijakLarasDB extends Dexie {
           .table<SessionRecord, string>('sessions')
           .toCollection()
           .modify((sess) => {
-            if ((sess.startingMode as string | undefined) === 'jm1') {
-              sess.startingMode = 'ief2025';
-            }
+            // Keep `startingMode: 'jm1'`. It is the only provenance signal that
+            // keeps legacy 4-slider sessions out of the IEF 2025 My Sound average;
+            // the v1_4slider layerA schema marks the curve shape, not the exclusion.
             sess.layerA = upgradeLegacyLayerAForHistory(sess.layerA) as SessionRecord['layerA'];
             if (sess.tunedAtLayerA) {
               sess.tunedAtLayerA = upgradeLegacyLayerAForHistory(

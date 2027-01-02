@@ -257,7 +257,7 @@ function validateSessionRecord(raw: unknown, idx: number): SessionRecord {
     validatePEQFilter(f, `sesi[${idx}].layer0[${j}]`),
   );
   const layerA = validateLayerAState(obj.layerA, `sesi[${idx}].layerA`);
-  const layerB = validateLayerBFilters(obj.layerB, `sesi[${idx}].layerB`);
+  const layerB = validateLayerBFilters(obj.layerB, `sesi[${idx}].layerB`, 'session');
   const tunedAtLayerA =
     obj.tunedAtLayerA === null || obj.tunedAtLayerA === undefined
       ? null
@@ -312,8 +312,11 @@ function validateSessionRecord(raw: unknown, idx: number): SessionRecord {
     consolidatedPreampDb: obj.consolidatedPreampDb,
     confirmedAt: obj.confirmedAt,
   };
+  // Unlike the active IEM draft, a historical session keeps `'jm1'`: it is the
+  // provenance marker that `isLegacyJm1Session()` uses to exclude 4-slider curves
+  // from the IEF 2025 My Sound average. Rewriting it here re-admitted them.
   if (obj.startingMode === 'ief2025' || obj.startingMode === 'jm1') {
-    record.startingMode = 'ief2025';
+    record.startingMode = obj.startingMode;
   } else if (obj.startingMode === 'mySound' || obj.startingMode === 'my_sound') {
     record.startingMode = 'mySound';
   }
@@ -500,8 +503,12 @@ export async function restoreBackup(
     // mode === 'merge': preserve newer records & never duplicate sessionId
     for (const incoming of backup.data.iems) {
       const existing = await db.iems.get(incoming.id);
-      if (!existing || incoming.updatedAt >= existing.updatedAt) {
+      if (!existing || incoming.updatedAt > existing.updatedAt) {
         await db.iems.put(incoming);
+      } else if (incoming.updatedAt === existing.updatedAt) {
+        // Trim-only writes intentionally leave updatedAt unchanged, so a tied
+        // backup must not undo a local mute. Merge semantics are otherwise kept.
+        await db.iems.put({ ...incoming, listeningTrimDb: existing.listeningTrimDb });
       }
     }
 

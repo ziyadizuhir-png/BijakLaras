@@ -9,6 +9,7 @@ import { quantizeBaseDb } from '../dsp/layerB.ts';
 import { getDefaultDatabase, type BijakLarasDB } from './database.ts';
 import {
   deserializeFRCurve,
+  isValidRigType,
   sanitizeListeningTrimDb,
   type CustomTargetRecord,
   type IEMRecord,
@@ -96,10 +97,11 @@ export async function updateIEMDraft(
       ? { tunedAtLayerA: partial.tunedAtLayerA ? quantizeLayerA(partial.tunedAtLayerA) : null }
       : {}),
   };
-  await db.iems.update(id, {
+  const updated = await db.iems.update(id, {
     ...sanitizedPatch,
     updatedAt: Date.now(),
   });
+  if (updated !== 1) throw new Error('IEM record is no longer available.');
 }
 
 /**
@@ -111,9 +113,10 @@ export async function updateIEMListeningTrim(
   trimDb: number,
   db: BijakLarasDB = getDefaultDatabase(),
 ): Promise<void> {
-  await db.iems.update(id, {
+  const updated = await db.iems.update(id, {
     listeningTrimDb: sanitizeListeningTrimDb(trimDb),
   });
+  if (updated !== 1) throw new Error('IEM record is no longer available.');
 }
 
 /**
@@ -191,10 +194,11 @@ export async function saveConfirmedSessionTx(
   return db.transaction('rw', db.sessions, db.iems, async () => {
     const key = await db.sessions.put(sanitized);
     if (options?.resetIemId && options.resetDraftLayerA) {
-      await db.iems.update(options.resetIemId, {
+      const updated = await db.iems.update(options.resetIemId, {
         draftLayerA: quantizeLayerA(options.resetDraftLayerA),
         updatedAt: Date.now(),
       });
+      if (updated !== 1) throw new Error('IEM record is no longer available.');
     }
     return key;
   });
@@ -238,6 +242,11 @@ export async function getSetting<T>(
 ): Promise<T> {
   const row = await db.settings.get(key);
   if (!row || row.value === undefined) {
+    return fallback;
+  }
+  // A corrupt or restored preference must not index the target registry with
+  // an unknown rig; fall back to the default instead of rendering undefined.
+  if (key === SETTING_KEYS.ACTIVE_MY_SOUND_RIG && !isValidRigType(row.value)) {
     return fallback;
   }
   return row.value as T;

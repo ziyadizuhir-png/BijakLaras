@@ -16,6 +16,10 @@ import { floorToStep } from './grid.ts';
 
 export const DEFAULT_SAMPLE_RATE = 48000;
 
+export function realizedCenterFrequency(fc: number, sampleRate: number): number {
+  return Math.min(Math.max(fc, 1), sampleRate * 0.495);
+}
+
 export interface BiquadCoeffs {
   b0: number;
   b1: number;
@@ -50,8 +54,7 @@ export function biquadCoeffs(
     return { b0: 1, b1: 0, b2: 0, a0: 1, a1: 0, a2: 0 };
   }
 
-  const nyquistSafe = sampleRate * 0.495;
-  const fc = Math.min(Math.max(filter.fc, 1), nyquistSafe);
+  const fc = realizedCenterFrequency(filter.fc, sampleRate);
   const q = Math.max(filter.q, 1e-4);
 
   const A = Math.pow(10, filter.gain / 40);
@@ -182,10 +185,9 @@ export function cascadeMagnitudeDb(
 
 /**
  * Computes safe auto-preamp attenuation (dB) for a cascade of PEQ filters by evaluating
- * the peak positive gain across BOTH the log frequency grid AND every active filter's
- * exact center frequency `fc` (so narrow high-Q peaks straddling grid points are never
- * under-read), then rounding strictly downward onto `stepDb` so rounding never hands
- * back headroom.
+ * the peak positive gain across the log grid, realized filter centers, and additional
+ * shelf probes, then rounding strictly downward onto `stepDb` so rounding never hands
+ * back detected headroom.
  *
  * Returns 0 if the filter chain never boosts above 0 dB.
  */
@@ -204,20 +206,86 @@ export function computeFilterChainAutoPreamp(
 
   const gridResp = precomputedGridResponseDb ?? cascadeMagnitudeDb(active, freqs, sampleRate);
   let maxPeak = -Infinity;
-  for (let i = 0; i < gridResp.length; i++) {
+  const nyquist = sampleRate * 0.5;
+  for (let i = 0; i < freqs.length; i++) {
+    const hz = freqs[i]!;
+    if (!(hz >= 0 && hz <= nyquist)) continue;
     const v = gridResp[i] ?? -Infinity;
     if (v > maxPeak) {
       maxPeak = v;
     }
   }
 
-  // Also sample exact cascade magnitude at every active filter's center frequency `fc`
-  const nyquist = sampleRate * 0.5;
-  const centerFreqs: number[] = [];
+  // Include Nyquist for shelves and use the same center clamp as the renderer.
+  // At DC only low shelves contribute. Avoid coefficient cancellation near unity.
+  const dc = active.reduce((sum, f) => sum + (f.type === 'LSC' ? f.gain : 0), 0);
+  maxPeak = Math.max(maxPeak, dc);
+  const centerFreqs: number[] = [nyquist];
   for (let i = 0; i < active.length; i++) {
     const fc = active[i]!.fc;
-    if (Number.isFinite(fc) && fc > 0 && fc < nyquist) {
-      centerFreqs.push(fc);
+    if (Number.isFinite(fc)) {
+      centerFreqs.push(realizedCenterFrequency(fc, sampleRate));
+    }
+  }
+  // A band's own lobe can be narrower than the analysis grid, and a shelf's maximum is not
+  // at its centre: RBJ puts fc at the half-gain point, so a low shelf reaches its full gain
+  // only at DC, below the analysis grid's 20 Hz floor, and a high-Q shelf's peak migrates
+  // toward the band edge, above fc. Sampling only the grid plus the exact centres therefore
+  // under-reads the peak and hands headroom back. Probe both open ends of the digital band
+  // and, for shelves above the neutral slope, sweep the span the lobe can occupy.
+  // These probes can only raise the detected peak, so they never return margin.
+  for (let i = 0; i < active.length; i++) {
+    const band = active[i]!;
+    if (band.type === 'PK') continue;
+    // Both open ends: the sub-grid plateau of a low shelf and the Nyquist-side plateau of
+    // a high shelf. Cheap and unconditional for shelves.
+    for (const hz of [1, 2, 5, 10, 15, nyquist * 0.9, nyquist * 0.95, nyquist * 0.98, nyquist * 0.999]) {
+      centerFreqs.push(hz);
+    }
+    if (band.q <= 1) continue;
+    const realizedFc = realizedCenterFrequency(band.fc, sampleRate);
+    const lo = Math.max(realizedFc / 2, 1);
+    const hi = nyquist;
+    if (!(hi > lo)) continue;
+    const steps = 512;
+    const ratio = Math.pow(hi / lo, 1 / steps);
+    for (let k = 0; k <= steps; k++) {
+      centerFreqs.push(lo * Math.pow(ratio, k));
+    }
+
+  }
+
+  // Overlapping bands can move the combined peak away from every centre.
+  // A single PK already has its exact centre sampled above. A shelf can
+  // overshoot as soon as Q exceeds 1/sqrt(2), even below the sweep threshold.
+  for (const band of active) {
+    if (band.type === 'PK' ? active.length === 1 : band.q <= Math.SQRT1_2) continue;
+    // Near Nyquist the shelf lobe can be narrower than even the extra log sweep.
+    // The denominator's complex pole angle locates the resonance (not the half-gain
+    // center), and its distance from the unit circle sets the local frequency scale.
+    const { a1, a2 } = biquadCoeffs(band, sampleRate);
+    const discriminant = 4 * a2 - a1 * a1;
+    if (!(discriminant > 0 && a2 < 1)) continue;
+    const hzPerRadian = sampleRate / (2 * Math.PI);
+    const resonanceHz = Math.atan2(Math.sqrt(discriminant), -a1) * hzPerRadian;
+    const widthHz = -0.5 * Math.log(a2) * hzPerRadian;
+    let left = Math.max(0, resonanceHz - 4 * widthHz);
+    let right = Math.min(nyquist, resonanceHz + 4 * widthHz);
+    // Evaluate the whole cascade and zoom around the strongest local sample. Fixed
+    // passes bound the cost independently of Q and proximity to Nyquist.
+    const probes = new Float64Array(17);
+    for (let pass = 0; pass < 3; pass++) {
+      for (let k = 0; k < probes.length; k++) {
+        probes[k] = left + (right - left) * k / (probes.length - 1);
+      }
+      const response = cascadeMagnitudeDb(active, probes, sampleRate);
+      let best = 0;
+      for (let k = 1; k < response.length; k++) {
+        if (response[k]! > response[best]!) best = k;
+      }
+      if (response[best]! > maxPeak) maxPeak = response[best]!;
+      left = probes[Math.max(0, best - 1)]!;
+      right = probes[Math.min(probes.length - 1, best + 1)]!;
     }
   }
   if (centerFreqs.length > 0) {

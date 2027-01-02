@@ -3,6 +3,7 @@ import Dexie from 'dexie';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FRCurve, RigType } from '../../types/index.ts';
 import {
+  isLegacyJm1Session,
   computeMySound,
   consolidatePEQ,
   createDefaultTargetRegistry,
@@ -303,6 +304,105 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     expect((await listSessions(undefined, db2)).length).toBe(0);
   });
 
+  it('accepts scaled Peak & Dip gains in confirmed sessions while keeping draft bounds', async () => {
+    const db = openFreshDb('scaled-gains');
+    const payload = await exportBackupPayload(db);
+    const session = makeSessionRecord('scaled', 'iem-scaled', {
+      layerB: [
+        { id: 'b1', type: 'PK', kind: 'peak', fc: 6000, gain: -0.5, q: 6, enabled: true },
+        { id: 'b2', type: 'PK', kind: 'dip', fc: 9000, gain: 0, q: 3, enabled: false },
+      ],
+    });
+    const data = { ...payload.data, sessions: [session] };
+    const parsed = parseAndValidateBackup(JSON.stringify({ ...payload, data }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    await restoreBackup(db, parsed.backup, 'replace');
+    const restored = (await exportBackupPayload(db)).data.sessions[0]!;
+    expect(restored.layerB.map((f) => [f.gain, f.enabled])).toEqual([
+      [-0.5, true],
+      [0, false],
+    ]);
+  });
+
+  it('still rejects invalid Peak & Dip gains in confirmed sessions', async () => {
+    const db = openFreshDb('bad-gains');
+    const payload = await exportBackupPayload(db);
+    for (const bad of [
+      { kind: 'peak' as const, gain: 2, enabled: true },
+      { kind: 'peak' as const, gain: -0.55, enabled: true },
+      { kind: 'dip' as const, gain: -0.5, enabled: true },
+      { kind: 'peak' as const, gain: 0, enabled: true },
+    ]) {
+      const data = {
+        ...payload.data,
+        sessions: [
+          makeSessionRecord('bad', 'iem-bad', {
+            layerB: [{ id: 'x', type: 'PK', fc: 6000, q: 6, ...bad }],
+          }),
+        ],
+      };
+      expect(parseAndValidateBackup(JSON.stringify({ ...payload, data })).ok).toBe(false);
+    }
+  });
+
+  it('falls back to the default My Sound rig when the stored preference is invalid', async () => {
+    const db = openFreshDb('bad-rig');
+    await setSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, 'BK-9999' as unknown as RigType, db);
+    expect(await getSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, 'BK-5128' as RigType, db)).toBe('BK-5128');
+    await setSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, undefined as unknown as RigType, db);
+    expect(await getSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, 'BK-5128' as RigType, db)).toBe('BK-5128');
+    // A valid selection must still be honoured.
+    await setSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, 'IEC-711' as RigType, db);
+    expect(await getSetting(SETTING_KEYS.ACTIVE_MY_SOUND_RIG, 'BK-5128' as RigType, db)).toBe('IEC-711');
+  });
+
+  it('does not unmute a local IEM when merging a backup from before a trim-only change', async () => {
+    const db = openFreshDb('trim-merge');
+    const iem = makeIemRecord('mute', { listeningTrimDb: -2 });
+    await upsertIEM(iem, db);
+    const beforeMute = await exportBackupPayload(db);
+    await updateIEMListeningTrim(iem.id, -40, db);
+    expect((await getIEM(iem.id, db))?.updatedAt).toBe(iem.updatedAt);
+    await restoreBackup(db, beforeMute, 'merge');
+    expect((await getIEM(iem.id, db))?.listeningTrimDb).toBe(-40);
+    // A genuinely newer backup must still win, including its trim.
+    const newer = {
+      ...beforeMute,
+      data: { ...beforeMute.data, iems: [{ ...beforeMute.data.iems[0]!, updatedAt: iem.updatedAt + 1000, listeningTrimDb: -8 }] },
+    };
+    await restoreBackup(db, newer, 'merge');
+    expect((await getIEM(iem.id, db))?.listeningTrimDb).toBe(-8);
+    await restoreBackup(db, beforeMute, 'replace');
+    expect((await getIEM(iem.id, db))?.listeningTrimDb).toBe(-2);
+  });
+
+  it('preserves the legacy JM-1 marker so a 3-slider session stays excluded from IEF My Sound', async () => {
+    const db = openFreshDb('legacy-jm1');
+    const payload = await exportBackupPayload(db);
+    const session = makeSessionRecord('sess-legacy', 'iem-legacy', {
+      startingMode: 'jm1',
+      layerA: { bass: 2.5, vocal: 0, treble: 0 },
+    });
+    const data = { ...payload.data, sessions: [session] };
+    const parsed = parseAndValidateBackup(JSON.stringify({ ...payload, data }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    await restoreBackup(db, parsed.backup, 'replace');
+    const restored = (await listSessions(undefined, db))[0]!;
+    // Rewriting this to 'ief2025' silently admitted legacy JM-1 curves into the
+    // IEF 2025 average, which is exactly what the exclusion exists to prevent.
+    expect(isLegacyJm1Session(toIEMSessionSnapshot(restored))).toBe(true);
+    // A genuine IEF 2025 session must still be included.
+    const modern = makeSessionRecord('sess-modern', 'iem-legacy', { startingMode: 'ief2025' });
+    const data2 = { ...payload.data, sessions: [modern] };
+    const parsed2 = parseAndValidateBackup(JSON.stringify({ ...payload, data: data2 }));
+    expect(parsed2.ok).toBe(true);
+    if (!parsed2.ok) return;
+    await restoreBackup(db, parsed2.backup, 'replace');
+    expect(isLegacyJm1Session(toIEMSessionSnapshot((await listSessions(undefined, db))[0]!))).toBe(false);
+  });
+
   it('merges backups without duplicating sessionIds and preserves newer IEM updatedAt', async () => {
     const db = openFreshDb('backup-merge');
 
@@ -553,7 +653,9 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     expect(migratedSessions).toHaveLength(1);
     const s = migratedSessions[0]!;
     expect(s.sessionId).toBe('sess-v1');
-    expect(s.startingMode).toBe('ief2025');
+    // A migrated session keeps 'jm1': the marker is what excludes it from IEF 2025
+    // My Sound. Only the active IEM draft is re-labelled to 'ief2025'.
+    expect(s.startingMode).toBe('jm1');
     expect(s.layerA).toEqual({
       bass: 2.0,
       vocal: 0,
@@ -709,7 +811,7 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
       vocal: 0.5,
       treble: 0,
     });
-    expect(parsed.backup.data.sessions[0]!.startingMode).toBe('ief2025');
+    expect(parsed.backup.data.sessions[0]!.startingMode).toBe('jm1');
     // Confirmed session preserves v1_4slider for bit-exact historical My Sound curves
     expect(parsed.backup.data.sessions[0]!.layerA).toEqual({
       bass: 2.0,
@@ -766,4 +868,14 @@ describe('Versioned JSON Backup & Restore (replace, merge, strict validation)', 
     if (!legacyParsed.ok) return;
     expect(legacyParsed.backup.data.iems[0]!.draftLayerB[0]!.tunedBaseDbAtFc).toBeUndefined();
   });
+});
+
+it('rolls back a confirmation with reset when the IEM disappeared before the transaction', async () => {
+  const db = openFreshDb('missing-reset-iem');
+  const sess = makeSessionRecord('sess-orphan', 'missing');
+  await expect(saveConfirmedSessionTx(sess, {
+    resetIemId: 'missing', resetDraftLayerA: DEFAULT_LAYER_A,
+  }, db)).rejects.toThrow('IEM record is no longer available');
+  expect(await db.sessions.count()).toBe(0);
+  expect(await db.iems.count()).toBe(0);
 });

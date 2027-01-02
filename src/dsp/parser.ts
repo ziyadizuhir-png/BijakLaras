@@ -43,35 +43,28 @@ type DecimalCommaIssue =
   | { value: string; separator: string }
   | { value: string; ambiguous: true };
 
-/**
- * Rejects a data line whose comma is a decimal mark rather than a column separator.
- *
- * The parser splits columns on `[\s,;]+`, so a line such as "63,2;80,5" silently became
- * 63 Hz / 2 dB. A comma between two digits is only unambiguous when the line has another
- * separator (';', tab, or whitespace) — then it must be a decimal comma. On a comma-only
- * line the meaning is genuinely undecidable when four or more numeric fields appear,
- * because "63,2,80,5" is either 63.2 / 80.5 or 63 / 2 / 80 / 5. Both cases are refused
- * rather than guessed. Dot-decimal files ("63.2,80.5", "63.2;80.5") are untouched.
- */
+/** Distinguish whitespace columns from padding around CSV delimiters. */
 function findDecimalComma(trimmed: string): DecimalCommaIssue | null {
-  if (!DECIMAL_COMMA.test(trimmed)) {
-    return null;
-  }
-  const value = /[+-]?\d+,\d+/.exec(trimmed)?.[0] ?? '';
+  if (!DECIMAL_COMMA.test(trimmed)) return null;
+  const fields = trimmed.split(',').map(field => field.trim());
+  const compact = fields.join(',');
+  const value = /[+-]?\d+,\d+/.exec(compact)?.[0] ?? '';
 
   if (trimmed.includes(';')) {
     return { value, separator: ';' };
   }
-  if (trimmed.includes('\t')) {
+  if (compact.includes('\t')) {
     return { value, separator: 'tab' };
   }
-  if (/\s/.test(trimmed)) {
+  if (/\s/.test(compact)) {
     return { value, separator: 'ruang kosong' };
   }
 
-  const fields = trimmed.split(',').filter((t) => t.length > 0);
-  const allNumeric = fields.every((t) => Number.isFinite(Number(t)));
-  if (fields.length >= 4 && fields.length % 2 === 0 && allNumeric) {
+  // Four integer fields could be two decimal-comma values. Explicit dot
+  // decimals in both required fields indicate ordinary multi-column CSV.
+  const explicitDecimals = fields[0]?.includes('.') && fields[1]?.includes('.');
+  if (!explicitDecimals && fields.length >= 4 && fields.length % 2 === 0 &&
+      fields.every(t => Number.isFinite(Number(t)))) {
     return { value, ambiguous: true };
   }
 
@@ -86,11 +79,12 @@ function decimalCommaError(lineNumber: number, issue: DecimalCommaIssue): Error 
         'Gunakan titik perpuluhan dan satu pemisah lajur yang konsisten, contoh: 63.2,80.5 atau 63.2;80.5.',
     );
   }
+  const delimiter = issue.separator === 'tab' ? '\t' : issue.separator === ';' ? ';' : ' ';
   return new Error(
     `Baris ${lineNumber}: nilai "${issue.value}" menggunakan koma sebagai pemisah perpuluhan, ` +
       `tetapi fail ini menggunakan ${issue.separator} sebagai pemisah lajur, ` +
       'jadi nilai itu akan dibaca sebagai dua lajur yang berbeza. ' +
-      `Gunakan titik perpuluhan, contoh: 63.2${issue.separator === 'ruang kosong' ? ' ' : issue.separator}80.5.`,
+      `Gunakan titik perpuluhan, contoh: 63.2${delimiter}80.5.`,
   );
 }
 
@@ -143,6 +137,11 @@ export function parseFRText(rawText: string, options: ParseFROptions = {}): FRCu
 
     if (isHeaderLine(tok0, tok1)) {
       continue;
+    }
+
+    // The token split collapses empty CSV fields; never let phase replace SPL.
+    if (/^[,;]|^[^\s,;]+\s*[,;]\s*[,;]/.test(trimmed)) {
+      throw new Error(`Baris ${lineIdx + 1} tidak lengkap: lajur frekuensi atau SPL kosong.`);
     }
 
     const decimalComma = findDecimalComma(trimmed);
@@ -229,6 +228,10 @@ export function parseFRText(rawText: string, options: ParseFROptions = {}): FRCu
     grid,
   );
   const normalizedSpl = normalizeAtFrequency(grid, interpSpl, DEFAULT_REF_HZ);
+
+  if (!normalizedSpl.every(Number.isFinite)) {
+    throw new Error('Nilai SPL di luar julat selepas pemprosesan data FR.');
+  }
 
   const curve: FRCurve = {
     freqs: grid,

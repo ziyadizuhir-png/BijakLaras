@@ -97,7 +97,12 @@ export interface SessionRecord {
   targetId: string | null;
   targetChecksum: string | null;
   startingTarget?: StartingTarget;
-  startingMode?: 'ief2025' | 'mySound';
+  /**
+   * `'jm1'` marks a session tuned against the deprecated 4-slider base. It must
+   * survive import: `isLegacyJm1Session()` reads it to keep those curves out of
+   * the IEF 2025 My Sound average.
+   */
+  startingMode?: 'ief2025' | 'jm1' | 'mySound';
   startingMySoundCount?: number;
   qualityWeight: number;
   blindVerified: boolean;
@@ -414,7 +419,11 @@ export function validatePEQFilter(raw: unknown, label: string): PEQFilter {
   };
 }
 
-export function validateLayerBFilters(raw: unknown, label: string): LayerBFilter[] {
+export function validateLayerBFilters(
+  raw: unknown,
+  label: string,
+  source: 'draft' | 'session' = 'draft',
+): LayerBFilter[] {
   if (!Array.isArray(raw)) {
     throw new Error(`Senarai ${label} mestilah tatasusunan.`);
   }
@@ -436,7 +445,7 @@ export function validateLayerBFilters(raw: unknown, label: string): LayerBFilter
       kind: kind as LayerBKind,
     };
     // Enforce PK-only and strict asymmetric Peak/Dip Fc, Gain, and Q bounds from layerB.ts
-    validateLayerBFilterBounds(candidate, itemLabel);
+    validateLayerBFilterBounds(candidate, itemLabel, source);
 
     if (obj.tunedAtLayerA !== undefined && obj.tunedAtLayerA !== null) {
       candidate.tunedAtLayerA = validateLayerAState(obj.tunedAtLayerA, `${itemLabel}.tunedAtLayerA`);

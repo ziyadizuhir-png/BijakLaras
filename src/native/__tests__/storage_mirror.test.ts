@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   createDatabase,
+  exportBackupPayload,
   listIEMs,
   listSessions,
   resetAllData,
@@ -18,6 +19,7 @@ import {
   isNativePlatform,
   mirrorDatabaseToNativeStorage,
   recoverDatabaseFromNativeMirrorIfEmpty,
+  restoreUserBackup,
   type MirrorFileSystemAdapter,
 } from '../index.ts';
 
@@ -165,6 +167,71 @@ describe('Phase 1 Capacitor Storage Mirror & Web/PWA Safety', () => {
     expect(restoredIems[0]!.name).toBe('Moondrop Blessing 3');
     expect(restoredSessions).toHaveLength(1);
     expect(restoredSessions[0]!.layerA.bass).toBe(2.0);
+  });
+
+  it('does not resurrect an old mirror after an intentional empty replace', async () => {
+    const db = createDatabase(`test-mirror-empty-replace-${Date.now()}`);
+    openDbs.push(db);
+    const { adapter, files } = createMemoryFsAdapter();
+    const { iem } = makeSampleRecords();
+
+    await upsertIEM(iem, db);
+    await mirrorDatabaseToNativeStorage(db, adapter, true);
+    expect(files.size).toBe(1);
+
+    const empty = await exportBackupPayload(db);
+    const payload = { ...empty, data: { ...empty.data, iems: [], sessions: [], customTargets: [], settings: [] } };
+    await restoreUserBackup(db, payload, 'replace', adapter, true);
+    expect(await listIEMs(db)).toHaveLength(0);
+
+    // A cold start after the user deleted everything must stay empty.
+    const recovered = await recoverDatabaseFromNativeMirrorIfEmpty(db, adapter, true);
+    expect(recovered).toBeNull();
+    expect(await listIEMs(db)).toHaveLength(0);
+  });
+
+  it('keeps the primary database when the mirror cannot be deleted', async () => {
+    const db = createDatabase(`test-mirror-delete-fail-${Date.now()}`);
+    openDbs.push(db);
+    const { adapter } = createMemoryFsAdapter();
+    const { iem } = makeSampleRecords();
+    await upsertIEM(iem, db);
+    await mirrorDatabaseToNativeStorage(db, adapter, true);
+
+    const failing = { ...adapter, deleteFile: async () => {
+      throw Object.assign(new Error('busy'), { code: 'OS-PLUG-FILE-0001' });
+    } };
+    const empty = await exportBackupPayload(db);
+    const payload = { ...empty, data: { ...empty.data, iems: [], sessions: [], customTargets: [], settings: [] } };
+    await expect(restoreUserBackup(db, payload, 'replace', failing, true)).rejects.toThrow();
+    expect(await listIEMs(db)).toHaveLength(1);
+  });
+
+  it('serialises a slow write behind a reset so deleted content cannot return', async () => {
+    const db = createDatabase(`test-mirror-order-${Date.now()}`);
+    openDbs.push(db);
+    const { adapter, files } = createMemoryFsAdapter();
+    const { iem } = makeSampleRecords();
+    await upsertIEM(iem, db);
+
+    let releaseWrite: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { releaseWrite = resolve; });
+    const slow = {
+      ...adapter,
+      writeUtf8: async (path: string, data: string) => {
+        await gate;
+        await adapter.writeUtf8(path, data);
+      },
+    };
+
+    const write = mirrorDatabaseToNativeStorage(db, slow, true);
+    const clear = clearNativeDatabaseMirror(adapter, true);
+    releaseWrite();
+    await Promise.all([write, clear]);
+
+    expect(files.size).toBe(0);
+    const recovered = await recoverDatabaseFromNativeMirrorIfEmpty(db, adapter, true);
+    expect(recovered).toBeNull();
   });
 
   it('does not overwrite non-empty IndexedDB and respects explicit clearNativeDatabaseMirror on reset', async () => {

@@ -419,7 +419,11 @@ export function detectLayerBOverlap(input: LayerBOverlapInput): LayerBOverlapRes
  * the asymmetric Peak/Dip frequency, gain, and Q bounds defined by `layerB.ts`.
  * Throws a clear Bahasa Melayu error on violation (used by backup/import validators).
  */
-export function validateLayerBFilterBounds(filter: LayerBFilter, label = 'Layer B'): void {
+export function validateLayerBFilterBounds(
+  filter: LayerBFilter,
+  label = 'Layer B',
+  source: 'draft' | 'session' = 'draft',
+): void {
   if (filter.type !== 'PK') {
     throw new Error(
       `Jenis penapis ${label} tidak sah ("${String(filter.type)}"): penapis Peak & Dip hanya membenarkan jenis PK.`,
@@ -435,10 +439,25 @@ export function validateLayerBFilterBounds(filter: LayerBFilter, label = 'Layer 
     );
   }
   const eps = 1e-6;
+  // Confirmed sessions persist scaleLayerBFilters() output, not the draft slider
+  // values, so a scaled magnitude may legitimately fall below the draft minimum.
+  // Accept only exact signed tenths that keep the filter's own direction, and
+  // require zero gain to be disabled. Everything else keeps strict draft bounds.
+  const scaledSessionGain =
+    source === 'session' &&
+    Math.abs(filter.gain) < 1 &&
+    Number.isInteger(Math.round(filter.gain * 10)) &&
+    Math.abs(filter.gain * 10 - Math.round(filter.gain * 10)) < eps &&
+    (filter.gain === 0
+      ? !filter.enabled
+      : filter.kind === 'peak'
+        ? filter.gain < 0
+        : filter.gain > 0);
   if (
-    !Number.isFinite(filter.gain) ||
-    filter.gain < bounds.minGain - eps ||
-    filter.gain > bounds.maxGain + eps
+    !scaledSessionGain &&
+    (!Number.isFinite(filter.gain) ||
+      filter.gain < bounds.minGain - eps ||
+      filter.gain > bounds.maxGain + eps)
   ) {
     throw new Error(
       `Gain ${label} (${filter.gain} dB) di luar julat sah bagi ${filter.kind} (${bounds.minGain} hingga ${bounds.maxGain} dB).`,

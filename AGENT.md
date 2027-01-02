@@ -39,8 +39,9 @@ Bijak Laras is a local-first, smartphone-first IEM preference-tuning app, availa
 1. Inspect latest main SHA, status, actual source and existing tests before editing. Reproduce bugs from evidence/logs; no speculative fixes or broad rewrites.
 2. Choose the relevant skills below. Use actual upstream source, exact paths/commit IDs and peer-reviewed/primary literature when researching; mark experiments and uncertainty. Research recommendations are not approval to implement.
 3. Implement the smallest justified change; preserve working behavior, backups, package ID and signing. Add regression coverage. Verify BM/EN parity, mobile layout and PWA/Android paths where affected.
-4. Run npm ci (clean install), npm run typecheck, npm test, npm run build and npm run build:android as appropriate. For Android verify cap sync, actual signed CI build and published Release when requested. Never label simulated/host results as on-device proof.
-5. Report changes, exact SHA, actual test counts, failures, limits and physical-device checks still needed. Do not claim implementation for proposed features. Avoid merging unrelated work; respect owner approval and no force-pushes.
+4. Run npm ci (clean install), npm run lint, npm run typecheck, npm test, npm run build and npm run build:android as appropriate. For Android verify cap sync, actual signed CI build and published Release when requested. Never label simulated/host results as on-device proof.
+5. When changing native reference tracks, test overlapping imports, same-name replacements, failed writes and reset ordering. Keep loop edits tied to the active import.
+6. Report changes, exact SHA, actual test counts, failures, limits and physical-device checks still needed. Do not claim implementation for proposed features. Avoid merging unrelated work; respect owner approval and no force-pushes.
 
 ## Repository skills
 

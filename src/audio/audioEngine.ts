@@ -382,19 +382,23 @@ export class BijakLarasAudioEngine {
    * inside a user gesture (satisfying browser autoplay policies).
    */
   public async ensureContext(): Promise<AudioContext> {
-    if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
-        await this.ctx.resume();
-      }
-      return this.ctx;
-    }
-
+    // An in-flight initialization must finish before the context is usable.
+    // initializeGraph() assigns `this.ctx` before the worklet and graph are wired, so a
+    // concurrent caller arriving mid-init would otherwise short-circuit on a half-built
+    // context and a follow-up play() could silently no-op.
     if (this.initPromise) {
       const ctx = await this.initPromise;
       if (ctx.state === 'suspended') {
         await ctx.resume();
       }
       return ctx;
+    }
+
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') {
+        await this.ctx.resume();
+      }
+      return this.ctx;
     }
 
     this.initPromise = this.initializeGraph();
@@ -1167,8 +1171,8 @@ export class BijakLarasAudioEngine {
         (f) => f.enabled && Math.abs(f.gain) > 1e-9,
       );
 
-      let branchATonalFilters: PEQFilter[] = [];
-      let branchALayerBFilters: PEQFilter[] = [];
+      let branchATonalFilters: PEQFilter[];
+      let branchALayerBFilters: PEQFilter[];
 
       if (this.auditionMode === 'raw') {
         branchATonalFilters = [];
@@ -1273,9 +1277,9 @@ export class BijakLarasAudioEngine {
       (f) => f.enabled && Math.abs(f.gain) > 1e-9,
     );
 
-    let branchATonalFilters: PEQFilter[] = [];
-    let branchALayerBFilters: PEQFilter[] = [];
-    let branchAPreampDb = 0;
+    let branchATonalFilters: PEQFilter[];
+    let branchALayerBFilters: PEQFilter[];
+    let branchAPreampDb: number;
 
     if (this.auditionMode === 'raw') {
       branchATonalFilters = [];

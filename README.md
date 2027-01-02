@@ -1,108 +1,114 @@
 # Bijak Laras
 
-**Neutralkan ke IEF Preference 2025, laras 3 kawalan ortogonal mengikut telinga, dapat Personal PEQ mesra perkakasan (5–10 band), dan bina profil bunyi peribadi merentas pelbagai IEM — terus dari telefon anda.**
+Laras bunyi IEM dengan muzik sendiri, semak resonans mengikut telinga dan eksport **Personal PEQ** mengikut had peranti. Aplikasi memproses muzik, data respons frekuensi (FR) dan profil secara tempatan.
 
 **Android:** [Muat turun APK rasmi terkini](https://github.com/ziyadizuhir-png/BijakLaras/releases/latest/download/BijakLaras.apk) · [Semua releases](https://github.com/ziyadizuhir-png/BijakLaras/releases)
 
 **Buka Terus (PWA):** [https://ziyadizuhir-png.github.io/BijakLaras/](https://ziyadizuhir-png.github.io/BijakLaras/)
 
-**Bijak Laras** (PWA & Android APK) ialah aplikasi penalaan IEM *local-first* berreka bentuk **Soundprint (*Quiet Precision*)** — tema gelap lembut **Space Graphite** yang direka untuk kegunaan satu tangan pada telefon pintar. Ia berjalan sebagai **Offline PWA** (GitHub Pages) dan **Android APK natif (Capacitor 8)**. Semua pemprosesan audio Cytomic TPT SVF / RBJ biquad, analisis spektrum FFT, pengiraan AutoEQ, dan penyimpanan profil dijalankan secara lokal pada peranti tanpa menghantar fail muzik atau data ke internet.
+## Pilih versi
 
----
+| Platform | Kod dan penerbitan |
+| --- | --- |
+| Android APK | [main](https://github.com/ziyadizuhir-png/BijakLaras/tree/main) · React dalam WebView Capacitor 8 · [GitHub Releases](https://github.com/ziyadizuhir-png/BijakLaras/releases) |
+| PWA v2.4 | [pwa](https://github.com/ziyadizuhir-png/BijakLaras/tree/pwa) · GitHub Pages · penerbitan manual |
 
-## Platform dan hala tuju
+Panduan ini mengikut kod Android di `main`. Semak [keluaran rasmi terkini](https://github.com/ziyadizuhir-png/BijakLaras/releases/latest) untuk versi APK yang diterbitkan. Ciri Android mungkin berbeza daripada PWA. [Workflow Pages](.github/workflows/deploy.yml) dijalankan secara manual dari `main` dan mengambil kod `pwa`.
 
-| Platform | Branch | Penerbitan |
-| --- | --- | --- |
-| Android APK (fokus pembangunan) | [main](https://github.com/ziyadizuhir-png/BijakLaras/tree/main) | GitHub Releases, binaan rasmi bertandatangan |
-| PWA (versi v2.4 dikekalkan) | [pwa](https://github.com/ziyadizuhir-png/BijakLaras/tree/pwa) | GitHub Pages, penerbitan manual daripada kod branch pwa |
+## Semakan sebelum kemas kini
 
-PWA kekal pada URL asal. Perubahan APK tidak diterbitkan secara automatik ke PWA. Apabila mahu mengeluarkan versi web, kemas kini branch `pwa`, kemudian jalankan workflow **Deploy Bijak Laras to GitHub Pages** secara manual dari branch `main`; proses tersebut mengambil kod `pwa` secara eksplisit. Perubahan khusus Android tidak perlu dibawa ke PWA. Sandaran JSON dan identiti APK asal dikekalkan.
+Simpan sandaran JSON sebelum mengemas kini aplikasi. Semak semula trim pendengaran selepas menggabungkan sandaran. Untuk pratetap shelf yang diimport, semak preamp dan had Q pada pemain destinasi. Kekalkan kelantangan rendah semasa menyemak saluran kiri dan kanan.
 
----
+Apabila dua lagu mempunyai nama fail yang sama, aplikasi menyimpan trek rujukan mengikut turutan import. Jika storan penuh atau import gagal, salinan lama mungkin masih digunakan pada pelancaran seterusnya. Elakkan menutup aplikasi secara paksa ketika menyimpan perubahan.
 
-## Mengapa Bijak Laras?
+## Dari import hingga eksport
 
-Kebanyakan alat EQ terus memaksa IEM anda mengikut satu graf sasaran generik atau membiarkan anda melaras terlalu banyak slider bertindih di atas *stock tuning* yang sangat berbeza. **Bijak Laras** membalikkan proses ini:
+### 1. Tambah IEM
 
-1. Semua IEM disamakan dahulu ke asas **IEF Preference 2025** (diasingkan secara ketat bagi rig **B&K 5128** dan **IEC-711**) dengan penjajaran **Midband Median (`200–3,000 Hz`)** supaya titik mula terus sedap didengar, konsisten, dan jimat *headroom*.
-2. Anda melaras mengikut telinga menggunakan **3 kawalan utama sahaja** (tanpa graf atau angka dB yang mempengaruhi persepsi).
-3. Sistem memisahkan **citarasa umum (`Layer A`)** daripada **pembetulan *Peak & Dip* khusus IEM (`Layer B`)**, sambil tetap menjana **Personal PEQ siap guna** yang diselaraskan dengan had perkakasan anda (`Standard 10-Band`, `Protocol Micro 8`, `TWS 5-Band PK`, atau profil tersuai).
+Import satu fail FR atau dua fail L/R dalam format TXT atau CSV. Gunakan **titik perpuluhan**, contohnya `63.2,80.5` untuk 63.2 Hz dan 80.5 dB. Jika import menolak baris seperti `63,2;80,5`, eksport semula dengan titik perpuluhan. Kekalkan pemisah antara lajur.
 
----
+Pilih rig yang digunakan semasa pengukuran. **B&K 5128** dan **IEC-711** mempunyai [rujukan IEF Preference 2025](src/dsp/targets/registry.ts) berasingan. Rig lain memerlukan rujukan yang sepadan. Sesi lama JM-1 kekal berasingan daripada profil IEF.
 
-## Aliran Kerja Utama
+**Layer 0** membetulkan respons IEM terhadap rujukan. [AutoEQ](src/dsp/autoeq.ts) menggunakan grid 48 titik setiap oktaf dan penjajaran median 200–3,000 Hz. Pembetulan penuh beralih kepada padanan lebih konservatif antara 5 dan 5.5 kHz. Pemberat pembetulan peranti jatuh ke sifar pada 10 kHz. Kawalan manual masih boleh mempengaruhi treble di atasnya.
 
-### 1. Samakan Secara Senyap (`Asas IEF 2025` & Purata `L + R`)
-- Import **1 fail** atau **2 fail (`L + R`)** data *Frequency Response* (`.txt` / `.csv` daripada Squiglink, REW, atau AutoEq) beserta label rig pengukuran (`B&K 5128`, `IEC-711`, atau `Lain-lain`) yang diasingkan sepenuhnya.
-- Apabila 2 fail dipilih, aplikasi menyelaraskan paras median `300–3,000 Hz`, mempuratakan L + R dalam domain dB, dan mengeluarkan **amaran ketidakseimbangan saluran** jika perbezaan melebihi **`2.5 dB`** di bawah `4 kHz`.
-- Di belakang tabir, aplikasi memadankan respons ke sasaran **IEF Preference 2025** pada grid **48 PPO** menggunakan enjin **RBJ Biquad** dengan penjajaran **Midband Median (`200–3,000 Hz`)**, penalaan penuh di bawah **5 kHz**, zon peralihan **5–5.5 kHz**, dan *weight taper* licin sehingga **10 kHz** (`0` di atas 10 kHz).
+### 2. Laras dengan muzik
 
-### 2. Laras 3 Kawalan Ortogonal — Telinga Dahulu, Mata Kemudian
-Mainkan fail muzik lokal (FLAC, WAV, MP3) terus dalam aplikasi bersama **Smart Loop** (analisis FFT lokal melalui Web Worker dengan penapis sebaran spektrum & modulasi vokal anti-sine tulen untuk memilih segmen bass/vokal/treble yang tepat). Tanpa graf FR dan tanpa angka dB di skrin utama, laras hanya 3 kawalan dengan pertindihan terhad (Hibrid C) dengan butang *reset* per-slider:
-- **Bass** (*Ringan · Neutral · Padat*) — `LSC 85 Hz`, `Q 0.707` (`-6.0` hingga `+5.0 dB`) untuk kawalan sub-bass dan *kick punch* yang bersih tanpa mengorek *lower-mids* (`150–400 Hz`)
-- **Vokal** (*Santai · Neutral · Dekat*) — `PK 2000 Hz`, `Q 0.8` (`-3.5` hingga `+3.5 dB`) untuk kehadiran vokal semula jadi dengan peralihan sekata ke *treble*
-- **Treble** (*Lembut · Neutral · Cerah*) — `HSC 4800 Hz`, `Q 0.707` (`-5.0` hingga `+6.0 dB`) untuk liputan penuh *lower-treble* hingga *air* tanpa *dead zone* `4.5–8 kHz` dan hampir sifar *bleed* pada vokal (`+0.09 dB` @ 2 kHz)
+Pilih sehingga tiga fail muzik untuk sesi semasa. Buka **Lagu dimuatkan** untuk melihat ranking Smart Loop mengikut kategori. *Full* memilih petikan seimbang. Untuk mendengar keseluruhan trek, pilih lagu penuh. Seret untuk melihat kedudukan dan lepaskan untuk berpindah ke titik itu.
 
-**Enjin Audio Cytomic TPT SVF & Kawalan Volume Konsisten:**
-- **AudioWorklet Cytomic TPT SVF (`Float64Array`):** Direka untuk padanan respons dengan RBJ Bilinear (rujuk ujian numerik) untuk kesemua `PK`/`LSC`/`HSC` (*custom Q*) sambil kekal pasif dan bebas bunyi *click/zipper* semasa melaras slider secara langsung.
-- **Master Volume Slider (Enjin Sahaja):** Pelaras logaritma (`-40 dB` hingga `0 dB`) dengan **Track Loudness Trim** (`-14 dBFS RMS`) dan simpanan `listeningTrimDb` per-IEM. Nilai volume ini **tidak pernah dimasukkan** ke dalam DSP, `Auto-Preamp`, `My Sound`, atau fail eksport.
+**Layer A** menyimpan tiga kawalan Hibrid C.
+
+| Kawalan | Penapis | Q | Julat gain |
+| --- | --- | ---: | ---: |
+| Bass | Low shelf 85 Hz | 0.707 | −6 hingga +5 dB |
+| Vokal | Peak 2 kHz | 0.8 | ±3.5 dB |
+| Treble | High shelf 4.8 kHz | 0.707 | −5 hingga +6 dB |
+
+Blind A/B dan ABX ialah semakan pilihan. Padanan kelantangan menggunakan Auto semasa ujian dan kembali kepada tetapan sebelumnya selepas tamat, langkau atau tutup helaian. Trim manual dikekalkan. Volume, trim pendengaran dan padanan kelantangan tidak masuk ke dalam PEQ atau My Sound.
 
 ### 3. Semak Peak & Dip (Post-EQ — Smartphone-First)
-Helaian **Peak & Dip** direka untuk kegunaan satu tangan tanpa *scroll* ulang-alik:
+**Layer B** menyimpan pembetulan setempat selepas EQ. Mulakan dengan volume rendah. Jika talaan asas berubah, semak semula penapis yang ditanda lapuk sebelum menambah pembetulan lain.
+
 - **Sticky Top Dock:** *Frequency Scrubber* (`4–12 kHz` lalai atau `20–16 kHz`), paparan Hz, butang pantas `Main Nada` / `Henti`, `Auto-Sweep`, dan `Jiran A·B·C` sentiasa melekat di bahagian atas.
 - **Suis 2-Mod (`1. Cari & Tanda` / `2. Laras Halus`):** Penandaan 3-titik (`Mula · Puncak · Tamat`) dengan anggaran `Q` RBJ digital, butang `Potong Peak` (utama) dan `Isi Dip` (konservatif), serta ruang `Laras Halus` untuk `Uji Local Sweep`, `Filter ON/OFF`, `Gain`, `Q`, `Fc`, dan kawalan kekuatan global `0–100%`.
 - **Pengesahan *Re-Seat* 1-Ketik (Pilihan):** Menandakan penapis puncak `6–14 kHz` sebagai `Re-Seat ✓` selepas pengguna mencabut dan memasang semula IEM bagi membezakan resonans sebenar daripada kesan kedalaman sisipan.
 - **Analisa Pertindihan Gabungan (`Layer 0 + A + B`) & Stale Detection:** Mengesan pertindihan merentas keseluruhan bandwidth `-3 dB`, *cumulative boost*, *excessive cut*, dan pembatalan penapis berlawanan arah tanpa memadam penapis secara automatik.
 
-### 4. Personal PEQ Mesra Perkakasan & Eksport Pelbagai Format
-- **Pratonton & Eksport Selari:** Audio pratonton, preamp, metrik ralat (`RMSE`, `Weighted RMSE`, `Max Error`, `Local Resonance Error`), dan fail eksport sentiasa menggunakan hasil konsolidasi serta had perkakasan yang sama.
-- **Profil Perkakasan Fleksibel (Disimpan Automatik):**
-  - **`Standard 10-Band`** — 10 band `PK + Shelf` (sesuai untuk AutoEq, Wavelet, Poweramp, dan Moondrop Pudding 10-band).
-  - **`Protocol Micro 8`** — 8 band `PK + Shelf`, `-10..+10 dB`, `Q 0.1–10`, dengan **preamp integer 1 dB** (dibundarkan ke bawah secara selamat) sedia untuk USB DAC **CrinEar Protocol Micro** melalui import fail dalam **Contour** di Android.
-  - **`TWS 5-Band PK`** — 5 band `PK Sahaja` dengan Adaptive Band Allocation automatik.
-  - **`Tersuai`** — kawalan berasingan bagi bilangan band (`1–10`), `PK Sahaja` vs `PK + Shelf`, **Langkah Preamp (`0.1 dB` / `1 dB DAC`)**, Gain Minimum/Maksimum berasingan, serta Q Minimum/Maksimum berasingan.
-- **Hybrid + Adaptive Band Allocation (`cd-rbj-v1.2`) & Kuantisasi Perkakasan:** Mengekalkan laluan pantas Hybrid pada 8–10 band, mengaktifkan Adaptive Band Allocation secara automatik pada perkakasan kekangan (`<= 6 band`), dan menyokong kuantisasi langkah perkakasan (`quantizePEQForHardware`).
-- **3 Mod & 4 Cara Eksport:** `Penuh` | `Laras` | `Peak/Dip` → **Salin PEQ**, **AutoEq `.txt`**, **Wavelet 127-band GraphicEQ `.txt`**, dan **Poweramp Equalizer `.json`**.
+### 4. Dengar PEQ sebelum mengeksport
 
-### 5. Ujian Buta A/B (Pilihan) & Enjin Statistik `My Sound`
-- **Blind A/B Bebas Penalti (Bukan Wajib):** Ujian buta A/B berfungsi sebagai pengesahan pendengaran pilihan tanpa mengenakan penalti pemberat terhadap sesi biasa. Menyokong 5 pusingan berimbangan & rawak + **1 catch trial**, potongan Smart Loop automatik, tempoh dengar minimum **3.0 saat** per slot, pilihan **Tiada Beza**, serta padanan kelantangan `Auto` (K-Weighting) diwajibkan sepanjang Blind A/B dan ABX. Tetapan pengguna (`Auto` / `Off` / `Manual`) dipulihkan selepas selesai, langkau atau tutup sheet; trim manual dikekalkan.
-- **Enjin Statistik `My Sound` (Coverage-Aware):** Menggunakan **Huber Robust Averaging**, **Effective Sample Size ($N_{\text{eff}}$)**, **Unbiased Weighted Standard Deviation (Bessel)**, **Coverage-Aware Confidence Band** (tidak pernah melaporkan keyakinan tinggi di luar julat pengukuran sebenar `minMeasuredHz..maxMeasuredHz`), **Leave-One-Out Cross-Validation (LOOCV)**, **Circular Learning Protection**, dan deduplikasi peringkat IEM (mengasingkan `Layer B` daripada statistik tonal, mengecualikan sesi legasi JM-1, dan `listeningTrimDb` sepenuhnya).
+**Enjin Penuh** memainkan lapisan EQ aktif. **Pratonton PEQ** memainkan penapis yang telah dipadankan mengikut had perkakasan. Kedua-duanya boleh kedengaran sama apabila ralat padanan kecil. Pilih pratonton untuk menyemak hasil yang hendak dipindahkan ke peranti.
 
-### 6. Keupayaan Natif Android (Capacitor 8)
-Apabila dibina sebagai aplikasi Android (tanpa menjejaskan Web/PWA):
-- **Android `AudioGuard` (API 33+ Active Route & Focus Guard):** Plugin natif Bijak Laras (`ACTION_AUDIO_BECOMING_NOISY`, `AudioDeviceCallback`, `AudioManager.getAudioDevicesForAttributes(USAGE_MEDIA)` pada Android 13+, dan `AudioFocusRequest` dengan *sequence guard*) yang menghalang main balik/sweep jika fokus ditolak, menghentikan nada *sweep* serta menjeda muzik apabila DAC/kabel tercabut, dan melaporkan laluan output yang dikesan (`USB DAC` / `3.5mm Wired` / `Bluetooth` / `Speaker`).
-- **Trek Rujukan Kekal Tanpa Lonjakan RAM:** Penulisan bercebisan `1.5 MB` dan pembacaan melalui `Capacitor.convertFileSrc()` (tanpa membina satu rentetan Base64 penuh semasa bacaan) untuk fail FLAC/WAV besar, bersama cermin pemulihan automatik (`Directory.Data`) bagi pangkalan data IEM & sesi.
-- **Integrasi Sistem:** `KeepAwake` semasa *sweep* aktif, maklum balas **Haptics** lembut, `StatusBar` gelap Space Graphite, dan eksport terus ke **Downloads/BijakLaras** pada Android 10 ke atas. Android terdahulu menggunakan pemilih lokasi simpan. PWA menggunakan muat turun pelayar.
+Kaedah padanan menentukan apa yang cuba dicapai oleh penapis.
 
----
+- **Joint Fit** membina [sasaran akhir](src/dsp/intended.ts) daripada pembetulan peranti, cita rasa dan Peak/Dip aktif. RMSE merujuk kepada sasaran itu.
+- **Padanan enjin** cuba meniru respons enjin bagi mod pilihan. Aplikasi boleh kembali kepada laluan ini jika Joint Fit tidak sesuai, contohnya apabila sasaran awal sesi My Sound lama tiada. Semak kaedah yang tertera sebelum membandingkan ralat.
 
-## Seni Bina Ringkas
+[Consolidator](src/dsp/consolidator.ts) menggunakan `cd-rbj-v1.11`. Pilih profil berdasarkan keupayaan pemain atau DAC.
 
-| Komponen | Teknologi |
-| :--- | :--- |
-| **Antaramuka** | Vite + React 19 + TypeScript (Strict) + Tailwind CSS 4 (*Soundprint / Quiet Precision*) |
-| **Enjin DSP** | Pure TypeScript (`48 PPO`, RBJ Biquad, Midband Median AutoEQ, L/R Averager, Hybrid + Adaptive Consolidator `cd-rbj-v1.2`, ITU-R BS.1770-4 K-Weighting, Coverage-Aware Huber + LOOCV My Sound) |
-| **Enjin Audio** | Web Audio API + AudioWorklet **Cytomic TPT SVF (`Float64Array`)**, Shared Post-EQ Bus, Track Loudness Trim, Log Master Volume, Limiter, Smart Loop Web Worker (Anti-Sine Vocal Guard) |
-| **Storan & Natif** | IndexedDB (`Dexie.js`) + Capacitor 8 Android Shell (`AudioGuard` API 33+, Zero-Base64 Streaming Reference Track, Filesystem Mirror, Downloads, Haptics, KeepAwake, StatusBar) |
-| **Ujian Unit** | Vitest (ujian automatik meliputi DSP, TPT SVF, Audio, DB/Backup, Native Mirror, MVIP Audit Regressions, dan i18n `ms`/`en`) |
+| Profil | Band | Jenis | Gain (dB) | Q | Langkah preamp |
+| --- | ---: | --- | --- | --- | --- |
+| Standard | 10 | PK + shelf | −12 hingga +10 | 0.35–10 | 0.1 dB |
+| Protocol Micro | 8 | PK + shelf | −10 hingga +10 | 0.1–10 | 1 dB |
+| TWS | 5 | PK sahaja | −12 hingga +12 | 0.5–8 | 0.1 dB |
+| Tersuai | 1–10 | Pilihan pengguna | Boleh ditetapkan | Boleh ditetapkan | 0.1 atau 1 dB |
 
----
+Jika peranti hanya menyokong peaking, pilih **Padan semula dengan PK sahaja**. Semak baki slot selepas Peak/Dip dan bandingkan ralat mengikut bilangan band. Pastikan preamp turut digunakan pada pemain destinasi.
 
-## Pembangunan & Ujian Lokal
+Pilih **Penuh**, **Laras Sahaja** atau **Peak/Dip Sahaja** mengikut pembetulan yang diperlukan. Salin PEQ atau eksport AutoEq TXT, Wavelet GraphicEQ 127 band atau Poweramp Equalizer JSON. Android 10 ke atas menyimpan fail dalam `Downloads/BijakLaras`. Android terdahulu membuka pemilih lokasi.
+
+### 5. Bina My Sound
+
+[My Sound](src/dsp/mysound.ts) menggabungkan sesi mengikut rig, liputan pengukuran dan IEM berbeza. Simpanan berulang untuk IEM yang sama tidak menambah bilangan IEM bebas.
+
+| Paparan | Cara membacanya |
+| --- | --- |
+| Raw | Anggaran cita rasa sebelum pelicinan. |
+| Smooth | Sasaran eksport yang dilicinkan, termasuk potongan peak berulang yang layak. |
+| Realized | Anggaran FR selepas Layer 0 dan A, termasuk baki ralat padanan peranti. |
+
+Sesi yang bermula dengan My Sound menyimpan sasaran awal, asas dan komponen resonans dalam `startingTarget`. Sesi lama tanpa salinan yang sepadan tidak menyumbang kepada anggaran cita rasa baharu. Menerima sasaran sedia ada tanpa perubahan bermakna tidak mengesahkan sasaran itu semula.
+
+**Personal Resonance** mengumpulkan tanda sejenis dalam 1/6 oktaf pada sekurang-kurangnya dua IEM berlainan. Dip kekal setempat. Untuk memindahkan potongan peak melalui AutoEQ, sekurang-kurangnya dua IEM bebas perlu menyokongnya. Jika hujung atas kumpulan mencapai 6 kHz, dua IEM mesti mempunyai pengesahan Re-Seat. Potongan tempatan yang bertindih boleh menghalang pemindahan berganda. Oleh itu, sasaran Smooth dan sasaran AutoEQ untuk IEM baharu boleh berbeza.
+
+## Diagnostik dan pembangunan
+
+Semakan digital boleh membandingkan respons stereo dan preamp dengan jangkaan. Bezakan semakan fail, render dalaman dan respons digital yang diimport daripada pemain luar. Keputusan ini tidak mengukur SPL di telinga. Saiz cache petikan audio juga tidak mewakili jumlah RAM Android.
+
+- **Antara muka** — React 19, TypeScript, Vite dan Tailwind CSS 4. [App store](src/store/appStore.tsx) menyelaras sesi, talaan dan main balik.
+- **Audio** — [Web Audio](src/audio/audioEngine.ts), [AudioWorklet Cytomic TPT SVF](src/audio/rbjEqWorklet.ts), laluan IIR dan Smart Loop Worker. [AudioGuard](src/native/audioGuard.ts) menyelaras fokus dan perubahan output Android.
+- **Data** — [Dexie dan IndexedDB](src/db/database.ts), sandaran JSON dan [salinan pemulihan Android](src/native/storageMirror.ts). Eksport sandaran sebelum berpindah antara pemasangan.
 
 ```bash
 npm ci
+npm run lint
 npm run typecheck
 npm test
-
-# Bina Web PWA pada branch pwa (penerbitan manual)
 npm run build
-
-# Bina & segerakkan projek Android (Capacitor 8)
-npm run cap:sync
-npm run cap:android
+npm run build:android
 ```
+
+`npm run lint` menjalankan ESLint (konfigurasi rata dalam `eslint.config.js`) dengan peraturan TypeScript, React Hooks dan React Refresh. Peraturan menumpu kepada ketepatan — `rules-of-hooks`, `exhaustive-deps`, pemboleh ubah tidak digunakan dan `no-explicit-any` — tanpa peraturan gaya, supaya kod sedia ada tidak ditulis semula. Fail ujian dikecualikan daripada `no-explicit-any` kerana ujian sandaran sengaja membina bentuk data yang salah untuk membuktikan penghurai menolaknya.
+
+`build:android` membina aset web untuk Android. Jalankan `npm run cap:sync` untuk membina aset dan menyegerakkan projek, kemudian `npm run cap:android` untuk membuka Android Studio. [Workflow Android](.github/workflows/android-apk.yml) membina APK dan menyemak identiti pakej serta sijil.
 
 ### Muat Turun Android APK
 
@@ -133,19 +139,6 @@ Buka **Settings → Diagnostics → Bug log**. Eksport fail JSON atau salin log 
 ---
 
 ## Amaran Keselamatan Pendengaran & Lesen
-Sentiasa mulakan ujian *sweep* atau *warble* pada paras kelantangan rendah. Aplikasi mengehadkan isyarat ujian secara perisian (`-28 dBFS RMS` + *hard limiter*), namun paras bunyi fizikal tetap bergantung pada DAC/amp, sensitiviti IEM, dan tetapan kelantangan sistem anda.
+Sentiasa mulakan ujian *sweep* atau *warble* pada paras kelantangan rendah. Aplikasi mengehadkan isyarat ujian secara perisian (had digital dan limiter), namun paras bunyi fizikal tetap bergantung pada DAC/amp, sensitiviti IEM, dan tetapan kelantangan sistem anda.
 
-Dilesenkan di bawah [MIT License](./LICENSE).
-
-### Smart Loop dan My Sound
-
-Pilih hingga tiga fail serentak. Set berbilang lagu kekal dalam sesi semasa. Buka **Lagu dimuatkan** untuk nama dan ranking setiap kategori. Full ialah petikan seimbang. Lagu penuh dan anjakan manual boleh membaca semula fail. Seret untuk pratonton kedudukan dalam loop dan lepaskan untuk seek sekali.
-
-- **Smooth** ialah sasaran eksport 48 PPO. AutoEQ menggunakan pelicinan sama dengan pemberat berasingan untuk tona dan resonans. **Raw** memaparkan preference sebelum smoothing. **Realized** mengekalkan anggaran respons selepas Layer 0 dan A. Jalur ±σ untuk Raw dan Smooth menunjukkan variasi tonal sebelum potongan peak dan pelicinan. Realized menunjukkan variasi respons IEM.
-- Bagi sesi IEF, gunakan respons Layer A relatif kepada 1 kHz. Sesi bermula daripada My Sound tiada salinan lengkap sasaran permulaan dalam backup. Gunakan anggaran respons Layer 0 bersama FR asal dan kurangkan sumbangannya antara 8 dan 10 kHz. Gaussian pada delta beralih daripada 1/6 ke 1/3, 1/2 dan 1 oktaf. Ini parameter eksperimen.
-- **Personal Resonance** menyenaraikan peak atau dip aktif sejenis dalam 1/6 oktaf pada sekurang-kurangnya dua IEM berbeza dalam rig sama. Smooth dan eksport memasukkan purata potongan peak berulang, termasuk yang sementara. Dip kekal setempat. Semasa refit, peak aktif bertindih dikecualikan daripada sasaran AutoEQ untuk mengelakkan potongan berganda.
-- Diagnostik mengukur masa decode, analisis, persediaan dan penukaran dalam aplikasi. Saiz cache mengira PCM dan spektrum petikan sahaja. Masa ke output fizikal dan jumlah RAM Android tidak diukur.
-
-- **AutoEQ** memerlukan dua IEM bebas yang sepadan. Pada 6 kHz ke atas, kedua-duanya mesti disahkan melalui Re-Seat. Edit frekuensi, gain atau Q membatalkan pengesahan tersebut. Sesi yang hanya menerima My Sound tanpa pelarasan bermakna tidak mengesahkan dirinya sendiri.
-- **Pemberat eksperimen** untuk 2 / 3+ IEM ialah 60% / 100% bagi peak disahkan, atau 25% / 60% bagi peak sementara di bawah 6 kHz. Darabkan dengan bahagian IEM yang menyokong peak dalam kalangan IEM yang meliputi julatnya. Selepas dua pengesahan, hanya potongan disahkan digunakan untuk AutoEQ. Ini bukan kebarangkalian klinikal.
-- **Eksport Android** disimpan dalam Downloads/BijakLaras pada Android 10 ke atas. Versi lebih lama membuka pemilih lokasi. Jika berpindah daripada APK beta, eksport sandaran JSON dahulu dan pulihkan dalam aplikasi stabil yang dipasang berasingan.
+Dilesenkan di bawah [MIT License](./LICENSE). Lihat [notis pihak ketiga](THIRD_PARTY_NOTICES.md).
