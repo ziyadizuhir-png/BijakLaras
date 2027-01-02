@@ -160,3 +160,6 @@ After #20, 471/471, typecheck, PWA, Android web build and cap sync passed. Brows
 
 ## Patch 9.4 — ChatGPT
 478/478 tests in 76 files; clean npm ci, typecheck, PWA and Android build/cap sync passed. Full and production npm audit both zero. Scoped glob override verified with all 16 precache entries and payload bytes unchanged. See STAGE-9.4-SECURITY.md. Next 9.5 performance. Check PR and squash SHA on origin before continuing. Keep main pending owner approval.
+
+## Patch 9.5 — ChatGPT (performance, FINAL)
+Code-split the three bottom sheets into lazy chunks; entry 849.73 -> 755.35 kB (gzip 255.41 -> 233.85 kB), DCL 630.5 -> 591 ms, FCP 758 -> 678 ms, no first-open or first-switch regression. 478/478 tests, typecheck, PWA build, cap:sync, npm audit 0. Offline precache 20 entries incl. all three sheet chunks (verified offline). PR #24 merged at ecdd10b. STOP after Patch 9.5 — no further work. See harness/9.5/MEASUREMENTS-AFTER.md.

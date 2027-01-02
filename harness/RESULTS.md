@@ -242,3 +242,13 @@ After #20, 471/471, typecheck, PWA, Android web build and cap sync passed. Brows
 
 ## Patch 9.4 — ChatGPT
 478/478 tests in 76 files; clean npm ci, typecheck, PWA and Android build/cap sync passed. Full and production npm audit both zero. Scoped glob override verified with all 16 precache entries and payload bytes unchanged. See STAGE-9.4-SECURITY.md. Next 9.5 performance. Check PR and squash SHA on origin before continuing. Keep main pending owner approval.
+
+## Patch 9.5 — ChatGPT (performance, FINAL)
+
+- Code-split the three bottom sheets (ConfirmPreview, Peak and Dip, Settings) into lazy chunks, always-mounted. Product change is `src/App.tsx` only (25 lines).
+- Before/after (this host, medians, cache disabled / SW blocked): entry 849.73 -> 755.35 kB (gzip 255.41 -> 233.85 kB); DCL 630.5 -> 591 ms; FCP 758 -> 678 ms; first sheet open 288.3 -> 36.5 ms (no regression); first tab switch 36.6 -> 25.6 ms (no regression).
+- Gates: 478/478 tests (76 files), typecheck, PWA build (20 precache entries), cap:sync, npm audit 0 (prod and full).
+- Offline verified: app hydrates and Settings opens from precache with network forced offline.
+- Rejected (measured): gating sheets to mount only when open (~340 ms first open), splitting the two screens (~330 ms first switch).
+- PR #24 merged into maintenance/harness-v1 at ecdd10b46a0fcbd241a6b5f194788ededf787943. Final PR #18 (into main) now points at this head.
+- STOP after Patch 9.5. Full record: harness/9.5/MEASUREMENTS-AFTER.md.
