@@ -217,6 +217,9 @@ export function computeFilterChainAutoPreamp(
   }
 
   // Include Nyquist for shelves and use the same center clamp as the renderer.
+  // At DC only low shelves contribute. Avoid coefficient cancellation near unity.
+  const dc = active.reduce((sum, f) => sum + (f.type === 'LSC' ? f.gain : 0), 0);
+  maxPeak = Math.max(maxPeak, dc);
   const centerFreqs: number[] = [nyquist];
   for (let i = 0; i < active.length; i++) {
     const fc = active[i]!.fc;
@@ -239,8 +242,7 @@ export function computeFilterChainAutoPreamp(
     for (const hz of [1, 2, 5, 10, 15, nyquist * 0.9, nyquist * 0.95, nyquist * 0.98, nyquist * 0.999]) {
       centerFreqs.push(hz);
     }
-    const q = Math.max(band.q, 1e-4);
-    if (q <= 1) continue;
+    if (band.q <= 1) continue;
     const realizedFc = realizedCenterFrequency(band.fc, sampleRate);
     const lo = Math.max(realizedFc / 2, 1);
     const hi = nyquist;
@@ -251,6 +253,13 @@ export function computeFilterChainAutoPreamp(
       centerFreqs.push(lo * Math.pow(ratio, k));
     }
 
+  }
+
+  // Overlapping bands can move the combined peak away from every centre.
+  // A single PK already has its exact centre sampled above. A shelf can
+  // overshoot as soon as Q exceeds 1/sqrt(2), even below the sweep threshold.
+  for (const band of active) {
+    if (band.type === 'PK' ? active.length === 1 : band.q <= Math.SQRT1_2) continue;
     // Near Nyquist the shelf lobe can be narrower than even the extra log sweep.
     // The denominator's complex pole angle locates the resonance (not the half-gain
     // center), and its distance from the unit circle sets the local frequency scale.

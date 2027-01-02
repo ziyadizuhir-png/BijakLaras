@@ -234,3 +234,6 @@ Still open: I-003 (entry-bundle split) — no measured start-up evidence, deferr
 - **S7-02 FIXED:** Selecting one sweep channel could raise its digital level by approximately 3 dB for a mono oscillator or 6 dB for correlated stereo noise. Independent channel gains retain the previous Both level for sine, warble and noise. Mocked Web Audio graph tests verify routing; actual device levels are unverified.
 - **S7-03 FIXED:** A PWA update could activate while an already-started debounced IndexedDB write was unresolved. Timer and explicit flush now share a barrier. Four store-level cases verify rejection blocks activation and retry persists the latest draft or trim.
 - **S6-04 carried forward:** Existing audit evidence: zero production findings; two critical and five moderate in development tooling. No dependency or lockfile changes in Stage 7.
+
+### 9.1 — S6-02 follow-up
+Fixed the two overlapping-filter cases from STAGE-9-RESEARCH.md. At 32 kHz, varying first type PK/LSC/HSC and Q 0.8/1/2/8/10, second PK Q10 at 15840−4i Hz (i=0..23), both +10 dB, the 360-case 0.4 Hz scan had worst residual −0.5000 dB after refinement. This finite sweep does not bound arbitrary cascades or time-domain peaks. Additional cost up to 51 cascade samples per eligible band.
