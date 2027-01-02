@@ -2,16 +2,18 @@
 
 Base: `6cea7a3d887182157aedeee28038d7e1c12e2947`.
 
-## 10.1 — DSP regression
+## 10.1 — DSP regression (**PASS — Host Automated**)
 
 This subpatch did not change production DSP, routing or gain.
 
-- `npm test -- markerRegression`: the regression matrix covers 120 synthetic half-gain fixtures across 44.1, 48, 88.2 and 96 kHz. The test compares edge positions against independent response math and requires the same acceptance and accepted Q in either mark direction. It does not require subjective marks to invert the filter exactly.
-- The local replay of the [marker and cascade controls](BASELINE.md#marker-and-cascade-extension) reported maximum edge error `5.4569682106375694e-12 Hz`. All 28 cascade probes ran as diagnostics, not pass/fail gates.
-- Both replays of the [96-case matrix](BASELINE.md#reproduction-recipe) agreed exactly on reported non-timing values. Actual strategies per pass: 24 adaptive, 40 joint, 32 hybrid.
-- `npm run typecheck` passed. Full `npm test`: 605 passed across 79 files, including the new matrix. A focused run covering the matrix, routing, focus, sweep and headroom passed 180 tests across 10 files.
+- **120 marker fixtures + sensitivity/rejection (`src/dsp/__tests__/markerRegression.test.ts`):** All 120 half-gain fixtures across 44.1, 48, 88.2 and 96 kHz passed (max edge error `5.4569682106375694e-12 Hz`, threshold `< 1e-5 Hz`), with identical forward/reverse direction decisions and accepted Q. Explicit 8 kHz sensitivity controls report raw Q, applied Q, and clamping separately (`7600/8400` → `8.258` / `8.3`, `7500/8500` → `6.601` / `6.6`, `7700/8300` → `11.018` / `10.0` clamped). All 10 invalid/rejection controls reject symmetrically in both directions.
+- **28 automated cascade controls (`src/dsp/__tests__/cascadeControls.test.ts`):** All 28 pairs (4 rates × 7 ordered pairs: `stack`, `cancel`, `adjacent`, `broadStack`, `narrowStack`, `deepDip`, `mixed`) passed Schur-Cohn pole stability, independent `referenceDb` vs `cascadeMagnitudeDb` parity (max diff `1.91e-12 dB`, threshold `< 1e-9 dB`), preamp ceiling protection, overlap/cancellation classification, manual Layer B `-18 dB` bound rejection, and TXT/Poweramp round-trip parity (max `1.91e-12 dB`, threshold `< 1e-4 dB`).
+  - *Observed numerical note (safe, unchanged):* On non-boosting pairs `cancel` (all 4 rates), `adjacent` (48/96 kHz), and `deepDip` (88.2/96 kHz), 1-ULP IEEE-754 Nyquist noise (`~4.8e-16` to `9.6e-16 dB`) conservatively triggers `-0.5 dB` preamp attenuation via `maxPeak <= 0`.
+- **Layer 0/A/B separation & edge controls (`src/dsp/__tests__/dspAcceptanceMatrix.test.ts`):** Verified flat/identity (0 bands, 0 dB preamp), exact biquad inverse (`< 1e-11 dB` across 20–20,000 Hz), midband `PK(1000, +4 dB, Q=2)` (relative `1 kHz - 200 Hz` delta cancelled, `fitAutoEQ` passband `<= 5 kHz` spread `< 0.15 dB`, Joint Fit matches `buildIntendedTarget` with `rmseDb < 0.08`, `maxErrorDb < 0.15`, independent `referenceDb` max error `< 0.15 dB`), zero-median `PK(100, +4 dB, Q=2)` full-band inverse (`max - min < 0.15 dB` for both `fitAutoEQ` and Joint Fit), `tasteOnly`/`sweepOnly`/routing snapshot separation (zero duplicate neutral or local rack), adjacent `peakAudit` incremental drop, bandwidth-aware stale detection, `reSeatVerified` invalidation on parameter edits, sparse/truncated coverage (zero extrapolation correction; `low` My Sound confidence outside measured bounds), and wrong-rig fallback (`allocationStrategy !== 'joint'`).
+- **96-case hardware-fit double replay (`src/dsp/__tests__/dspAcceptanceMatrix.test.ts`):** Replayed all 96 cases twice with cleared cache. Pass 1 and Pass 2 agreed identically on filters, strategy, and metrics (`<= 1e-6 dB`). Strategies per pass: `40 joint`, `32 hybrid`, `24 adaptive`. Joint Fit independence from Layer 0 verified on `40/40` successful Joint fits (identical `filters` and `preampDb` with empty `layer0Filters` and poisoned `+6 dB` `layer0Filters`). All biquads Schur-Cohn stable, all constraints satisfied, max sampled post-preamp peak `-0.5023 dB` (`<= -0.49 dB`), max TXT/Poweramp export error `3.06e-10 dB` (`< 1e-4 dB`).
+- **Checkpoint gate:** `typecheck`, `lint`, and `test` passed (`83` files, `672` tests).
 
-A separate mocked Android bridge regression verifies that a route-only callback neither releases nor re-requests an existing focus grant and does not invoke interruption handlers. Typecheck and 126 focused tests passed after this addition. This does not prove physical route behavior.
+A separate mocked Android bridge regression verifies that a route-only callback neither releases nor re-requests an existing focus grant and does not invoke interruption handlers. This does not prove physical route behavior.
 
 ## 10.2 — Focus and interruption
 
