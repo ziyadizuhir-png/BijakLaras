@@ -64,7 +64,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('reports a reference-track write failure even when the engine yields no buffer', async () => {
+it.each([false, true])('reports a reference-track write failure (decoded buffer: %s)', async (hasBuffer) => {
   const { store } = await mountStore();
   const s = store();
   // WebAudio is unavailable in this environment, so drive the store path directly:
@@ -72,7 +72,12 @@ it('reports a reference-track write failure even when the engine yields no buffe
   vi.spyOn(BijakLarasAudioEngine.prototype, 'loadAudioFile').mockResolvedValue({
     name: 'track.wav', durationSec: 12, sampleRate: 48000, channels: 2,
   } as never);
-  vi.spyOn(BijakLarasAudioEngine.prototype, 'getAudioBuffer').mockReturnValue(null);
+  vi.spyOn(BijakLarasAudioEngine.prototype, 'getAudioBuffer').mockReturnValue(hasBuffer ? {
+    numberOfChannels: 1, sampleRate: 8000,
+    getChannelData: () => new Float32Array(8000),
+  } as unknown as AudioBuffer : null);
+  const prepare = vi.spyOn(BijakLarasAudioEngine.prototype, 'prepareSpectra').mockImplementation(() => {});
+  const updateWindows = vi.spyOn(native, 'updatePersistedReferenceLoopWindows');
   vi.spyOn(BijakLarasAudioEngine.prototype, 'getStatus').mockReturnValue({
     sampleRate: 48000, contextState: 'running', isPlaying: false,
   } as never);
@@ -84,6 +89,8 @@ it('reports a reference-track write failure even when the engine yields no buffe
   await act(async () => {});
 
   expect(persist).toHaveBeenCalledOnce();
+  expect(prepare).toHaveBeenCalledTimes(hasBuffer ? 1 : 0);
+  expect(updateWindows).not.toHaveBeenCalled();
   // Before the fix this stayed null: the rejection was never handled on this branch.
   // Read through store() each time: the probe capture is replaced on every render.
   await vi.waitFor(() => {

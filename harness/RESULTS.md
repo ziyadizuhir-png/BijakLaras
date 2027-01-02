@@ -264,3 +264,10 @@ After #20, 471/471, typecheck, PWA, Android web build and cap sync passed. Brows
 - PR #26 squash-merged into `maintenance/harness-v1` at `f1435e7c85353533fa8212fef159b30c3c81edc1`. PR #18's `build-apk` workflow succeeded at that head; PR #18 remains open, clean and owner-gated for `main`.
 - Not verified: Android on-device behaviour (no JDK, Android SDK or device on this host).
 - STOP after Patch 9.6. Next: Patch 9.7 (GPT-6.2 Sol High).
+
+
+## Patch 9.7 — independent audit
+
+Baseline: integration `24a96e2`, with Patch 9.6 merge `f1435e7` in its ancestry. Reviewed stage history and targeted DSP/export, audio/playback, persistence and PWA paths. The existing direct complex-response scan independently checks the peak evaluator on the finite Nyquist fixtures, not arbitrary cascades. New decoded-buffer regression: before fix Vitest exited 1 with one unhandled `Disk full` rejection even though both assertions passed; after fix both cases passed without unhandled errors.
+
+Clean `npm ci`, lint (0 errors, 10 existing warnings), typecheck, full Vitest (480/480 in 77 files), `npm audit` (0 reported), PWA build and `cap:sync` passed. Generated service worker contains 20 precache entries including all three lazy sheets. This is manifest verification, not a new browser-offline run.

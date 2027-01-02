@@ -2297,13 +2297,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       setListeningSet(null);
       setRankedBusy(false);
       // Persist reference track silently on Capacitor Android (no-op on Web/PWA)
-      const persistPromise = persistReferenceTrack(file, null);
-      // Every exit path must settle this promise. Both early returns below (the sequence
-      // guard and the no-buffer branch) leave without attaching a handler, which would
-      // surface as an unhandled rejection whenever the native write fails. Reporting the
-      // failure explicitly also tells the user the track will not survive a restart.
-      persistPromise.catch((err: unknown) => {
-        reportStorageError('simpanan trek rujukan', err);
+      const persistPromise = persistReferenceTrack(file, null).catch((err: unknown) => {
+        if (seq === trackLoadSeqRef.current) reportStorageError('simpanan trek rujukan', err);
+        return false;
       });
 
       const buffer = engine.getAudioBuffer();
